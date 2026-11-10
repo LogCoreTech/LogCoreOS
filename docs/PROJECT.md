@@ -19,6 +19,35 @@ The core principles:
 - AI as an interface, not the product
 - Extensible and modular
 
+### Direction change (2026-11-09): a home and family OS
+
+Owner decision: LogCoreOS becomes software for **homes and families only**. The business side is
+removed rather than maintained alongside, and some generic configurability goes with it, replaced by
+opinionated defaults built for a household. Rationale and the conversation it came from:
+`docs/MEMORY.md` → Key Decisions Log, 2026-11-09, and `docs/Daily Notes/2026-11-09.md`.
+
+**Leaving LogCoreOS (exact list confirmed in the planning interview before any code changes):**
+
+- the Business workspace and workspace switching;
+- Team (the business task/event pool);
+- business Finance features (invoicing, AR, tax);
+- the Contacts deals pipeline;
+- lead intake and instance integration keys;
+- the n8n Automations module and the planned native "LogCore Workflows" engine;
+- generic feature roles, replaced by family roles (proposed: Parent / Kid / Guest).
+
+**Staying and becoming the focus:** tasks and chores, the family calendar, Household, Journal,
+Notes, Goals, household budgeting, Contacts (as family contacts), the house itself (Homes, Assets,
+warranties and maintenance), Home Assistant, the AI chat with per-person memory, and MCP access for
+each person.
+
+**Gate:** a managed-hosting beta user keeps real business data in their Business workspace, and the
+maintainer's own instance has some too. No release that removes business features gets published until
+that data has moved somewhere else and its owner has confirmed it's all there. Removing code never deletes
+Brain files (`Business/` folders stay on disk, unread), but managed instances auto-update to the latest
+published release (`docker/update.sh`), so the release is the point of no return. Tracked in
+`docs/TASKS.md` → Now.
+
 ---
 
 ## Two Products
@@ -541,6 +570,10 @@ Natural language command interface active. Examples that work now:
 
 ## Phase 3: LogCore Workflows (Automation)
 
+> **Dropped 2026-11-09** with the family-only direction (see Part 1 → Direction change). The n8n
+> integration is being removed, and the native engine below won't be built in LogCoreOS. Family
+> routines stay with the built-in scheduler, reminders and suggestions.
+
 **Shipped early:**
 - ✅ n8n integration — personal and business workflow management with auto-sync for business stubs
 
@@ -582,6 +615,10 @@ The AI organizes everything into the Brain.
 ---
 
 ## Phase 5: Family / Business Operating System
+
+> **Re-scoped 2026-11-09:** family only. The Team module, business workspace and business features
+> below are being removed (see Part 1 → Direction change); family dashboard, shopping lists, chores
+> with assignments and family permissions stay on the roadmap.
 
 Build on the existing multi-user and workspace foundation. Foundation already shipped:
 
