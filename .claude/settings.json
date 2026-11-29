@@ -10,13 +10,13 @@
           },
           {
             "type": "command",
-            "command": "bash \"/home/logcore/LogCoreDEV/LogCoreOS/docs/hooks/commit_reminder.sh\"",
+            "command": "bash \"/home/logcore/LogCoreDEV/LogCoreOS/docs/hooks/leak_check.sh\"",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "bash \"/home/logcore/LogCoreDEV/LogCoreOS/docs/hooks/leak_check.sh\"",
-            "timeout": 5
+            "command": "bash \"/home/logcore/LogCoreDEV/.claude/hooks/turn_check.sh\"",
+            "timeout": 10
           }
         ]
       }
@@ -31,6 +31,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/home/logcore/LogCoreDEV/.claude/hooks/agents_gate.sh\" gate",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -40,6 +50,30 @@
             "type": "command",
             "command": "bash \"/home/logcore/LogCoreDEV/LogCoreOS/docs/hooks/docs_loader.sh\"",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/home/logcore/LogCoreDEV/.claude/hooks/agents_gate.sh\" mark",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"/home/logcore/LogCoreDEV/.claude/hooks/agents_gate.sh\" reset",
+            "timeout": 5
           }
         ]
       }
