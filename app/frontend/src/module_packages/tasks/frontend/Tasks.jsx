@@ -17,9 +17,7 @@ import { tasks as tasksApi } from './api'
 import { priorities as prioritiesApi, auth as authApi } from '../../../lib/api'
 import { assets as assetsApi } from '../../assets/frontend/api'
 import { shared as sharedApi } from '../../household/frontend/api'
-import { team as teamApi } from '../../team/frontend/api'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import TaskModal from '../../../components/TaskModal'
 import { catColor, scoreTask } from '../../../lib/constants'
 
@@ -38,7 +36,6 @@ function fmtDueTime(due_time) {
 
 export default function Tasks() {
   const { user, updateUserField } = useAuth()
-  const { workspace } = useWorkspace()
   const [taskList, setTaskList] = useState([])
   const [assignedPoolTasks, setAssignedPoolTasks] = useState([])
   const [priorityOrder, setPriorityOrder] = useState([])
@@ -139,17 +136,15 @@ export default function Tasks() {
     setLoading(false)
   }
 
-  // Reload when the user or workspace changes only; `load` is redefined every
+  // Reload when the user changes only; `load` is redefined every
   // render and isn't memoized, so including it would refetch on every render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load() }, [user?.name, workspace])
+  useEffect(() => { load() }, [user?.name])
 
   async function toggleDone(task) {
     const newStatus = task.status === 'done' ? 'pending' : 'done'
     if (task._source === 'household') {
       await sharedApi.update(task.id, { status: newStatus })
-    } else if (task._source === 'team') {
-      await teamApi.update(task.id, { status: newStatus })
     } else {
       await tasksApi.update(task.id, { status: newStatus })
     }
@@ -461,7 +456,6 @@ function TaskCard({ task, catColor, today, onDone, onOpen, onTagClick, selectabl
             {task.priority}
           </span>
           {task._source === 'household' && <span className="text-xs text-blue-500 dark:text-blue-400">🏠</span>}
-          {task._source === 'team' && <span className="text-xs text-indigo-500 dark:text-indigo-400">🧑‍🤝‍🧑</span>}
           {task.streak_count > 0 && (
             <span className="text-xs text-orange-500">🔥 {task.streak_count}</span>
           )}

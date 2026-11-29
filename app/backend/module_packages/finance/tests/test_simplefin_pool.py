@@ -77,7 +77,7 @@ def test_pool_claim_and_reveal(admin, monkeypatch):
 
 def test_pool_reveal_404_when_not_connected(admin):
     with pytest.raises(HTTPException) as exc:
-        pool_reveal("team", admin)
+        pool_reveal("household", admin)
     assert exc.value.status_code == 404
 
 
@@ -106,9 +106,9 @@ def test_pool_mapping_targets_the_same_pools_own_books(admin):
             "account_map": [],
         },
     )
-    pool_book = fin.create_book("_household", "personal", name="House", created_by="Admin")
+    pool_book = fin.create_book("_household", name="House", created_by="Admin")
     pool_acct = fin.add_account(
-        "_household", "personal", pool_book["id"], {"name": "Joint", "type": "checking"}
+        "_household", pool_book["id"], {"name": "Joint", "type": "checking"}
     )
 
     req = MappingRequest(
@@ -119,7 +119,6 @@ def test_pool_mapping_targets_the_same_pools_own_books(admin):
                 account_name="Joint Checking",
                 target=MappingTarget(
                     store="household",
-                    workspace="personal",
                     book_id=pool_book["id"],
                     account_id=pool_acct["id"],
                 ),
@@ -146,9 +145,9 @@ def test_sync_all_users_includes_connected_pools(admin, monkeypatch):
             "account_map": [],
         },
     )
-    pool_book = fin.create_book("_household", "personal", name="House", created_by="Admin")
+    pool_book = fin.create_book("_household", name="House", created_by="Admin")
     pool_acct = fin.add_account(
-        "_household", "personal", pool_book["id"], {"name": "Joint", "type": "checking"}
+        "_household", pool_book["id"], {"name": "Joint", "type": "checking"}
     )
     sf.set_mapping(
         "_household",
@@ -157,7 +156,6 @@ def test_sync_all_users_includes_connected_pools(admin, monkeypatch):
                 "simplefin_account_id": "ACT-1",
                 "target": {
                     "store": "household",
-                    "workspace": "personal",
                     "book_id": pool_book["id"],
                     "account_id": pool_acct["id"],
                 },
@@ -191,6 +189,6 @@ def test_sync_all_users_includes_connected_pools(admin, monkeypatch):
     totals = sf.sync_all_users()
     assert totals["users"] == 1
     assert totals["created"] == 1
-    items, total = fin.list_transactions("_household", "personal", pool_book["id"])
+    items, total = fin.list_transactions("_household", pool_book["id"])
     assert total == 1
     assert items[0]["simplefin_id"] == "TX-1"

@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 import { handleTabListKeyDown } from '../lib/tabListKeyboard'
 import { trash as trashApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { useWorkspace } from '../lib/workspace'
 import { useToast } from '../lib/toast'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmptyState from '../components/EmptyState'
@@ -30,7 +29,6 @@ function daysLeft(expiresAt) {
 
 export default function Trash() {
   const { user, activeModuleIds } = useAuth()
-  const { workspace } = useWorkspace()
   const toast = useToast()
   const [searchParams] = useSearchParams()
   const moduleFilter = searchParams.get('module')
@@ -44,8 +42,8 @@ export default function Trash() {
   const [busyId, setBusyId] = useState(null)
 
   const isAdmin = user?.role === 'admin'
-  const poolId = workspace === 'business' ? 'team' : 'household'
-  const poolLabel = workspace === 'business' ? 'Team' : 'Household'
+  const poolId = 'household'
+  const poolLabel = 'Household'
   // Pool trash review is admin-only (2026-09-05) — a non-admin's own /trash
   // request never even returns pool-scope entries, so this tab only makes
   // sense to show at all when both conditions hold.

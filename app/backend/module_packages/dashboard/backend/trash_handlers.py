@@ -19,21 +19,21 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     return title, "Dashboards"
 
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     dashboard = entry["payload"]
-    if get_dashboard(store_user, dashboard["id"], workspace) is not None:
+    if get_dashboard(store_user, dashboard["id"]) is not None:
         raise ValueError(
             "A dashboard with this ID already exists — it may have already been restored."
         )
 
-    store = _load(store_user, workspace)
+    store = _load(store_user)
     store.setdefault("dashboards", []).append(dashboard)
-    _save(store_user, workspace, store)
-    dashboard_index.reindex_dashboard(store_user, workspace, dashboard)
+    _save(store_user, store)
+    dashboard_index.reindex_dashboard(store_user, dashboard)
     return dashboard
 
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """list_trash_for_user() only ever reads from the caller's own store or
     an enabled (admin-only) pool's store, and pool dashboard deletion is
     already gated to the owner or a pool admin (see the router's own

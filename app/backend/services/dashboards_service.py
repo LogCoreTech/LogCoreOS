@@ -2,9 +2,9 @@
 
 Unlike Assets/Finance/Contacts, a dashboard is never owned by a record — it's a
 freeform canvas of typed "blocks" a user builds themselves (see
-services/dashboard_blocks/ for block resolution). Storage is workspace-scoped via
-ws_path, at ws_path/Dashboards/dashboards.json; pool dashboards live under the
-_household/_team pseudo-users, mirroring the Assets/Finance/Contacts pool pattern.
+services/dashboard_blocks/ for block resolution). Storage is
+at {user_path}/Dashboards/dashboards.json; pool dashboards live under the
+_household pseudo-user, mirroring the Assets/Finance/Contacts pool pattern.
 
 Sharing mirrors Assets/Notes exactly (shared_with request-handshake, hidden_from,
 pool contributors with no handshake) but without Assets' per-field caps — a
@@ -27,10 +27,7 @@ from services.auth_service import get_user_by_name, list_users
 from services.file_service import dashboards_path, read_json, write_json
 
 POOL_HOUSEHOLD = "_household"
-POOL_TEAM = "_team"
-POOL_USERS = {"personal": POOL_HOUSEHOLD, "business": POOL_TEAM}
-POOL_LABEL = {POOL_HOUSEHOLD: "household", POOL_TEAM: "team"}
-_OPPOSITE_WORKSPACE = {"personal": "business", "business": "personal"}
+POOL_LABEL = {POOL_HOUSEHOLD: "household"}
 
 _NAME_MAX = 80
 
@@ -40,11 +37,11 @@ def _now() -> str:
 
 
 def is_pool(store_user: str) -> bool:
-    return store_user in (POOL_HOUSEHOLD, POOL_TEAM)
+    return store_user == POOL_HOUSEHOLD
 
 
-def pool_for(workspace: str) -> str:
-    return POOL_USERS[workspace]
+def pool_for() -> str:
+    return POOL_HOUSEHOLD
 
 
 # ---------------------------------------------------------------------------
@@ -52,54 +49,48 @@ def pool_for(workspace: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-# Per-(store_user, workspace) lock, held across each mutator's full
+# Per-store lock, held across each mutator's full
 # load-mutate-save cycle — same shape as finance_service._books_lock and
-# assets_service._assets_lock. Household/Team dashboards are pool-shared (two
+# assets_service._assets_lock. Household dashboards are pool-shared (two
 # pool members can edit dashboards concurrently), and every mutator in this
 # file funnels through _load()/_save(), so unlike Assets/Finance (many
 # scattered call sites, migrated incrementally) this file wraps ALL of them
 # at once — locking _save() alone wouldn't close the race, since the read in
 # _load() happens outside it.
-_dashboards_locks: dict[tuple[str, str], threading.Lock] = {}
+_dashboards_locks: dict[str, threading.Lock] = {}
 _dashboards_locks_guard = threading.Lock()
 
 
-def _dashboards_lock(store_user: str, workspace: str) -> threading.Lock:
-    key = (store_user, workspace)
+def _dashboards_lock(store_user: str) -> threading.Lock:
     with _dashboards_locks_guard:
-        if key not in _dashboards_locks:
-            _dashboards_locks[key] = threading.Lock()
-        return _dashboards_locks[key]
+        if store_user not in _dashboards_locks:
+            _dashboards_locks[store_user] = threading.Lock()
+        return _dashboards_locks[store_user]
 
 
-def _load(store_user: str, workspace: str = "personal") -> dict:
-    return read_json(dashboards_path(store_user, workspace), default={"dashboards": []})
+def _load(store_user: str) -> dict:
+    return read_json(dashboards_path(store_user), default={"dashboards": []})
 
 
-def _save(store_user: str, workspace: str, data: dict) -> None:
-    write_json(dashboards_path(store_user, workspace), data)
+def _save(store_user: str, data: dict) -> None:
+    write_json(dashboards_path(store_user), data)
 
 
-def list_dashboards(store_user: str, workspace: str = "personal") -> list[dict]:
-    return _load(store_user, workspace).get("dashboards", [])
+def list_dashboards(store_user: str) -> list[dict]:
+    return _load(store_user).get("dashboards", [])
 
 
-def get_dashboard(store_user: str, dashboard_id: str, workspace: str = "personal") -> dict | None:
-    return next(
-        (d for d in list_dashboards(store_user, workspace) if d["id"] == dashboard_id), None
-    )
+def get_dashboard(store_user: str, dashboard_id: str) -> dict | None:
+    return next((d for d in list_dashboards(store_user) if d["id"] == dashboard_id), None)
 
 
 def _by_id(dashboards: list[dict]) -> dict[str, dict]:
     return {d["id"]: d for d in dashboards}
 
 
-def _all_stores() -> list[tuple[str, str]]:
-    stores: list[tuple[str, str]] = []
-    for u in list_users():
-        stores.append((u["name"], "personal"))
-        stores.append((u["name"], "business"))
-    stores.extend([(POOL_HOUSEHOLD, "personal"), (POOL_TEAM, "personal")])
+def _all_stores() -> list[str]:
+    stores = [u["name"] for u in list_users()]
+    stores.append(POOL_HOUSEHOLD)
     return stores
 
 
@@ -109,15 +100,9 @@ def _all_stores() -> list[tuple[str, str]]:
 
 
 def _resolve_targets(target: str) -> list[str]:
-    """Expand a share target (user | 'team' | 'household' | role:<r>) to member names."""
+    """Expand a share target (user | 'household' | role:<r>) to member names."""
     if target == "household":
         return [u["name"] for u in list_users()]
-    if target == "team":
-        return [
-            u["name"]
-            for u in list_users()
-            if "business" in (get_user_by_name(u["name"]) or {}).get("workspaces", ["personal"])
-        ]
     if target.startswith("role:"):
         role = target[5:]
         return [
@@ -143,10 +128,10 @@ def _resolve_grant(entries: list[dict]) -> str | None:
     return best
 
 
-def _share_access(dashboard: dict, viewer: str, workspace: str) -> str | None:
+def _share_access(dashboard: dict, viewer: str) -> str | None:
     """Best share grant on this dashboard for a personal (non-pool) store —
     by-name entries fully override group/role entries (matches Assets)."""
-    group = "team" if workspace == "business" else "household"
+    group = "household"
     personal: list[dict] = []
     grouped: list[dict] = []
     for share in dashboard.get("shared_with") or []:
@@ -164,21 +149,16 @@ def _hidden_from(dashboard: dict, viewer: str, viewer_role: str = "") -> bool:
     return bool(viewer_role) and f"role:{viewer_role}" in hidden
 
 
-def _contributor_access(dashboard: dict, viewer: str, workspace: str) -> str | None:
+def _contributor_access(dashboard: dict, viewer: str) -> str | None:
     """Pool dashboards: no handshake — contributors grant is live immediately."""
-    group = "team" if workspace == "business" else "household"
+    group = "household"
     personal = [c for c in dashboard.get("contributors") or [] if c.get("target") == viewer]
     grouped = [c for c in dashboard.get("contributors") or [] if c.get("target") == group]
     return _resolve_grant(personal or grouped)
 
 
 def resolve_access(
-    viewer: str,
-    viewer_role: str,
-    is_admin: bool,
-    store_user: str,
-    dashboard: dict,
-    workspace: str,
+    viewer: str, viewer_role: str, is_admin: bool, store_user: str, dashboard: dict
 ) -> str | None:
     """THE single access gate. Returns 'edit' | 'contribute' | 'read' | None."""
     if is_pool(store_user):
@@ -186,124 +166,60 @@ def resolve_access(
             return "edit"
         if _hidden_from(dashboard, viewer, viewer_role):
             return None
-        return _contributor_access(dashboard, viewer, workspace)
+        return _contributor_access(dashboard, viewer)
     if store_user == viewer:
         return "edit"
     if _hidden_from(dashboard, viewer, viewer_role):
         return None
-    return _share_access(dashboard, viewer, workspace)
+    return _share_access(dashboard, viewer)
 
 
 def find_dashboard(
     viewer: str,
     viewer_role: str,
     is_admin: bool,
-    workspace: str,
     dashboard_id: str,
 ) -> dict | None:
-    """Locate a dashboard across own → pool → sharing owners → (2026-08-18)
-    the same three, again, on the OPPOSITE workspace — but only a record
-    explicitly marked `cross_workspace: True` is reachable that way. Mirrors
-    contacts_service's cross_workspace mechanism: a dashboard is still one
-    record living in exactly one file, never duplicated — this just widens
-    where it can be *found*, the same way effective_workspace() does for
-    Contacts, without needing a second stored copy.
+    """Locate a dashboard across own → household pool → sharing owners.
 
-    Returns {store, store_workspace, dashboard, relation, access} or None.
+    Returns {store, dashboard, relation, access} or None.
     """
-    own = get_dashboard(viewer, dashboard_id, workspace)
+    own = get_dashboard(viewer, dashboard_id)
     if own is not None:
-        own = _sync_templated_dashboard(viewer, workspace, own)
+        own = _sync_templated_dashboard(viewer, own)
         return {
             "store": viewer,
-            "store_workspace": workspace,
             "dashboard": own,
             "relation": "own",
             "access": "edit",
         }
 
-    pool_user = POOL_USERS[workspace]
-    pool_dash = get_dashboard(pool_user, dashboard_id, "personal")
+    pool_user = POOL_HOUSEHOLD
+    pool_dash = get_dashboard(pool_user, dashboard_id)
     if pool_dash is not None:
-        access = resolve_access(viewer, viewer_role, is_admin, pool_user, pool_dash, workspace)
+        access = resolve_access(viewer, viewer_role, is_admin, pool_user, pool_dash)
         if access is None:
             return None
-        pool_dash = _sync_templated_dashboard(pool_user, "personal", pool_dash)
+        pool_dash = _sync_templated_dashboard(pool_user, pool_dash)
         return {
             "store": pool_user,
-            "store_workspace": "personal",
             "dashboard": pool_dash,
             "relation": "pool",
             "access": access,
         }
 
-    for owner in dashboard_index.sharers_for(viewer, workspace):
+    for owner in dashboard_index.sharers_for(viewer):
         if owner == viewer:
             continue
-        dash = get_dashboard(owner, dashboard_id, workspace)
+        dash = get_dashboard(owner, dashboard_id)
         if dash is None:
             continue
-        access = resolve_access(viewer, viewer_role, is_admin, owner, dash, workspace)
+        access = resolve_access(viewer, viewer_role, is_admin, owner, dash)
         if access is None:
             return None
-        dash = _sync_templated_dashboard(owner, workspace, dash)
+        dash = _sync_templated_dashboard(owner, dash)
         return {
             "store": owner,
-            "store_workspace": workspace,
-            "dashboard": dash,
-            "relation": "shared",
-            "access": access,
-        }
-
-    # Cross-workspace fallback — same three checks, against the opposite
-    # workspace's own stores, filtered to cross_workspace=True. `resolve_access`
-    # is called with the record's own NATIVE workspace (`opposite`), not the
-    # viewer's ambient one, so a stored "team"/"household" group-share entry
-    # keeps meaning what it meant when the record was created — matching the
-    # equivalent Contacts design decision.
-    opposite = _OPPOSITE_WORKSPACE[workspace]
-
-    other_own = get_dashboard(viewer, dashboard_id, opposite)
-    if other_own is not None and other_own.get("cross_workspace"):
-        other_own = _sync_templated_dashboard(viewer, opposite, other_own)
-        return {
-            "store": viewer,
-            "store_workspace": opposite,
-            "dashboard": other_own,
-            "relation": "own",
-            "access": "edit",
-        }
-
-    other_pool_user = POOL_USERS[opposite]
-    other_pool_dash = get_dashboard(other_pool_user, dashboard_id, "personal")
-    if other_pool_dash is not None and other_pool_dash.get("cross_workspace"):
-        access = resolve_access(
-            viewer, viewer_role, is_admin, other_pool_user, other_pool_dash, opposite
-        )
-        if access is None:
-            return None
-        other_pool_dash = _sync_templated_dashboard(other_pool_user, "personal", other_pool_dash)
-        return {
-            "store": other_pool_user,
-            "store_workspace": "personal",
-            "dashboard": other_pool_dash,
-            "relation": "pool",
-            "access": access,
-        }
-
-    for owner in dashboard_index.sharers_for(viewer, opposite):
-        if owner == viewer:
-            continue
-        dash = get_dashboard(owner, dashboard_id, opposite)
-        if dash is None or not dash.get("cross_workspace"):
-            continue
-        access = resolve_access(viewer, viewer_role, is_admin, owner, dash, opposite)
-        if access is None:
-            return None
-        dash = _sync_templated_dashboard(owner, opposite, dash)
-        return {
-            "store": owner,
-            "store_workspace": opposite,
             "dashboard": dash,
             "relation": "shared",
             "access": access,
@@ -311,60 +227,26 @@ def find_dashboard(
     return None
 
 
-def list_visible_dashboards(
-    viewer: str, viewer_role: str, is_admin: bool, workspace: str
-) -> list[dict]:
-    """Own + workspace pool + shared-to-viewer dashboards, annotated _owner/_access
-    — plus (2026-08-18) any dashboard on the OPPOSITE workspace explicitly
-    marked `cross_workspace: True`. Off by default: a dashboard stays scoped
-    to the picker/list of the workspace it was created in — "so it doesn't
-    spam the picker on either workspace" (owner) — unless deliberately opted
-    in per-dashboard, even for a user with both workspaces enabled."""
+def list_visible_dashboards(viewer: str, viewer_role: str, is_admin: bool) -> list[dict]:
+    """Own + household pool + shared-to-viewer dashboards, annotated _owner/_access."""
     result: list[dict] = []
 
-    for d in list_dashboards(viewer, workspace):
+    for d in list_dashboards(viewer):
         result.append({**d, "_owner": None, "_access": "edit"})
 
-    pool_user = POOL_USERS[workspace]
+    pool_user = POOL_HOUSEHOLD
     pool_label = POOL_LABEL[pool_user]
-    for d in list_dashboards(pool_user, "personal"):
-        access = resolve_access(viewer, viewer_role, is_admin, pool_user, d, workspace)
+    for d in list_dashboards(pool_user):
+        access = resolve_access(viewer, viewer_role, is_admin, pool_user, d)
         if access is None:
             continue
         result.append({**d, "_owner": pool_label, "_access": access})
 
-    for owner in dashboard_index.sharers_for(viewer, workspace):
+    for owner in dashboard_index.sharers_for(viewer):
         if owner == viewer:
             continue
-        for d in list_dashboards(owner, workspace):
-            access = resolve_access(viewer, viewer_role, is_admin, owner, d, workspace)
-            if access is None:
-                continue
-            result.append({**d, "_owner": owner, "_access": access})
-
-    opposite = _OPPOSITE_WORKSPACE[workspace]
-
-    for d in list_dashboards(viewer, opposite):
-        if d.get("cross_workspace"):
-            result.append({**d, "_owner": None, "_access": "edit"})
-
-    other_pool_user = POOL_USERS[opposite]
-    other_pool_label = POOL_LABEL[other_pool_user]
-    for d in list_dashboards(other_pool_user, "personal"):
-        if not d.get("cross_workspace"):
-            continue
-        access = resolve_access(viewer, viewer_role, is_admin, other_pool_user, d, opposite)
-        if access is None:
-            continue
-        result.append({**d, "_owner": other_pool_label, "_access": access})
-
-    for owner in dashboard_index.sharers_for(viewer, opposite):
-        if owner == viewer:
-            continue
-        for d in list_dashboards(owner, opposite):
-            if not d.get("cross_workspace"):
-                continue
-            access = resolve_access(viewer, viewer_role, is_admin, owner, d, opposite)
+        for d in list_dashboards(owner):
+            access = resolve_access(viewer, viewer_role, is_admin, owner, d)
             if access is None:
                 continue
             result.append({**d, "_owner": owner, "_access": access})
@@ -401,7 +283,6 @@ def _attach_template_labels(items: list[dict]) -> list[dict]:
 
 def create_dashboard(
     store_user: str,
-    workspace: str,
     owner: str,
     name: str,
     icon: str = "📊",
@@ -423,7 +304,6 @@ def create_dashboard(
         "hidden_from": [],
         "contributors": [],
         "share_underlying_data": False,
-        "cross_workspace": False,
         "created_at": now,
         "updated_at": now,
     }
@@ -439,10 +319,10 @@ def create_dashboard(
         dashboard["subject_type"] = template.get("subject_type")
         dashboard["subject_id"] = subject_id
         dashboard["blocks"] = _sync_blocks_from_template([], template.get("blocks") or [])
-    with _dashboards_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _dashboards_lock(store_user):
+        store = _load(store_user)
         store["dashboards"].append(dashboard)
-        _save(store_user, workspace, store)
+        _save(store_user, store)
     return dashboard
 
 
@@ -500,17 +380,17 @@ def _sync_blocks_from_template(
     return synced
 
 
-def _persist_single(store_user: str, workspace: str, dashboard: dict) -> None:
-    with _dashboards_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+def _persist_single(store_user: str, dashboard: dict) -> None:
+    with _dashboards_lock(store_user):
+        store = _load(store_user)
         for i, d in enumerate(store["dashboards"]):
             if d["id"] == dashboard["id"]:
                 store["dashboards"][i] = dashboard
                 break
-        _save(store_user, workspace, store)
+        _save(store_user, store)
 
 
-def _sync_templated_dashboard(store_user: str, workspace: str, dashboard: dict) -> dict:
+def _sync_templated_dashboard(store_user: str, dashboard: dict) -> dict:
     """Self-healing sync-on-read (same shape as resolve_default_dashboard_id's
     self-healing): if the template's block set has changed since this instance
     was last read, reconcile and persist. A deleted template leaves the
@@ -531,15 +411,15 @@ def _sync_templated_dashboard(store_user: str, workspace: str, dashboard: dict) 
         return dashboard
     dashboard["blocks"] = synced
     dashboard["updated_at"] = _now()
-    _persist_single(store_user, workspace, dashboard)
+    _persist_single(store_user, dashboard)
     return dashboard
 
 
 def set_subject(
-    store_user: str, workspace: str, dashboard_id: str, subject_id: str | None, by: str = ""
+    store_user: str, dashboard_id: str, subject_id: str | None, by: str = ""
 ) -> dict | None:
-    with _dashboards_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _dashboards_lock(store_user):
+        store = _load(store_user)
         dashboard = _by_id(store["dashboards"]).get(dashboard_id)
         if dashboard is None:
             return None
@@ -547,18 +427,16 @@ def set_subject(
             raise ValueError("Only a dashboard created from a template has a subject")
         dashboard["subject_id"] = (subject_id or "").strip() or None
         dashboard["updated_at"] = _now()
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         return dashboard
 
 
-def detach_template(
-    store_user: str, workspace: str, dashboard_id: str, by: str = ""
-) -> dict | None:
+def detach_template(store_user: str, dashboard_id: str, by: str = "") -> dict | None:
     """Escape hatch: freezes the dashboard's currently-synced blocks/layout in
     place as an ordinary freeform dashboard — no more template sync, and its
     blocks become independently addable/removable/editable again."""
-    with _dashboards_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _dashboards_lock(store_user):
+        store = _load(store_user)
         dashboard = _by_id(store["dashboards"]).get(dashboard_id)
         if dashboard is None:
             return None
@@ -566,16 +444,16 @@ def detach_template(
         dashboard["subject_type"] = None
         dashboard["subject_id"] = None
         dashboard["updated_at"] = _now()
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         return dashboard
 
 
 def update_dashboard(
-    store_user: str, workspace: str, dashboard_id: str, updates: dict, by: str = ""
+    store_user: str, dashboard_id: str, updates: dict, by: str = ""
 ) -> dict | None:
     """Update name/icon/blocks (bulk block-array replace)."""
-    with _dashboards_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _dashboards_lock(store_user):
+        store = _load(store_user)
         dashboard = _by_id(store["dashboards"]).get(dashboard_id)
         if dashboard is None:
             return None
@@ -584,8 +462,6 @@ def update_dashboard(
             dashboard["name"] = str(updates["name"]).strip()[:_NAME_MAX]
         if "icon" in updates:
             dashboard["icon"] = str(updates["icon"] or "📊").strip()[:8]
-        if "cross_workspace" in updates:
-            dashboard["cross_workspace"] = bool(updates["cross_workspace"])
         if "blocks" in updates:
             if dashboard.get("template_id"):
                 dashboard["blocks"] = _apply_layout_only(dashboard["blocks"], updates["blocks"])
@@ -593,8 +469,8 @@ def update_dashboard(
                 dashboard["blocks"] = _validate_blocks(updates["blocks"])
 
         dashboard["updated_at"] = _now()
-        _save(store_user, workspace, store)
-        dashboard_index.reindex_dashboard(store_user, workspace, dashboard)
+        _save(store_user, store)
+        dashboard_index.reindex_dashboard(store_user, dashboard)
         return dashboard
 
 
@@ -642,12 +518,12 @@ def _validate_blocks(blocks: list[dict]) -> list[dict]:
 
 
 def set_share_underlying_data(
-    store_user: str, workspace: str, dashboard_id: str, value: bool, by: str
+    store_user: str, dashboard_id: str, value: bool, by: str
 ) -> dict | None:
     """Owner-only setter — checked against the `owner` field, NOT edit access,
     since this is the one deliberate access-bypass lever in the whole system."""
-    with _dashboards_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _dashboards_lock(store_user):
+        store = _load(store_user)
         dashboard = _by_id(store["dashboards"]).get(dashboard_id)
         if dashboard is None:
             return None
@@ -655,21 +531,20 @@ def set_share_underlying_data(
             raise PermissionError("Only the dashboard owner can change this setting")
         dashboard["share_underlying_data"] = bool(value)
         dashboard["updated_at"] = _now()
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         return dashboard
 
 
 def update_access(
     store_user: str,
-    workspace: str,
     dashboard_id: str,
     shared_with: list[dict] | None = None,
     hidden_from: list[str] | None = None,
     contributors: list[dict] | None = None,
     by: str = "",
 ) -> dict | None:
-    with _dashboards_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _dashboards_lock(store_user):
+        store = _load(store_user)
         dashboard = _by_id(store["dashboards"]).get(dashboard_id)
         if dashboard is None:
             return None
@@ -694,7 +569,7 @@ def update_access(
                 access = share.get("access", "read")
                 if access not in ("read", "contribute", "edit"):
                     raise ValueError(f"Invalid access {access!r}")
-                valid = target in ("team", "household") or get_user_by_name(target) is not None
+                valid = target == "household" or get_user_by_name(target) is not None
                 if not valid:
                     raise ValueError(f"Unknown share target {target!r}")
                 cleaned.append(
@@ -712,7 +587,7 @@ def update_access(
             dashboard["hidden_from"] = list(dict.fromkeys(hidden_from))
 
         if contributors is not None:
-            group = "team" if workspace == "business" else "household"
+            group = "household"
             cleaned_c = []
             for entry in contributors:
                 target = (entry.get("target") or "").strip()
@@ -725,8 +600,8 @@ def update_access(
             dashboard["contributors"] = cleaned_c
 
         dashboard["updated_at"] = _now()
-        _save(store_user, workspace, store)
-        dashboard_index.reindex_dashboard(store_user, workspace, dashboard)
+        _save(store_user, store)
+        dashboard_index.reindex_dashboard(store_user, dashboard)
 
         already = set(sum(prev_accepted.values(), []))
         recipients: set[str] = set()
@@ -780,11 +655,9 @@ def _respond_shares(shares: list[dict], viewer: str, accept: bool) -> tuple[list
     return out, changed
 
 
-def respond_to_share(
-    viewer: str, owner: str, workspace: str, dashboard_id: str, accept: bool
-) -> bool:
-    with _dashboards_lock(owner, workspace):
-        store = _load(owner, workspace)
+def respond_to_share(viewer: str, owner: str, dashboard_id: str, accept: bool) -> bool:
+    with _dashboards_lock(owner):
+        store = _load(owner)
         dashboard = _by_id(store["dashboards"]).get(dashboard_id)
         if dashboard is None:
             return False
@@ -792,13 +665,13 @@ def respond_to_share(
             dashboard.get("shared_with") or [], viewer, accept
         )
         if changed:
-            _save(owner, workspace, store)
-            dashboard_index.reindex_dashboard(owner, workspace, dashboard)
+            _save(owner, store)
+            dashboard_index.reindex_dashboard(owner, dashboard)
         return changed
 
 
-def leave_share(viewer: str, owner: str, workspace: str, dashboard_id: str) -> bool:
-    return respond_to_share(viewer, owner, workspace, dashboard_id, False)
+def leave_share(viewer: str, owner: str, dashboard_id: str) -> bool:
+    return respond_to_share(viewer, owner, dashboard_id, False)
 
 
 # ---------------------------------------------------------------------------
@@ -808,14 +681,13 @@ def leave_share(viewer: str, owner: str, workspace: str, dashboard_id: str) -> b
 
 def delete_dashboard(
     viewer: str,
-    workspace: str,
     dashboard_id: str,
     is_admin: bool = False,
     deleted_by: str = "",
 ) -> None:
     """Raises ValueError('not_found') or ValueError('floor_of_one')."""
-    with _dashboards_lock(viewer, workspace):
-        store = _load(viewer, workspace)
+    with _dashboards_lock(viewer):
+        store = _load(viewer)
         dashboard = next((d for d in store["dashboards"] if d["id"] == dashboard_id), None)
         if dashboard is None:
             raise ValueError("not_found")
@@ -828,7 +700,6 @@ def delete_dashboard(
         title, subtitle = trash_handlers.describe("dashboard", dashboard)
         trash_service.soft_delete(
             store_user=viewer,
-            workspace=workspace,
             module="dashboard",
             record_type="dashboard",
             original_id=dashboard_id,
@@ -839,28 +710,18 @@ def delete_dashboard(
         )
 
         store["dashboards"] = [d for d in store["dashboards"] if d["id"] != dashboard_id]
-        _save(viewer, workspace, store)
-        dashboard_index.remove_dashboard(viewer, workspace, dashboard_id)
+        _save(viewer, store)
+        dashboard_index.remove_dashboard(viewer, dashboard_id)
 
 
 def resolve_default_dashboard_id(
-    viewer: str, viewer_role: str, is_admin: bool, workspace: str, saved_default: str | None
+    viewer: str, viewer_role: str, is_admin: bool, saved_default: str | None
 ) -> str | None:
     """Self-healing default resolution: prefer the saved default if it still
-    resolves (find_dashboard() already checks the opposite workspace for a
-    cross_workspace=True record, so a saved default that lives over there
-    still resolves correctly here — no special-casing needed for that part);
-    else the viewer's own dashboard(s), including any they own natively in
-    the OPPOSITE workspace but marked cross_workspace=True (2026-08-18) — a
-    user whose only dashboard lives in personal but is visible from both
-    should still get it as their business-tab default, not an empty state;
-    else None (empty state)."""
-    own = list_dashboards(viewer, workspace)
-    opposite = _OPPOSITE_WORKSPACE[workspace]
-    own_cross = [d for d in list_dashboards(viewer, opposite) if d.get("cross_workspace")]
-    combined = own + own_cross
-    if saved_default and find_dashboard(viewer, viewer_role, is_admin, workspace, saved_default):
+    resolves; else the viewer's own first dashboard; else None (empty state)."""
+    own = list_dashboards(viewer)
+    if saved_default and find_dashboard(viewer, viewer_role, is_admin, saved_default):
         return saved_default
-    if combined:
-        return combined[0]["id"]
+    if own:
+        return own[0]["id"]
     return None

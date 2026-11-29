@@ -5,7 +5,6 @@ import { chat as chatApi } from './api'
 import { suggestions as sugApi, brain as brainApi, aiUsage as aiUsageApi } from '../../../lib/api'
 import { dashboards as dashboardsApi } from '../../dashboard/frontend/api'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import DashboardGrid from '../../../components/dashboard/DashboardGrid'
 import { BLOCK_REGISTRY } from '../../../components/dashboard/blockRegistry'
 import { useToast } from '../../../lib/toast'
@@ -26,13 +25,9 @@ const _DASHBOARD_PREVIEW_TOOLS = new Set(['add_dashboard_block', 'update_dashboa
 // "New Chat then reopen should start fresh" rule for free, with no separate
 // "is this fresh" flag to keep in sync.
 //
-// Keyed per workspace (2026-08-15): a chat_id/session belongs to exactly one
-// workspace's own Chats/ folder, so personal and business each need their
-// own last-open pointer — switching workspaces should restore THAT
-// workspace's last conversation, not always land on a blank one.
-function lastChatKey(ws) {
-  return `lc_chat_last_id_${ws}`
-}
+// The last-open conversation pointer, so a reload reopens it.
+const LAST_CHAT_KEY = 'lc_chat_last_id'
+
 
 // Dependency-free markdown rendering (2026-08-10) — no npm registry access in
 // this environment, so this hand-rolls just the subset the agent's replies
@@ -404,7 +399,7 @@ function toApiHistory(msgs) {
 // `history + [resumed reply]` with that user turn missing, leaving two
 // assistant entries adjacent in the saved .md file — invisible in the same
 // live session (local `messages` state itself stayed fine), but the next
-// time that archive was reloaded (a page remount, switching workspaces and
+// time that archive was reloaded (a page remount, navigating away and
 // back, reopening from the Chats drawer — all now more frequent since the
 // 2026-08-15 background-multi-chat work), the corrupted pair loaded straight
 // into `messages`, and the very next real send 422'd with "History message N
@@ -491,9 +486,7 @@ function greeting(user) {
 
 export default function Chat() {
   const { user } = useAuth()
-  const { workspace } = useWorkspace()
   const toast = useToast()
-  const hasBothWorkspaces = (user?.workspaces?.length ?? 0) > 1
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   // Stable per-conversation id (background execution + multi-conversation UI,
@@ -508,7 +501,7 @@ export default function Chat() {
   // indexed it as unread; reopening that conversation later picks it up.
   const [chatId, setChatId] = useState(() => {
     try {
-      return localStorage.getItem(lastChatKey(workspace)) || crypto.randomUUID()
+      return localStorage.getItem(LAST_CHAT_KEY) || crypto.randomUUID()
     } catch {
       return crypto.randomUUID()
     }
@@ -533,7 +526,6 @@ export default function Chat() {
   // reappeared on reopening a conversation that was genuinely still running).
   const [restoredRunningIds, setRestoredRunningIds] = useState(() => new Set())
   const [chatMode, setChatMode] = useState('approve')
-  const [crossWorkspace, setCrossWorkspace] = useState(false)
   const [showModeDrawer, setShowModeDrawer] = useState(false)
   const [showMemoryPopup, setShowMemoryPopup] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
@@ -578,7 +570,7 @@ export default function Chat() {
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`
   }, [input])
 
-  useEffect(refreshUsage, [workspace])
+  useEffect(refreshUsage, [])
 
   // Poll a restored-as-running conversation until the server-side status
   // actually moves off "running" — nothing else in this tab is watching it
@@ -617,7 +609,7 @@ export default function Chat() {
   // also sent for this chat while it's already visible live (2026-08-15,
   // owner ask: "only send a notification... when the user is not on that
   // module"). Pings immediately on mount and whenever chatId changes
-  // (switching conversations, workspace switch, opening a session), then
+  // (switching conversations, opening a session), then
   // every 20s while the tab stays open and visible — deliberately no ping
   // on backgrounding/leaving: presence just goes stale on its own (see
   // agent_service.is_chat_present's 45s window), no explicit "I left" call
@@ -673,59 +665,23 @@ export default function Chat() {
     return () => document.removeEventListener('mousedown', handler)
   }, [showMemoryPopup])
 
-  // Workspace switch reopens THAT workspace's own last conversation (falls
-  // back to a fresh blank one if it never had a session) — a chat_id/session
-  // belongs to exactly one workspace's own Chats/ folder (see agent_service
-  // .py's _sessions_path), so continuing to type into what's on screen would
-  // silently create a same-id session in the new workspace disconnected from
-  // what the user's actually looking at. Also clears crossWorkspace and
-  // refreshes the sessions list if the drawer's open. Deliberately
-  // workspace-only: showHistory is read as a gate, not a trigger — opening/
-  // closing the drawer on its own shouldn't reset the conversation.
-  //
-  // Guarded to skip its very first run: a `useEffect` with a dependency array
-  // still fires once after the initial render, not just on later changes —
-  // unguarded, this reset ran on every single mount and clobbered the
-  // restored chatId/messages below before they ever reached the screen
-  // (bug: Chat never reopened the last conversation, always looked "New").
-  const isFirstWorkspaceRun = useRef(true)
-  useEffect(() => {
-    if (isFirstWorkspaceRun.current) {
-      isFirstWorkspaceRun.current = false
-      return
-    }
-    setCrossWorkspace(false)
-    // Previously always minted a fresh chat_id and blank greeting here — so
-    // switching workspace and switching back never reopened what was there,
-    // it always looked "New" (reported 2026-08-15). restoreForWorkspace does
-    // the same lookup the initial mount does, just for the workspace being
-    // switched TO.
-    restoreForWorkspace(workspace)
-    if (showHistory) {
-      chatApi.sessions().then(list => setSessions(list || [])).catch(() => setSessions([]))
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace])
-
-  // Persist which chat_id is on screen so a reload — or switching back to
-  // this workspace later — reopens the same conversation. A plain pointer,
-  // not a cache of the conversation itself (see lastChatKey above).
+  // Persist which chat_id is on screen so a reload reopens the same
+  // conversation. A plain pointer, not a cache of the conversation itself.
   useEffect(() => {
     try {
-      localStorage.setItem(lastChatKey(workspace), chatId)
+      localStorage.setItem(LAST_CHAT_KEY, chatId)
     } catch {
       /* ignore (private-browsing/storage-full) */
     }
-  }, [chatId, workspace])
+  }, [chatId])
 
-  // Look up the real content for a workspace's restored chatId (mount, or a
-  // workspace switch). If it has no server-side session yet (a brand new/
-  // never-sent chat_id, including right after "New Chat"), there's nothing
-  // to load — land on a fresh blank chat for that workspace instead.
-  async function restoreForWorkspace(ws) {
+  // Look up the real content for the restored chatId (on mount). If it has no
+  // server-side session yet (a brand new/never-sent chat_id, including right
+  // after "New Chat"), there's nothing to load — land on a fresh blank chat.
+  async function restoreLastChat() {
     let stored
     try {
-      stored = localStorage.getItem(lastChatKey(ws))
+      stored = localStorage.getItem(LAST_CHAT_KEY)
     } catch {
       stored = null
     }
@@ -748,12 +704,12 @@ export default function Chat() {
     setMessages([greeting(user)])
   }
 
-  // On first mount only, restore the current workspace's last conversation.
+  // On first mount only, restore the last conversation.
   // Skipped when a `?chat_id=` deep link is present; that effect below owns
   // loading in that case.
   useEffect(() => {
     if (searchParams.get('chat_id')) return
-    restoreForWorkspace(workspace)
+    restoreLastChat()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -793,7 +749,7 @@ export default function Chat() {
 
     try {
       const history = toApiHistory(updated.slice(1, -1))
-      const res = await chatApi.send(sendingChatId, msg, history, modeOverride || chatMode, crossWorkspace, acceptOverage)
+      const res = await chatApi.send(sendingChatId, msg, history, modeOverride || chatMode, acceptOverage)
       if (chatIdRef.current === sendingChatId) {
         setMessages([...updated, {
           role: 'assistant',
@@ -843,7 +799,7 @@ export default function Chat() {
       // toApiHistory's trailing-pop is built for send()'s different shape and
       // would silently discard that message here.
       const history = toResumeHistory(messages.slice(1, -1))
-      const res = await chatApi.resume(sendingChatId, runId, decision, history, crossWorkspace, answer)
+      const res = await chatApi.resume(sendingChatId, runId, decision, history, answer)
       if (chatIdRef.current === sendingChatId) {
         setMessages(prev => [...prev.slice(0, -1), {
           role: 'assistant',
@@ -1165,15 +1121,13 @@ export default function Chat() {
 
             <div className="flex-1" />
 
-            {/* Memory pill — collapses workspace-scope + short/long-term links into one popup */}
+            {/* Memory pill — collapses the short/long-term memory links into one popup */}
             <div className="relative" ref={memoryRef}>
               <button
                 type="button"
                 onClick={() => setShowMemoryPopup(o => !o)}
                 title="Memory"
-                className={`text-xs px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors ${
-                  crossWorkspace ? 'bg-blue-500 text-white' : 'btn-ghost'
-                }`}
+                className="text-xs px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors btn-ghost"
               >
                 <span>🧠 Memory</span>
                 <span className="text-[10px] opacity-60">▾</span>
@@ -1191,26 +1145,6 @@ export default function Chat() {
                     </button>
                   </div>
                   <div className="p-3 space-y-3">
-                    {hasBothWorkspaces && (
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium">Both workspaces</p>
-                          <p className="text-xs text-charcoal-400 dark:text-charcoal-500">
-                            {crossWorkspace ? 'Chat sees Personal and Business Brain data' : `Limited to ${workspace === 'business' ? 'Business' : 'Personal'} only`}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={crossWorkspace}
-                          aria-label="Toggle both-workspaces scope"
-                          onClick={() => setCrossWorkspace(x => !x)}
-                          className={`relative w-9 h-5 rounded-full shrink-0 transition-colors ${crossWorkspace ? 'bg-blue-500' : 'bg-charcoal-300 dark:bg-charcoal-600'}`}
-                        >
-                          <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${crossWorkspace ? 'translate-x-4' : 'translate-x-0'}`} />
-                        </button>
-                      </div>
-                    )}
                     <button
                       type="button"
                       onClick={() => { setShowMemoryPopup(false); navigate('/brain?file=Short_Term_Memory.md', { state: { from: '/chat' } }) }}

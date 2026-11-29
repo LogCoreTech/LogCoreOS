@@ -19,14 +19,12 @@ from services import finance_service as fin
 
 @pytest.fixture()
 def book(brain):
-    return fin.create_book("Alice", "personal", name="Family budget", created_by="Alice")
+    return fin.create_book("Alice", name="Family budget", created_by="Alice")
 
 
 @pytest.fixture()
 def checking(brain, book):
-    return fin.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
-    )
+    return fin.add_account("Alice", book["id"], {"name": "Checking", "type": "checking"})
 
 
 CSV_CONTENT = b"""Date,Description,Amount
@@ -54,29 +52,29 @@ def test_csv_amount_and_date_parsing():
 
 
 def test_csv_commit_and_reimport_skips(brain, book, checking):
-    fresh = fin.get_book("Alice", "personal", book["id"])
+    fresh = fin.get_book("Alice", book["id"])
     mapping = {
         "account_id": checking["id"],
         "date_col": "Date",
         "amount_col": "Amount",
         "payee_col": "Description",
     }
-    result = csv_svc.commit_csv("Alice", "personal", fresh, CSV_CONTENT, mapping, "Alice")
+    result = csv_svc.commit_csv("Alice", fresh, CSV_CONTENT, mapping, "Alice")
     assert result["created"] == 3
-    items, total = fin.list_transactions("Alice", "personal", book["id"])
+    items, total = fin.list_transactions("Alice", book["id"])
     assert total == 3
     assert {t["source"] for t in items} == {"csv"}
     paren = next(t for t in items if t["payee"] == "COFFEE SHOP")
     assert paren["amount_cents"] == -450
 
     # Re-import the exact same file → everything skipped by import_hash
-    result = csv_svc.commit_csv("Alice", "personal", fresh, CSV_CONTENT, mapping, "Alice")
+    result = csv_svc.commit_csv("Alice", fresh, CSV_CONTENT, mapping, "Alice")
     assert result["created"] == 0
     assert result["skipped"] == 3
 
 
 def test_csv_invert_amounts(brain, book, checking):
-    fresh = fin.get_book("Alice", "personal", book["id"])
+    fresh = fin.get_book("Alice", book["id"])
     content = b"Date,Amount\n2026-07-05,45.99\n"
     mapping = {
         "account_id": checking["id"],
@@ -84,15 +82,15 @@ def test_csv_invert_amounts(brain, book, checking):
         "amount_col": "Amount",
         "invert_amounts": True,
     }
-    csv_svc.commit_csv("Alice", "personal", fresh, content, mapping, "Alice")
-    items, _ = fin.list_transactions("Alice", "personal", book["id"])
+    csv_svc.commit_csv("Alice", fresh, content, mapping, "Alice")
+    items, _ = fin.list_transactions("Alice", book["id"])
     assert items[0]["amount_cents"] == -4599
 
 
 def test_csv_bad_rows_reported_not_fatal(brain, book, checking):
-    fresh = fin.get_book("Alice", "personal", book["id"])
+    fresh = fin.get_book("Alice", book["id"])
     content = b"Date,Amount\n2026-07-05,45.99\nnot-a-date,1.00\n2026-07-06,oops\n"
     mapping = {"account_id": checking["id"], "date_col": "Date", "amount_col": "Amount"}
-    result = csv_svc.commit_csv("Alice", "personal", fresh, content, mapping, "Alice")
+    result = csv_svc.commit_csv("Alice", fresh, content, mapping, "Alice")
     assert result["created"] == 1
     assert len(result["errors"]) == 2

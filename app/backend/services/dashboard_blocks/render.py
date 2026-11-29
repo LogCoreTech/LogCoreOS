@@ -41,7 +41,6 @@ def render_block(
     viewer: str,
     viewer_role: str,
     is_admin: bool,
-    workspace: str,
     dash_access: str | None,
     viewer_disabled_modules: set[str] | None = None,
 ) -> BlockRenderResult:
@@ -75,7 +74,6 @@ def render_block(
         viewer=viewer,
         viewer_role=viewer_role,
         is_admin=is_admin,
-        workspace=workspace,
         config=resolved_config,
         dashboard_owner=owner,
     )
@@ -106,9 +104,7 @@ def render_block(
         from services.features_service import get_effective_disabled
 
         owner_disabled = get_effective_disabled(
-            owner_user.get("feature_role", "member"),
-            owner_user.get("disabled_modules", []),
-            workspace,
+            owner_user.get("feature_role", "member"), owner_user.get("disabled_modules", [])
         )
         if spec.module in owner_disabled:
             return BlockRenderResult(ok=False, locked_reason="module_disabled")
@@ -117,7 +113,6 @@ def render_block(
         viewer=owner,
         viewer_role=owner_user.get("feature_role", "member"),
         is_admin=owner_user.get("role") == "admin",
-        workspace=workspace,
         config=resolved_config,
         dashboard_owner=owner,
     )
@@ -135,7 +130,6 @@ def render_dashboard(
     viewer: str,
     viewer_role: str,
     is_admin: bool,
-    workspace: str,
     dash_access: str | None,
     viewer_disabled_modules: set[str] | None = None,
 ) -> list[dict]:
@@ -150,7 +144,6 @@ def render_dashboard(
             viewer,
             viewer_role,
             is_admin,
-            workspace,
             dash_access,
             viewer_disabled_modules,
         )

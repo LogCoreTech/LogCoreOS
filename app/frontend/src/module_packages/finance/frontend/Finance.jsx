@@ -9,15 +9,12 @@ import { useSearchParams } from 'react-router-dom'
 import { finance as financeApi } from './api'
 import { assets as assetsApi } from '../../assets/frontend/api'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import TransactionModal from './TransactionModal'
 import TransferEditModal from './TransferEditModal'
 import BookSettings from './BookSettings'
 import SimpleFinPanel from './SimpleFinPanel'
 import BudgetsPanel from './BudgetsPanel'
 import RecurringPanel from './RecurringPanel'
-import InvoicesPanel from './InvoicesPanel'
-import ReportsPanel from './ReportsPanel'
 import { fmtMoney, monthStr } from '../../../components/finance/money'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
@@ -29,7 +26,6 @@ import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
 
 export default function Finance() {
   const { user } = useAuth()
-  const { workspace } = useWorkspace()
   const [searchParams, setSearchParams] = useSearchParams()
   const [books, setBooks] = useState([])
   const [activeId, setActiveId] = useState(searchParams.get('book') || null)
@@ -43,12 +39,11 @@ export default function Finance() {
   const [transferModal, setTransferModal] = useState(null) // null | {tx: obj}
   const [showArchived, setShowArchived] = useState(false)
   const [assetList, setAssetList] = useState([]) // for the tx linked-asset picker; [] if assets module off
-  const [invoicePrefill, setInvoicePrefill] = useState(null) // {contactId, amountCents, title, dealId} from a deal
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
 
   useEffect(() => {
     assetsApi.list().then(r => setAssetList(Array.isArray(r) ? r : [])).catch(() => setAssetList([]))
-  }, [workspace])
+  }, [])
 
   const isAdmin = user?.role === 'admin'
   const active = books.find(b => b.id === activeId) || books[0] || null
@@ -56,7 +51,7 @@ export default function Finance() {
   const isContribute = active?._access === 'contribute'
   const caps = active?._caps || {}
   const canAddTx = canEdit || (isContribute && (caps.add || []).length > 0)
-  const isSharedToMe = active?._owner && active._owner !== 'household' && active._owner !== 'team'
+  const isSharedToMe = active?._owner && active._owner !== 'household'
 
   function leaveBook() {
     setConfirmState({
@@ -102,26 +97,15 @@ export default function Finance() {
     }
   }
 
-  useEffect(() => { load(true) }, [workspace, showArchived]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(true) }, [showArchived]) // eslint-disable-line react-hooks/exhaustive-deps
   // Consume deep-link params (?book=&view=) — also fires when a bell action
   // navigates here while the page is already mounted.
   useEffect(() => {
     const bookParam = searchParams.get('book')
     const viewParam = searchParams.get('view')
-    const clientContact = searchParams.get('client_contact')
-    if (!bookParam && !viewParam && !clientContact) return
+    if (!bookParam && !viewParam) return
     if (bookParam) setActiveId(bookParam)
     if (viewParam) setView(viewParam)
-    // Deal → invoice deep-prefill (from Contacts). No book param on purpose —
-    // the user picks which book to invoice from, then confirms in the modal.
-    if (clientContact && searchParams.get('deal_id')) {
-      setInvoicePrefill({
-        contactId: clientContact,
-        amountCents: parseInt(searchParams.get('amount') || '0', 10) || 0,
-        title: searchParams.get('title') || '',
-        dealId: searchParams.get('deal_id'),
-      })
-    }
     setSearchParams({}, { replace: true })
   }, [searchParams]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -152,7 +136,7 @@ export default function Finance() {
   const pull = usePullToRefresh(() => load(true))
 
   return (
-    <div key={workspace} className="w-full max-w-3xl mx-auto space-y-5 overflow-x-hidden">
+    <div className="w-full max-w-3xl mx-auto space-y-5 overflow-x-hidden">
       <PullToRefreshIndicator {...pull} />
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="flex items-center gap-2">
@@ -199,7 +183,6 @@ export default function Finance() {
               {b.icon} {b.name}
               {b.archived && ' 🗄'}
               {b._owner === 'household' && ' 🏠'}
-              {b._owner === 'team' && ' 🧑‍🤝‍🧑'}
             </button>
           ))}
         </div>
@@ -217,7 +200,7 @@ export default function Finance() {
         <>
           {/* View tabs */}
           <div role="tablist" aria-label="Book view" className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
-            {['overview', 'transactions', 'budgets', 'recurring', 'invoices', 'reports'].map((v, i, arr) => (
+            {['overview', 'transactions', 'budgets', 'recurring'].map((v, i, arr) => (
               <button
                 key={v}
                 ref={el => { viewTabRefs.current[i] = el }}
@@ -258,23 +241,11 @@ export default function Finance() {
           )}
           {view === 'budgets' && <BudgetsPanel key={active.id} book={active} canEdit={canEdit} />}
           {view === 'recurring' && <RecurringPanel key={active.id} book={active} canEdit={canEdit} />}
-          {view === 'invoices' && (
-            <InvoicesPanel
-              key={active.id}
-              book={active}
-              canEdit={canEdit}
-              assets={assetList}
-              prefill={invoicePrefill}
-              onPrefillConsumed={() => setInvoicePrefill(null)}
-            />
-          )}
-          {view === 'reports' && <ReportsPanel key={active.id} book={active} />}
         </>
       )}
 
       {showNewBook && (
         <NewBookModal
-          workspace={workspace}
           isAdmin={isAdmin}
           onClose={() => setShowNewBook(false)}
           onCreated={book => { setShowNewBook(false); selectBook(book.id); load() }}
@@ -284,7 +255,6 @@ export default function Finance() {
         <SimpleFinPanel
           books={books}
           isAdmin={isAdmin}
-          workspace={workspace}
           onClose={() => { setShowBank(false); load() }}
         />
       )}
@@ -304,8 +274,6 @@ export default function Finance() {
           allowedKinds={canEdit ? ['expense', 'income', 'transfer'] : (caps.add || [])}
           assets={assetList}
           allBooks={books}
-          userWorkspaces={user?.workspaces}
-          workspace={workspace}
           onClose={() => setTxModal(null)}
           onSaved={() => { setTxModal(null); load() }}
           onSavedKeepOpen={() => load()}
@@ -316,7 +284,6 @@ export default function Finance() {
         <TransferEditModal
           key={transferModal.tx.id}
           book={active}
-          workspace={workspace}
           tx={transferModal.tx}
           onClose={() => setTransferModal(null)}
           onSaved={() => { setTransferModal(null); load() }}
@@ -380,7 +347,7 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
       <div className="card p-5">
         <div className="flex items-center justify-between mb-3 gap-2">
           <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
-            {book._owner === 'household' ? 'Household balance' : book._owner === 'team' ? 'Team balance' : 'Balance'}
+            {book._owner === 'household' ? 'Household balance' : 'Balance'}
           </h2>
           <div className="flex items-center gap-2">
             {canEdit && <button onClick={onAddAccount} className="btn-ghost text-xs">＋ Account</button>}
@@ -683,13 +650,13 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
   )
 }
 
-function NewBookModal({ workspace, isAdmin, onClose, onCreated }) {
+function NewBookModal({ isAdmin, onClose, onCreated }) {
   const [name, setName] = useState('')
   const [icon, setIcon] = useState('💰')
   const [pool, setPool] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const poolLabel = workspace === 'business' ? 'team' : 'household'
+  const poolLabel = 'household'
   const cardRef = useRef(null)
   useEscapeToClose(onClose)
   useFocusTrap(cardRef)
@@ -716,7 +683,7 @@ function NewBookModal({ workspace, isAdmin, onClose, onCreated }) {
             <div>
               <label className="block text-sm font-medium mb-1">Name</label>
               <input className="input" value={name} onChange={e => setName(e.target.value)} maxLength={80} autoFocus
-                placeholder={workspace === 'business' ? 'LLC books' : 'Family budget'} required />
+                placeholder="Family budget" required />
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Icon</label>

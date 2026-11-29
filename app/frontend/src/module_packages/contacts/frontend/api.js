@@ -6,12 +6,8 @@
 // own hand-rolled-multipart precedent.
 import { BASE, get, post, put, patch, del } from '../../../lib/api'
 
-function getWorkspace() {
-  return localStorage.getItem('lc_ws') || 'personal'
-}
-
 function headers(extra = {}) {
-  return { 'Content-Type': 'application/json', 'X-Workspace': getWorkspace(), ...extra }
+  return { 'Content-Type': 'application/json', ...extra }
 }
 
 async function uploadFile(path, file) {
@@ -20,7 +16,6 @@ async function uploadFile(path, file) {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'X-Workspace': getWorkspace() },
     body: fd,
   })
   if (res.status === 401) {
@@ -35,7 +30,7 @@ async function uploadFile(path, file) {
 }
 
 // Fetch a protected binary (contact photo) as a blob — <img src> can't send
-// the X-Workspace header, so images render via URL.createObjectURL of this blob.
+// session headers, so images render via URL.createObjectURL of this blob.
 async function fetchBlob(path) {
   const res = await fetch(`${BASE}${path}`, { credentials: 'include', headers: headers() })
   if (!res.ok) throw new Error('File fetch failed')
@@ -65,16 +60,7 @@ export const contacts = {
   addInteraction:    (id, data)     => post(`/contacts/${id}/interactions`, data),
   updateInteraction: (id, iid, data) => patch(`/contacts/${id}/interactions/${iid}`, data),
   removeInteraction: (id, iid)      => del(`/contacts/${id}/interactions/${iid}`),
-  deals:        (id)                => get(`/contacts/${id}/deals`),
-  addDeal:      (id, data)          => post(`/contacts/${id}/deals`, data),
-  updateDeal:   (id, did, data)     => patch(`/contacts/${id}/deals/${did}`, data),
-  removeDeal:   (id, did)           => del(`/contacts/${id}/deals/${did}`),
-  linkAsset:    (id, did, assetId)  => post(`/contacts/${id}/deals/${did}/assets`, { asset_id: assetId }),
-  unlinkAsset:  (id, did, assetId)  => del(`/contacts/${id}/deals/${did}/assets/${assetId}`),
-  getDeal:      (dealId)            => get(`/contacts/deals/${dealId}`),
   finance:      (id)                => get(`/contacts/${id}/finance`),
-  pipeline:     ()                  => get('/contacts/pipeline'),
-  setPipeline:  (stages)            => put('/contacts/pipeline', { stages }),
   fields:       ()                  => get('/contacts/fields'),
   setFields:    (fields)            => put('/contacts/fields', { fields }),
   updateAccess: (id, data)          => put(`/contacts/${id}/access`, data),

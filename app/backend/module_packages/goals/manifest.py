@@ -23,14 +23,14 @@ services/user_deletion_service.py needs no Goals-specific handling: a
 user's personal goals are deleted with the rest of their Brain folder, same
 as their Tasks already are.
 
-Pool (household/team) goals are served from THIS module's own router, not
-from household's/team's — the same "a single owning module serves personal
+Pool (household) goals are served from THIS module's own router, not
+from household's — the same "a single owning module serves personal
 + pool" shape Finance/Contacts/Assets/Notes already use, not the older
 per-pool-router shape Tasks/Calendar predate. This ties pool-goal
-availability to Goals' OWN install state. household_goals/team_goals
-dashboard BLOCKS are the one exception — those live in household's/team's
-own dashboard_block.py, gated module="household"/module="team" (not
-"goals"), mirroring household_tasks/team_tasks' own established precedent
+availability to Goals' OWN install state. household_goals
+dashboard BLOCK is the one exception — it lives in household's
+own dashboard_block.py, gated module="household" (not
+"goals"), mirroring household_tasks' own established precedent
 exactly (gate on pool membership, not on the underlying data-owning
 module).
 
@@ -66,11 +66,11 @@ def _get_router():
     return router
 
 
-def _search_goals(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_goals(query: str, tags: list[str], user: dict) -> list[dict]:
     from module_packages.goals.backend import service as goals_service
 
     results = []
-    for g in goals_service.list_goals(user["name"], workspace):
+    for g in goals_service.list_goals(user["name"]):
         haystack = " ".join(filter(None, [g.get("title"), g.get("notes"), g.get("category")]))
         if not search_match(query, tags, haystack, g.get("tags") or []):
             continue
@@ -87,8 +87,8 @@ def _search_goals(query: str, tags: list[str], user: dict, workspace: str) -> li
 
 def m031_migrate_goals(brain: Path) -> None:
     """Does two things in one pass: marks goals installed, and converts every
-    existing type=="goal" Task (across every real user, both workspaces, and
-    both pool pseudo-users) into a real Goal record, removing it from
+    existing type=="goal" Task (across every real user and
+    the household pool) into a real Goal record, removing it from
     tasks.json — a no-op on a genuinely fresh instance with no legacy
     goal-tasks to convert. Journal, Calendar, Notes, and Goals joined the
     fresh-install default baseline (2026-09-04 UX Polish Batch, item #12) —
@@ -109,23 +109,19 @@ def m031_migrate_goals(brain: Path) -> None:
     from services.auth_service import list_users
     from services.file_service import goals_path, read_json, tasks_path, write_json
 
-    stores: list[tuple[str, str]] = []
-    for u in list_users():
-        stores.append((u["name"], "personal"))
-        stores.append((u["name"], "business"))
-    stores.append(("_household", "personal"))
-    stores.append(("_team", "personal"))
+    stores: list[str] = [u["name"] for u in list_users()]
+    stores.append("_household")
 
-    for store_user, workspace in stores:
-        tpath = tasks_path(store_user, workspace)
+    for store_user in stores:
+        tpath = tasks_path(store_user)
         tdata = read_json(tpath, default={"tasks": []})
         legacy = [t for t in tdata.get("tasks", []) if t.get("type") == "goal"]
         if not legacy:
             continue
 
-        gdata = read_json(goals_path(store_user, workspace), default={"goals": []})
+        gdata = read_json(goals_path(store_user), default={"goals": []})
         gdata["goals"] = list(gdata.get("goals", [])) + [goal_from_legacy_task(t) for t in legacy]
-        write_json_direct(store_user, workspace, gdata)
+        write_json_direct(store_user, gdata)
 
         legacy_ids = {t["id"] for t in legacy}
         tdata["tasks"] = [t for t in tdata["tasks"] if t["id"] not in legacy_ids]
@@ -178,7 +174,7 @@ MODULE = ModuleManifest(
             "Create a goal, then add subgoals underneath it — a subgoal can have its own subgoals, as deep as you need.",
             "Link an existing task to a goal, or create a new one straight from the goal's own page — linked tasks show up right alongside its subgoals.",
             "You can also link an already-existing goal in as a subgoal instead of creating a new one — it moves there from wherever it was before.",
-            "\"ME\" shows all of your own personal goals; if you're in a household or team, a second tab shows that pool's shared goals.",
+            '"ME" shows all of your own personal goals; if you share a household, a second tab shows that pool\'s shared goals.',
             "Set a metric on a goal — pull live data from Finance (a budget category's percent), a number field on one of your Contacts, your own weight, or just log a number by hand (pages read, anything you track over time).",
             "Metrics can count up to a target (savings, pages read) or down to one (weight, debt) — pick the direction when you set the target.",
             "A goal with no metric and no subgoals/tasks underneath it is a plain manual checkbox, same as before.",
@@ -191,7 +187,7 @@ MODULE = ModuleManifest(
             "A goal with both a target value and a due date shows whether you're on pace to hit it.",
             "You'll get a notification the moment a goal's progress crosses 100%.",
             'Tags are shared between Goals and Tasks — tag something "urgent" in either place and it means the same thing in both.',
-            "The pool tab only shows up if your household or team is set up — everyone in it sees the same shared goals by default.",
+            "The pool tab only shows up if your household is set up — everyone in it sees the same shared goals by default.",
             "Each linked recurring task has its own \"Counts toward this goal's progress\" checkbox — turn it off to track its completion rate for your own reference without it moving the goal's overall percentage; a newly linked recurring task starts with it off until you turn it on.",
             "A goal you log by hand (weight, savings, anything numeric) shows a trend graph of every value you've logged, with a Calendar view alongside it if you'd rather see which days you logged on.",
             'Click "Show history" under any linked recurring task to see its own completed/missed calendar without leaving the goal.',

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from module_packages.finance.backend import import_service as finance_import_service
 from module_packages.finance.backend.router import _find_or_404, _require_edit
-from routers.auth import get_workspace, require_admin, require_module
+from routers.auth import require_admin, require_module
 from services import auth_service, finance_service, simplefin_service
 from services.file_service import simplefin_path
 from services.rate_limiter import rate_limit
@@ -28,8 +28,7 @@ router = APIRouter()
 
 
 class MappingTarget(BaseModel):
-    store: str = Field(..., pattern="^(self|household|team)$")
-    workspace: str = Field(default="personal", pattern="^(personal|business)$")
+    store: str = Field(..., pattern="^(self|household)$")
     book_id: str
     account_id: str
 
@@ -66,12 +65,12 @@ def _resolve_user(user_id: str) -> dict:
     return target
 
 
-_POOL_USERS = {"household": finance_service.POOL_HOUSEHOLD, "team": finance_service.POOL_TEAM}
+_POOL_USERS = {"household": finance_service.POOL_HOUSEHOLD}
 
 
 def _pool_user(pool: str) -> str:
     if pool not in _POOL_USERS:
-        raise HTTPException(status_code=400, detail="pool must be 'household' or 'team'")
+        raise HTTPException(status_code=400, detail="pool must be 'household'")
     return _POOL_USERS[pool]
 
 
@@ -174,8 +173,8 @@ def pool_bank_summary(
     _rl: None = Depends(_read_limit),
 ):
     """Read-only: which members have accounts mapped into this pool's books."""
-    if pool not in ("household", "team"):
-        raise HTTPException(status_code=400, detail="pool must be 'household' or 'team'")
+    if pool != "household":
+        raise HTTPException(status_code=400, detail="pool must be 'household'")
     return simplefin_service.pool_summary(pool)
 
 
@@ -250,13 +249,13 @@ def sync_now(
 
 
 # ---------------------------------------------------------------------------
-# Pool connection lifecycle — a bank connection owned by the household/team
+# Pool connection lifecycle — a bank connection owned by the household
 # pool itself (a joint/family account), independent of any one member's own
 # SimpleFIN connection. simplefin_service is already generic on user_name and
-# _household/_team are real per-pool folders like any other user's, so every
+# _household is a real per-pool folder like any other user's, so every
 # handler here just resolves pool -> that pseudo-user name and reuses the
 # exact same service functions the per-user endpoints above call. Mapping
-# targets always use store="household"/"team" (never "self"), which already
+# targets always use store="household" (never "self"), which already
 # resolves to the pool's own books regardless of which name owns the
 # connection — no service-layer changes needed for any of this.
 # ---------------------------------------------------------------------------
@@ -367,10 +366,9 @@ async def csv_preview(
     book_id: str,
     file: UploadFile = File(...),
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    _store, _book, access = _find_or_404(current_user, workspace, book_id)
+    _store, _book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     content = await file.read()
     try:
@@ -391,10 +389,9 @@ async def csv_commit(
     date_format: str = Form(default=""),
     invert_amounts: bool = Form(default=False),
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     content = await file.read()
     mapping = {
@@ -408,7 +405,7 @@ async def csv_commit(
     }
     try:
         return finance_import_service.commit_csv(
-            store_user, workspace, book, content, mapping, created_by=current_user["name"]
+            store_user, book, content, mapping, created_by=current_user["name"]
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -423,12 +420,11 @@ async def csv_commit(
 def list_rules(
     book_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store_user, _book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, _book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
-    return finance_service.list_rules(store_user, workspace, book_id)
+    return finance_service.list_rules(store_user, book_id)
 
 
 @router.delete("/books/{book_id}/rules/{rule_id}")
@@ -436,13 +432,12 @@ def delete_rule(
     book_id: str,
     rule_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, _book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, _book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     if not finance_service.delete_rule(
-        store_user, workspace, book_id, rule_id, deleted_by=current_user["name"]
+        store_user, book_id, rule_id, deleted_by=current_user["name"]
     ):
         raise HTTPException(status_code=404, detail="Rule not found")
     return {"ok": True}

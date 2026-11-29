@@ -153,7 +153,7 @@ def test_create_asset_with_tags_registers_shared_vocabulary(users):
         "Alice", {"name": "Truck", "tags": ["fleet", "vehicle"]}, created_by="Alice"
     )
     assert set(asset["tags"]) == {"fleet", "vehicle"}
-    assert set(tags_service.get_tags("Alice", "personal")) == {"fleet", "vehicle"}
+    assert set(tags_service.get_tags("Alice")) == {"fleet", "vehicle"}
 
 
 def test_create_asset_without_tags_has_empty_list(users):
@@ -166,7 +166,7 @@ def test_update_asset_registers_new_tags(users):
 
     asset = svc.create_asset("Alice", {"name": "Truck"}, created_by="Alice")
     svc.update_asset("Alice", asset["id"], {"tags": ["fleet"]}, by="Alice")
-    assert "fleet" in tags_service.get_tags("Alice", "personal")
+    assert "fleet" in tags_service.get_tags("Alice")
 
 
 def test_create_blank_asset_accepts_freeform_custom_fields(users):
@@ -425,7 +425,7 @@ def test_archive_only_this_node_leaves_children_active(parcel, users):
     # Per-node archive (no cascade): parent hidden, child stays active/visible.
     sub, lot = _tree(users)
     svc.set_archived("Alice", sub["id"], True, by="Alice")
-    visible_ids = {a["id"] for a in svc.list_visible("Alice", "personal")}
+    visible_ids = {a["id"] for a in svc.list_visible("Alice")}
     assert sub["id"] not in visible_ids
     assert lot["id"] in visible_ids  # child floats up, still active
     assert svc.get_asset("Alice", lot["id"])["archived"] is False
@@ -434,31 +434,27 @@ def test_archive_only_this_node_leaves_children_active(parcel, users):
 def test_archive_cascade_archives_whole_subtree(parcel, users):
     sub, lot = _tree(users)
     svc.set_archived("Alice", sub["id"], True, by="Alice", cascade=True)
-    visible_ids = {a["id"] for a in svc.list_visible("Alice", "personal")}
+    visible_ids = {a["id"] for a in svc.list_visible("Alice")}
     assert sub["id"] not in visible_ids and lot["id"] not in visible_ids
     assert svc.get_asset("Alice", lot["id"])["archived"] is True
-    all_ids = {a["id"] for a in svc.list_visible("Alice", "personal", include_archived=True)}
+    all_ids = {a["id"] for a in svc.list_visible("Alice", include_archived=True)}
     assert sub["id"] in all_ids and lot["id"] in all_ids
 
 
 def test_can_delete_own_but_not_pool_or_shared(parcel, users):
     # Owner can delete own personal asset; a shared recipient cannot.
     lone = svc.create_asset("Alice", {"template": "parcel", "name": "Lone"}, created_by="Alice")
-    assert svc.find_asset("Alice", "personal", lone["id"])["can_delete"] is True
+    assert svc.find_asset("Alice", lone["id"])["can_delete"] is True
     svc.update_access(
         "Alice", lone["id"], shared_with=[{"target": "Bob", "access": "edit"}], by="Alice"
     )
-    svc.respond_to_asset_share(
-        "Bob", {"owner": "Alice", "workspace": "personal", "asset_id": lone["id"]}, True
-    )
-    assert svc.find_asset("Bob", "personal", lone["id"])["can_delete"] is False
+    svc.respond_to_asset_share("Bob", {"owner": "Alice", "asset_id": lone["id"]}, True)
+    assert svc.find_asset("Bob", lone["id"])["can_delete"] is False
     # Pool asset: non-admin grantee cannot delete
     sub = svc.create_asset("Alice", {"template": "subdivision", "name": "S"}, created_by="Alice")
     svc.convert_to_pool("Alice", sub["id"], by="Alice")
-    assert (
-        svc.find_asset("Bob", "personal", sub["id"], pool_edit=["household"])["can_delete"] is False
-    )
-    assert svc.find_asset("Alice", "personal", sub["id"], is_admin=True)["can_delete"] is True
+    assert svc.find_asset("Bob", sub["id"], pool_edit=["household"])["can_delete"] is False
+    assert svc.find_asset("Alice", sub["id"], is_admin=True)["can_delete"] is True
 
 
 def test_count_active_descendants(parcel, users):
@@ -474,14 +470,6 @@ def test_unarchive_cascade(parcel, users):
     svc.set_archived("Alice", sub["id"], False, by="Alice", cascade=True)
     assert svc.get_asset("Alice", sub["id"])["archived"] is False
     assert svc.get_asset("Alice", lot["id"])["archived"] is False
-
-
-def test_workspace_isolation(parcel):
-    svc.create_asset(
-        "Alice", {"template": "parcel", "name": "Biz Lot"}, workspace="business", created_by="Alice"
-    )
-    assert svc.list_assets("Alice", "personal") == []
-    assert len(svc.list_assets("Alice", "business")) == 1
 
 
 def test_history_recorded_and_capped(parcel):
@@ -500,10 +488,8 @@ def test_history_recorded_and_capped(parcel):
 # ---------------------------------------------------------------------------
 
 
-def _accept(viewer, owner, asset_id, ws="personal"):
-    svc.respond_to_asset_share(
-        viewer, {"owner": owner, "workspace": ws, "asset_id": asset_id}, True
-    )
+def _accept(viewer, owner, asset_id):
+    svc.respond_to_asset_share(viewer, {"owner": owner, "asset_id": asset_id}, True)
 
 
 def test_share_is_pending_until_accepted(parcel, users):
@@ -512,13 +498,13 @@ def test_share_is_pending_until_accepted(parcel, users):
         "Alice", sub["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
     )
     # Pending: Bob can't see it yet
-    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal"))
-    assert svc.find_asset("Bob", "personal", sub["id"]) is None
+    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob"))
+    assert svc.find_asset("Bob", sub["id"]) is None
     _accept("Bob", "Alice", sub["id"])
-    visible = {a["id"]: a for a in svc.list_visible("Bob", "personal")}
+    visible = {a["id"]: a for a in svc.list_visible("Bob")}
     assert visible[sub["id"]]["_owner"] == "Alice"
     assert visible[lot["id"]]["_access"] == "read"
-    found = svc.find_asset("Bob", "personal", lot["id"])
+    found = svc.find_asset("Bob", lot["id"])
     assert found["relation"] == "shared" and found["can_edit"] is False
 
 
@@ -539,9 +525,9 @@ def test_decline_then_leave(parcel, users):
         "Alice", sub["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
     )
     _accept("Bob", "Alice", sub["id"])
-    assert any(a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal"))
+    assert any(a["id"] == sub["id"] for a in svc.list_visible("Bob"))
     svc.leave_asset_share("Bob", "Alice", sub["id"])
-    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal"))
+    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob"))
     # Leaving a per-user share drops the entry so the owner no longer lists Bob
     targets = [s["target"] for s in svc.get_asset("Alice", sub["id"])["shared_with"]]
     assert "Bob" not in targets
@@ -553,32 +539,28 @@ def test_edit_share_can_edit(parcel, users):
         "Alice", sub["id"], shared_with=[{"target": "Bob", "access": "edit"}], by="Alice"
     )
     _accept("Bob", "Alice", sub["id"])
-    found = svc.find_asset("Bob", "personal", lot["id"])
+    found = svc.find_asset("Bob", lot["id"])
     assert found["can_edit"] is True and found["can_manage"] is False
 
 
-def test_household_share_personal_workspace(parcel, users):
+def test_household_share(parcel, users):
     sub, _ = _tree(users)
     svc.update_access(
-        "Alice",
-        sub["id"],
-        shared_with=[{"target": "household", "access": "read"}],
-        by="Alice",
-        asset_workspace="personal",
+        "Alice", sub["id"], shared_with=[{"target": "household", "access": "read"}], by="Alice"
     )
     _accept("Bob", "Alice", sub["id"])
-    assert any(a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal"))
+    assert any(a["id"] == sub["id"] for a in svc.list_visible("Bob"))
 
 
 def test_legacy_share_without_accepted_is_open(parcel, users):
     # A pre-Phase-2 share entry (no `accepted` key) stays open to the target.
     sub, _ = _tree(users)
-    store = svc._load("Alice", "personal")
+    store = svc._load("Alice")
     node = svc._by_id(store["assets"])[sub["id"]]
     node["shared_with"] = [{"target": "Bob", "access": "read"}]  # legacy shape
-    svc._save("Alice", "personal", store)
-    assets_index.reindex_owner("Alice", "personal")
-    assert any(a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal"))
+    svc._save("Alice", store)
+    assets_index.reindex_owner("Alice")
+    assert any(a["id"] == sub["id"] for a in svc.list_visible("Bob"))
 
 
 def test_unknown_share_target_rejected(parcel, users):
@@ -599,8 +581,8 @@ def test_hidden_from_beats_share(parcel, users):
         by="Alice",
     )
     _accept("Bob", "Alice", sub["id"])  # even if Bob accepts, hidden_from wins
-    assert not any(a["id"] in (sub["id"], lot["id"]) for a in svc.list_visible("Bob", "personal"))
-    assert svc.find_asset("Bob", "personal", lot["id"]) is None
+    assert not any(a["id"] in (sub["id"], lot["id"]) for a in svc.list_visible("Bob"))
+    assert svc.find_asset("Bob", lot["id"]) is None
 
 
 def test_share_this_node_only_no_cascade(parcel, users):
@@ -613,10 +595,10 @@ def test_share_this_node_only_no_cascade(parcel, users):
         cascade=False,
     )
     _accept("Bob", "Alice", sub["id"])
-    visible = {a["id"] for a in svc.list_visible("Bob", "personal")}
+    visible = {a["id"] for a in svc.list_visible("Bob")}
     assert sub["id"] in visible  # the node itself is shared
     assert lot["id"] not in visible  # child is NOT shared (per-node)
-    assert svc.find_asset("Bob", "personal", lot["id"]) is None
+    assert svc.find_asset("Bob", lot["id"]) is None
 
 
 def test_share_cascade_writes_descendants(parcel, users):
@@ -626,7 +608,7 @@ def test_share_cascade_writes_descendants(parcel, users):
     )  # cascade defaults True
     assert svc.get_asset("Alice", lot["id"])["shared_with"][0]["target"] == "Bob"
     _accept("Bob", "Alice", sub["id"])  # accepting the root grants the subtree
-    assert svc.find_asset("Bob", "personal", lot["id"])["can_edit"] is True
+    assert svc.find_asset("Bob", lot["id"])["can_edit"] is True
 
 
 def test_orphan_by_sharing_visible_without_parent(parcel, users):
@@ -637,7 +619,7 @@ def test_orphan_by_sharing_visible_without_parent(parcel, users):
         "Alice", lot["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
     )
     _accept("Bob", "Alice", lot["id"])
-    visible = {a["id"] for a in svc.list_visible("Bob", "personal")}
+    visible = {a["id"] for a in svc.list_visible("Bob")}
     assert lot["id"] in visible and sub["id"] not in visible
 
 
@@ -655,7 +637,7 @@ def test_create_under_shared_inherits_audience(parcel, users):
     # Child inherits Bob-in-accepted → immediately visible/editable (group mechanic)
     assert child["shared_with"][0]["target"] == "Bob"
     assert "Bob" in child["shared_with"][0]["accepted"]
-    assert svc.find_asset("Bob", "personal", child["id"])["can_edit"] is True
+    assert svc.find_asset("Bob", child["id"])["can_edit"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -666,14 +648,14 @@ def test_create_under_shared_inherits_audience(parcel, users):
 def test_share_index_routes_only_sharers(parcel, users):
     sub, _ = _tree(users)
     # Before sharing, Bob has no sharers
-    assert assets_index.sharers_for("Bob", "personal") == []
+    assert assets_index.sharers_for("Bob") == []
     svc.update_access(
         "Alice", sub["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
     )
-    assert assets_index.sharers_for("Bob", "personal") == ["Alice"]
+    assert assets_index.sharers_for("Bob") == ["Alice"]
     # Removing the share clears the routing entry
     svc.update_access("Alice", sub["id"], shared_with=[], by="Alice")
-    assert assets_index.sharers_for("Bob", "personal") == []
+    assert assets_index.sharers_for("Bob") == []
 
 
 def test_share_index_group_target(parcel, users):
@@ -681,7 +663,7 @@ def test_share_index_group_target(parcel, users):
     svc.update_access(
         "Alice", sub["id"], shared_with=[{"target": "household", "access": "read"}], by="Alice"
     )
-    assert "Alice" in assets_index.sharers_for("Bob", "personal")
+    assert "Alice" in assets_index.sharers_for("Bob")
 
 
 def test_rebuild_share_index_parity(parcel, users):
@@ -689,9 +671,9 @@ def test_rebuild_share_index_parity(parcel, users):
     svc.update_access(
         "Alice", sub["id"], shared_with=[{"target": "Bob", "access": "edit"}], by="Alice"
     )
-    before = assets_index.sharers_for("Bob", "personal")
+    before = assets_index.sharers_for("Bob")
     assets_index.rebuild_share_index()  # full rescan must match incremental state
-    assert assets_index.sharers_for("Bob", "personal") == before == ["Alice"]
+    assert assets_index.sharers_for("Bob") == before == ["Alice"]
 
 
 def test_delete_clears_share_index(parcel, users):
@@ -701,9 +683,9 @@ def test_delete_clears_share_index(parcel, users):
     svc.update_access(
         "Alice", lone["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
     )
-    assert assets_index.sharers_for("Bob", "personal") == ["Alice"]
+    assert assets_index.sharers_for("Bob") == ["Alice"]
     svc.delete_asset("Alice", lone["id"])
-    assert assets_index.sharers_for("Bob", "personal") == []
+    assert assets_index.sharers_for("Bob") == []
 
 
 # ---------------------------------------------------------------------------
@@ -718,10 +700,10 @@ def test_convert_moves_subtree_strips_shares_and_moves_files(parcel, users):
     )
     svc.add_attachment("Alice", lot["id"], "plat.pdf", "application/pdf", b"%PDF", by="Alice")
 
-    root = svc.convert_to_pool("Alice", sub["id"], workspace="personal", by="Alice")
+    root = svc.convert_to_pool("Alice", sub["id"], by="Alice")
     assert root["parent_id"] is None
     assert root["shared_with"] == []
-    assert svc.list_assets("Alice", "personal") == []
+    assert svc.list_assets("Alice") == []
     pool_ids = {a["id"] for a in svc.list_assets("_household")}
     assert {sub["id"], lot["id"]} <= pool_ids
     assert (assets_files_path("_household") / lot["id"]).exists()
@@ -731,12 +713,12 @@ def test_convert_moves_subtree_strips_shares_and_moves_files(parcel, users):
 def test_pool_assets_visible_to_all_members_and_gated(parcel, users):
     sub, _ = _tree(users)
     svc.convert_to_pool("Alice", sub["id"], by="Alice")
-    visible = {a["id"]: a for a in svc.list_visible("Bob", "personal")}
+    visible = {a["id"]: a for a in svc.list_visible("Bob")}
     assert visible[sub["id"]]["_owner"] == "household"
     assert visible[sub["id"]]["_access"] == "read"
-    found = svc.find_asset("Bob", "personal", sub["id"])
+    found = svc.find_asset("Bob", sub["id"])
     assert found["relation"] == "pool" and found["can_edit"] is False
-    granted = svc.find_asset("Bob", "personal", sub["id"], pool_edit=["household"])
+    granted = svc.find_asset("Bob", sub["id"], pool_edit=["household"])
     assert granted["can_edit"] is True and granted["can_delete"] is False
 
 
@@ -744,9 +726,9 @@ def test_pool_hidden_from_respected_except_admin(parcel, users):
     sub, _ = _tree(users)
     svc.convert_to_pool("Alice", sub["id"], by="Alice")
     svc.update_access("_household", sub["id"], hidden_from=["Bob"], by="Alice")
-    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal"))
-    assert svc.find_asset("Bob", "personal", sub["id"]) is None
-    assert any(a["id"] == sub["id"] for a in svc.list_visible("Alice", "personal", is_admin=True))
+    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob"))
+    assert svc.find_asset("Bob", sub["id"]) is None
+    assert any(a["id"] == sub["id"] for a in svc.list_visible("Alice", is_admin=True))
 
 
 def test_pool_assets_survive_owner_deletion(parcel, users):
@@ -755,7 +737,7 @@ def test_pool_assets_survive_owner_deletion(parcel, users):
     shutil.rmtree(user_path("Alice"))  # what admin user-deletion does to the Brain folder
     pool_ids = {a["id"] for a in svc.list_assets("_household")}
     assert {sub["id"], lot["id"]} <= pool_ids
-    assert any(a["id"] == lot["id"] for a in svc.list_visible("Bob", "personal"))
+    assert any(a["id"] == lot["id"] for a in svc.list_visible("Bob"))
 
 
 # ---------------------------------------------------------------------------
@@ -825,11 +807,11 @@ def test_task_asset_id_passthrough(users):
 # ---------------------------------------------------------------------------
 
 
-def _router_create(payload: dict, user: dict, workspace: str = "personal"):
+def _router_create(payload: dict, user: dict):
     from module_packages.assets.backend.router import AssetCreate
     from module_packages.assets.backend.router import create_asset as route_create
 
-    return route_create(AssetCreate(**payload), current_user=user, workspace=workspace, _rl=None)
+    return route_create(AssetCreate(**payload), current_user=user, _rl=None)
 
 
 def test_create_own_asset_response_not_annotated(parcel, users):
@@ -914,31 +896,25 @@ def test_m006_respects_admin_deletion_choice(brain):
 # ---------------------------------------------------------------------------
 
 
-def _router_patch(asset_id: str, payload: dict, user: dict, workspace: str = "personal"):
+def _router_patch(asset_id: str, payload: dict, user: dict):
     from module_packages.assets.backend.router import AssetUpdate
     from module_packages.assets.backend.router import update_asset as route_patch
 
-    return route_patch(
-        asset_id, AssetUpdate(**payload), current_user=user, workspace=workspace, _rl=None
-    )
+    return route_patch(asset_id, AssetUpdate(**payload), current_user=user, _rl=None)
 
 
-def _router_access(asset_id: str, payload: dict, user: dict, workspace: str = "personal"):
+def _router_access(asset_id: str, payload: dict, user: dict):
     from module_packages.assets.backend.router_sharing import AccessUpdate
     from module_packages.assets.backend.router_sharing import update_access as route_access
 
-    return route_access(
-        asset_id, AccessUpdate(**payload), current_user=user, workspace=workspace, _rl=None
-    )
+    return route_access(asset_id, AccessUpdate(**payload), current_user=user, _rl=None)
 
 
-def _router_comment(asset_id: str, text: str, user: dict, workspace: str = "personal"):
+def _router_comment(asset_id: str, text: str, user: dict):
     from module_packages.assets.backend.router_sharing import CommentCreate
     from module_packages.assets.backend.router_sharing import add_comment as route_comment
 
-    return route_comment(
-        asset_id, CommentCreate(text=text), current_user=user, workspace=workspace, _rl=None
-    )
+    return route_comment(asset_id, CommentCreate(text=text), current_user=user, _rl=None)
 
 
 def _share_contribute(owner, asset_id, target, caps):
@@ -980,12 +956,12 @@ def test_contribute_visibility_annotated_with_caps(parcel, users):
         by="Alice",
     )
     # Pending until accepted (handshake unchanged)
-    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal"))
+    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob"))
     _accept("Bob", "Alice", sub["id"])
-    visible = {a["id"]: a for a in svc.list_visible("Bob", "personal")}
+    visible = {a["id"]: a for a in svc.list_visible("Bob")}
     assert visible[sub["id"]]["_access"] == "contribute"
     assert visible[sub["id"]]["_caps"] == {"fields": ["status"], "add": []}
-    found = svc.find_asset("Bob", "personal", sub["id"])
+    found = svc.find_asset("Bob", sub["id"])
     assert found["can_edit"] is False
     assert found["can_contribute"] == {"fields": ["status"], "add": []}
 
@@ -1002,7 +978,7 @@ def test_contribute_children_cap_gates_create(parcel, users):
     assert child["_owner"] == "Alice"
     assert child["_access"] == "contribute"
     assert child["_caps"]["add"] == ["children"]
-    assert any(a["id"] == child["id"] for a in svc.list_assets("Alice", "personal"))
+    assert any(a["id"] == child["id"] for a in svc.list_assets("Alice"))
 
     # Without the children cap → 403
     lone = svc.create_asset("Alice", {"template": "parcel", "name": "Lone"}, created_by="Alice")
@@ -1023,7 +999,7 @@ def test_contribute_missing_caps_defaults_to_comment_only(parcel, users):
         by="Alice",
     )
     _accept("Bob", "Alice", sub["id"])
-    found = svc.find_asset("Bob", "personal", sub["id"])
+    found = svc.find_asset("Bob", sub["id"])
     assert found["can_contribute"] == {"fields": [], "add": ["comments"]}
 
 
@@ -1038,7 +1014,7 @@ def test_pool_contributors_capped_updates(parcel, users):
         {"contributors": [{"target": "Bob", "caps": {"fields": ["status"], "add": []}}]},
         users["alice"],
     )
-    found = svc.find_asset("Bob", "personal", lot["id"])
+    found = svc.find_asset("Bob", lot["id"])
     assert found["relation"] == "pool" and found["can_edit"] is False
     assert found["can_contribute"] == {"fields": ["status"], "add": []}
 
@@ -1117,19 +1093,13 @@ def test_comment_delete_permissions(parcel, users):
     )
     _accept("Carol", "Alice", sub["id"])
     with pytest.raises(HTTPException) as exc:  # third party can't delete
-        route_delete_comment(
-            sub["id"], posted["id"], current_user=carol, workspace="personal", _rl=None
-        )
+        route_delete_comment(sub["id"], posted["id"], current_user=carol, _rl=None)
     assert exc.value.status_code == 403
     with pytest.raises(HTTPException) as exc:  # not even the author — audit log
-        route_delete_comment(
-            sub["id"], posted["id"], current_user=users["bob"], workspace="personal", _rl=None
-        )
+        route_delete_comment(sub["id"], posted["id"], current_user=users["bob"], _rl=None)
     assert exc.value.status_code == 403
     # only an admin can
-    route_delete_comment(
-        sub["id"], posted["id"], current_user=users["alice"], workspace="personal", _rl=None
-    )
+    route_delete_comment(sub["id"], posted["id"], current_user=users["alice"], _rl=None)
     assert posted["id"] not in [c["id"] for c in svc.get_asset("Alice", sub["id"])["comments"]]
 
 
@@ -1161,7 +1131,7 @@ def test_automation_comment_posts_and_notifies(parcel, users):
     svc.convert_to_pool("Alice", sub["id"], by="Alice")
     posted = automation_add_comment(
         sub["id"],
-        AutomationCommentCreate(user="_household", workspace="personal", text="Inspection due"),
+        AutomationCommentCreate(user="_household", text="Inspection due"),
         _auth=None,
         _rl=None,
     )
@@ -1196,18 +1166,13 @@ def test_role_hidden_from_pool_asset(parcel, users):
     svc.update_access("_household", sub["id"], hidden_from=["role:crew"], by="Alice")
 
     # Crew viewer: hidden from list and find — dynamically by role
-    assert not any(
-        a["id"] == sub["id"] for a in svc.list_visible("Bob", "personal", viewer_role="crew")
-    )
-    assert svc.find_asset("Bob", "personal", sub["id"], viewer_role="crew") is None
+    assert not any(a["id"] == sub["id"] for a in svc.list_visible("Bob", viewer_role="crew"))
+    assert svc.find_asset("Bob", sub["id"], viewer_role="crew") is None
     # A different role still sees it; admin always does
     carol = auth_service.create_user("carol2@example.com", "password123", "Carol")
+    assert any(a["id"] == sub["id"] for a in svc.list_visible("Carol", viewer_role="member"))
     assert any(
-        a["id"] == sub["id"] for a in svc.list_visible("Carol", "personal", viewer_role="member")
-    )
-    assert any(
-        a["id"] == sub["id"]
-        for a in svc.list_visible("Alice", "personal", is_admin=True, viewer_role="crew")
+        a["id"] == sub["id"] for a in svc.list_visible("Alice", is_admin=True, viewer_role="crew")
     )
 
 
@@ -1240,7 +1205,7 @@ def test_personal_share_entry_beats_group_entry(parcel, users):
         by="Alice",
     )
     _accept("Bob", "Alice", sub["id"])
-    found = svc.find_asset("Bob", "personal", sub["id"])
+    found = svc.find_asset("Bob", sub["id"])
     assert found["can_edit"] is False
     assert found["can_contribute"] == {"fields": ["status"], "add": ["comments"]}
 
@@ -1268,7 +1233,7 @@ def test_updated_personal_caps_win_over_stale_group_caps(parcel, users):
         by="Alice",
     )
     _accept("Bob", "Alice", sub["id"])
-    found = svc.find_asset("Bob", "personal", sub["id"])
+    found = svc.find_asset("Bob", sub["id"])
     assert found["can_contribute"] == {"fields": ["close_date"], "add": []}
 
 
@@ -1285,7 +1250,7 @@ def test_pool_contributor_user_entry_beats_group_entry(parcel, users):
         },
         users["alice"],
     )
-    found = svc.find_asset("Bob", "personal", lot["id"])
+    found = svc.find_asset("Bob", lot["id"])
     assert found["can_contribute"] == {"fields": ["status"], "add": []}
 
 
@@ -1310,7 +1275,6 @@ def test_comments_hidden_blocks_posting_and_manager_gated(parcel, users):
             sub["id"],
             CommentsVisibility(hidden=True),
             current_user=users["bob"],
-            workspace="personal",
             _rl=None,
         )
     assert exc.value.status_code == 403
@@ -1320,7 +1284,6 @@ def test_comments_hidden_blocks_posting_and_manager_gated(parcel, users):
         sub["id"],
         CommentsVisibility(hidden=True),
         current_user=users["alice"],
-        workspace="personal",
         _rl=None,
     )
     with pytest.raises(Exception) as exc:
@@ -1334,7 +1297,6 @@ def test_comments_hidden_blocks_posting_and_manager_gated(parcel, users):
         sub["id"],
         CommentsVisibility(hidden=False),
         current_user=users["alice"],
-        workspace="personal",
         _rl=None,
     )
     assert _router_comment(sub["id"], "back on", users["bob"])["text"] == "back on"
@@ -1387,10 +1349,10 @@ def test_named_contributor_entry_downgrades_pool_manager(parcel, users):
     )
     # Bob HAS the household pool_edit grant — the by-name entry still restricts
     # him on this asset (the per-asset entry is more specific than the grant).
-    found = svc.find_asset("Bob", "personal", lot["id"], pool_edit=["household"])
+    found = svc.find_asset("Bob", lot["id"], pool_edit=["household"])
     assert found["can_edit"] is False and found["can_manage"] is False
     assert found["can_contribute"] == {"fields": ["status"], "add": []}
-    visible = {a["id"]: a for a in svc.list_visible("Bob", "personal", pool_edit=["household"])}
+    visible = {a["id"]: a for a in svc.list_visible("Bob", pool_edit=["household"])}
     assert visible[lot["id"]]["_access"] == "contribute"
     assert visible[lot["id"]]["_caps"] == {"fields": ["status"], "add": []}
 
@@ -1410,7 +1372,7 @@ def test_group_contributor_entry_does_not_downgrade_manager(parcel, users):
         {"contributors": [{"target": "household", "caps": {"fields": ["status"], "add": []}}]},
         users["alice"],
     )
-    found = svc.find_asset("Bob", "personal", lot["id"], pool_edit=["household"])
+    found = svc.find_asset("Bob", lot["id"], pool_edit=["household"])
     assert found["can_edit"] is True and found["can_contribute"] is None
 
 
@@ -1422,7 +1384,7 @@ def test_admin_never_downgraded_by_contributor_entry(parcel, users):
         {"contributors": [{"target": "Alice", "caps": {"fields": ["status"], "add": []}}]},
         users["alice"],
     )
-    found = svc.find_asset("Alice", "personal", lot["id"], is_admin=True)
+    found = svc.find_asset("Alice", lot["id"], is_admin=True)
     assert found["can_edit"] is True and found["can_contribute"] is None
 
 
@@ -1433,18 +1395,21 @@ def test_admin_never_downgraded_by_contributor_entry(parcel, users):
 
 def test_automation_list_rejects_arbitrary_user(users):
     """GET /automation/assets must not dump an arbitrary user's store — only the
-    _team/_household pools are readable via the shared automation token."""
+    _household pool is readable via the shared automation token."""
     import pytest as _pytest
     from fastapi import HTTPException
 
     from module_packages.assets.backend.router_automation import automation_list_assets
 
     with _pytest.raises(HTTPException) as exc:
-        automation_list_assets(user="Bob", workspace="personal", _auth=None, _rl=None)
+        automation_list_assets(user="Bob", _auth=None, _rl=None)
     assert exc.value.status_code == 403
 
-    # Pool reads still work.
-    assert automation_list_assets(user="_team", _auth=None, _rl=None) == []
+    # Household pool reads still work; the business team pool and workspace are gone.
+    assert automation_list_assets(user="_household", _auth=None, _rl=None) == []
+    with _pytest.raises(HTTPException) as exc:
+        automation_list_assets(user="_team", _auth=None, _rl=None)
+    assert exc.value.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -1475,7 +1440,7 @@ def test_accepting_a_group_share_does_not_grant_an_unrelated_persons_edit_access
 
     _accept("Carol", "Alice", sub["id"])
 
-    found = svc.find_asset("Carol", "personal", sub["id"])
+    found = svc.find_asset("Carol", sub["id"])
     assert found["can_edit"] is False  # must resolve to household's "read", NOT Bob's "edit"
 
     entries = {e["target"]: e for e in svc.get_asset("Alice", sub["id"])["shared_with"]}
@@ -1499,9 +1464,7 @@ def test_declining_only_removes_the_viewers_own_targeting_entries(parcel, users)
         by="Alice",
     )
     _accept("Carol", "Alice", sub["id"])
-    svc.respond_to_asset_share(
-        "Carol", {"owner": "Alice", "workspace": "personal", "asset_id": sub["id"]}, False
-    )
+    svc.respond_to_asset_share("Carol", {"owner": "Alice", "asset_id": sub["id"]}, False)
 
     entries = {e["target"]: e for e in svc.get_asset("Alice", sub["id"])["shared_with"]}
     assert "Carol" not in entries["household"]["accepted"]

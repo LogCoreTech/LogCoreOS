@@ -1,10 +1,8 @@
-"""Integrations & MCP keys (services/api_key_service.py; docs/MEMORY.md
-2026-10-25).
+"""MCP keys (services/api_key_service.py; docs/MEMORY.md 2026-10-25).
 
-Admin side (`/admin/api-keys…`, require_admin): create integration keys
-(the admin gets the key once), invite a chosen user to an MCP key with
-picked tools (the admin never gets that key), edit, revoke, and handle
-users' access requests.
+Admin side (`/admin/api-keys…`, require_admin): invite a chosen user to an
+MCP key with picked tools (the admin never gets that key), edit, revoke, and
+handle users' access requests.
 
 User side (`/me/api-keys…`, any logged-in user): see the MCP keys that act
 as you, accept (password-confirmed — the key is generated and shown once,
@@ -21,7 +19,6 @@ from pydantic import BaseModel, Field
 
 from services import api_key_service, audit_log, auth_service, mcp_service
 from services.features_service import get_effective_disabled
-from services.intake_spec import intake_spec
 from services.rate_limiter import rate_limit
 
 from .deps import _admin_limit, get_current_user, require_admin
@@ -42,25 +39,21 @@ class McpGrant(BaseModel):
 
 
 class ApiKeyCreateRequest(BaseModel):
-    kind: Literal["integration", "mcp"]
     name: str = Field(..., min_length=1, max_length=60)
     expires_days: int | None = None
     current_password: str = Field(..., min_length=1)
-    # integration only
-    target: Literal["_team", "_household"] | None = None
-    # mcp only — the admin chooses who the key acts as and, per workspace,
-    # what it can use: {"business": {"access": {...}, "tool_overrides": {...}}}
+    # the admin chooses who the key acts as and what it can use
     user_id: str | None = None
-    grants: dict[Literal["personal", "business"], McpGrant] = Field(default_factory=dict)
+    grants: McpGrant = Field(default_factory=McpGrant)
 
 
 class ApiKeyUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
-    grants: dict[Literal["personal", "business"], McpGrant] | None = None
+    grants: McpGrant | None = None
 
 
 def _grants_dict(grants) -> dict | None:
-    return None if grants is None else {w: g.model_dump() for w, g in grants.items()}
+    return None if grants is None else grants.model_dump()
 
 
 class ApiKeyAcceptRequest(BaseModel):
@@ -77,7 +70,7 @@ class ApiKeyAccessRequest(BaseModel):
 
 def _require_enabled() -> None:
     if not api_key_service.keys_enabled():
-        raise HTTPException(status_code=409, detail="Integrations & MCP keys are turned off")
+        raise HTTPException(status_code=409, detail="MCP access is turned off")
 
 
 def _notify(user_name: str, title: str, body: str, action: dict, url: str) -> None:
@@ -107,14 +100,12 @@ def _invite_notice(meta: dict, admin_name: str, change: bool = False) -> None:
 
 
 def _audit_details(meta: dict) -> dict:
-    details = {"key_id": meta["id"], "kind": meta["kind"]}
-    if meta["kind"] == api_key_service.KIND_INTEGRATION:
-        details.update({"target": meta["target"], "workspace": meta["workspace"]})
-    else:
-        details.update(
-            {"user": meta.get("user_name", ""), "grants": api_key_service.grants_of(meta)}
-        )
-    return details
+    return {
+        "key_id": meta["id"],
+        "kind": meta["kind"],
+        "user": meta.get("user_name", ""),
+        "grants": api_key_service.grants_of(meta),
+    }
 
 
 def _with_tools(meta: dict) -> dict:
@@ -143,31 +134,24 @@ def admin_list_api_keys(
     for u in auth_service.list_users():
         full = auth_service.get_user_by_id(u["id"])
         if full:
-            workspaces = api_key_service.usable_workspaces(full)
             users.append(
                 {
                     "id": full["id"],
                     "name": full["name"],
                     "role": full.get("role", "member"),
-                    "workspaces": workspaces,
-                    # what the picker may offer per workspace: their own modules
-                    "disabled_modules": {
-                        w: get_effective_disabled(
-                            full.get("feature_role", "member"), full.get("disabled_modules", []), w
-                        )
-                        for w in workspaces
-                    },
+                    # what the picker may offer: the person's own modules
+                    "disabled_modules": get_effective_disabled(
+                        full.get("feature_role", "member"), full.get("disabled_modules", [])
+                    ),
                 }
             )
     return {
         "enabled": api_key_service.keys_enabled(),
         "expiry_days": list(api_key_service.EXPIRY_DAYS),
-        "workspaces": auth_service.enabled_workspaces(),
         "users": users,
         "mcp_catalog": mcp_service.catalog(),
         "requests": api_key_service.list_requests(),
         "keys": [_with_tools(k) for k in api_key_service.list_keys()],
-        "intake_spec": intake_spec(),
     }
 
 
@@ -177,19 +161,12 @@ def admin_create_api_key(
     current_user: dict = Depends(require_admin),
     _rl: None = Depends(_api_key_password_limit),
 ):
-    """integration → `{key, meta}`, the key shown to the admin this once.
-    mcp → `{key: null, meta}`: a pending invite; the chosen user is notified
-    and only they ever see the key, when they accept it."""
+    """Invite a user to an MCP key → `{key: null, meta}`: a pending invite; the
+    chosen user is notified and only they ever see the key, when they accept it."""
     _require_enabled()
     if not auth_service.verify_password(req.current_password, current_user["hashed_password"]):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     try:
-        if req.kind == api_key_service.KIND_INTEGRATION:
-            meta, full_key = api_key_service.create_integration_key(
-                current_user, req.name, req.target, req.expires_days
-            )
-            audit_log.record(current_user, "api_key.create", meta["name"], _audit_details(meta))
-            return {"key": full_key, "meta": meta}
         for_user = auth_service.get_user_by_id(req.user_id or "")
         if not for_user:
             raise ValueError("Pick the user this MCP key will act as")
@@ -210,7 +187,7 @@ def admin_update_api_key(
     current_user: dict = Depends(require_admin),
     _rl: None = Depends(_admin_limit),
 ):
-    """Rename a key, or change an MCP key's tools. Narrowing applies on the
+    """Rename a key, or change its tools. Narrowing applies on the
     key's next request; widening an accepted key waits for its user to
     approve (`needs_approval: true`) — until then the old tools stand."""
     try:
@@ -363,7 +340,7 @@ def request_mcp_access(
                 admin["name"],
                 "MCP access requested",
                 body,
-                {"type": "open_admin_integrations"},
-                "/settings/admin/integrations",
+                {"type": "open_admin_mcp"},
+                "/settings/admin/mcp",
             )
     return {"ok": True}

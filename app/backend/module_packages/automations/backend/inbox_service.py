@@ -2,9 +2,9 @@
 
 n8n workflows POST structured items (via the automation token); humans review them
 with per-item actions (interested / passed / offer_made / closed). Items live in
-Brain JSON per scope: business in the _team pool (survives account deletion),
-personal in the user's own Brain. Named inboxes route items by workflow_key and
-carry their own notify + reviewer lists (owner decision 2026-07-12).
+the user's own Brain as JSON. Named inboxes route items by workflow_key and
+carry their own notify + reviewer lists (owner decision 2026-07-12). (The shared
+business `_team` inbox was removed with the 2026-11-15 family-only conversion.)
 """
 
 import logging
@@ -189,9 +189,7 @@ def _trim(data: dict) -> None:
     data["items"] = [i for i in items if i["id"] not in drop]
 
 
-def add_items(
-    store_user: str, workflow_key: str, items: list[dict], workspace: str = "personal"
-) -> dict:
+def add_items(store_user: str, workflow_key: str, items: list[dict]) -> dict:
     """Dedup by (workflow_key, external_id), route to the claiming inbox, trim,
     and notify the inbox's recipients (batched — one notification per person)."""
     workflow_key = (workflow_key or "").strip()[:100]
@@ -216,16 +214,16 @@ def add_items(
         _trim(data)
     _save(store_user, data)  # General inbox may have been created even if all skipped
     if created:
-        _notify_new_items(store_user, inbox, created, workspace)
+        _notify_new_items(store_user, inbox, created)
     return {"created": len(created), "skipped": skipped, "inbox_id": inbox["id"]}
 
 
-def _notify_new_items(store_user: str, inbox: dict, created: list[dict], workspace: str) -> None:
+def _notify_new_items(store_user: str, inbox: dict, created: list[dict]) -> None:
     from services import suggestions_service
 
     recipients = set(inbox.get("notify") or [])
-    if store_user not in ("_team", "_household"):
-        recipients.add(store_user)  # personal scope: owner is implicitly notified
+    if store_user != "_household":
+        recipients.add(store_user)  # a personal inbox: its owner is implicitly notified
     titles = ", ".join(i["title"] for i in created[:3])
     if len(created) > 3:
         titles += ", …"
@@ -236,7 +234,7 @@ def _notify_new_items(store_user: str, inbox: dict, created: list[dict], workspa
                 title=f"{inbox['name']}: {len(created)} new item{'s' if len(created) != 1 else ''}",
                 body=titles,
                 source="automations",
-                action={"type": "open_inbox", "workspace": workspace, "inbox_id": inbox["id"]},
+                action={"type": "open_inbox", "inbox_id": inbox["id"]},
                 url=f"/automations?view=inbox&inbox={inbox['id']}",
             )
         except Exception:

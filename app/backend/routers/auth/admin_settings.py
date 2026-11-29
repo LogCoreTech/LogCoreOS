@@ -1,4 +1,4 @@
-"""Instance-wide admin settings — registration/workspace/session settings,
+"""Instance-wide admin settings — session settings,
 search (Tavily) settings, hosting settings, and the automation API token —
 split out of the old routers/auth.py. See routers/auth/__init__.py's
 docstring for the full rationale of this package split.
@@ -17,7 +17,7 @@ from services import auth_service, automations_config
 from services.file_service import brain_path, read_json, write_json
 from services.rate_limiter import rate_limit
 
-from .deps import _VALID_WORKSPACES, _admin_limit, require_admin
+from .deps import _admin_limit, require_admin
 
 router = APIRouter()
 
@@ -190,33 +190,15 @@ def apply_hosting_settings(
 
 
 class AdminSettingsRequest(BaseModel):
-    allow_open_registration: bool | None = None
-    enabled_workspaces: list[str] | None = None
     session_minutes: int | None = Field(default=None, ge=60, le=129600)
     require_2fa: Literal["off", "admin", "all"] | None = None
     api_keys_enabled: bool | None = None
-
-    @field_validator("enabled_workspaces")
-    @classmethod
-    def _validate_workspaces(cls, v):
-        if v is None:
-            return v
-        invalid = [w for w in v if w not in _VALID_WORKSPACES]
-        if invalid:
-            raise ValueError(f"Invalid workspace(s): {invalid}")
-        if not v:
-            raise ValueError("At least one workspace must remain enabled")
-        return v
 
 
 @router.get("/admin/settings")
 def get_admin_settings(current_user: dict = Depends(require_admin)):
     runtime = auth_service.get_system_settings()
     return {
-        "allow_open_registration": runtime.get(
-            "allow_open_registration", settings.allow_open_registration
-        ),
-        "enabled_workspaces": auth_service.enabled_workspaces(),
         "session_minutes": auth_service.get_effective_session_minutes(),
         "require_2fa": runtime.get("require_2fa", "off"),
         "api_keys_enabled": runtime.get("api_keys_enabled", True),
@@ -239,8 +221,6 @@ def update_admin_settings(
         )
     updated = auth_service.update_system_settings(req.model_dump(exclude_none=True))
     return {
-        "allow_open_registration": updated.get("allow_open_registration"),
-        "enabled_workspaces": auth_service.enabled_workspaces(),
         "session_minutes": auth_service.get_effective_session_minutes(),
         "require_2fa": updated.get("require_2fa", "off"),
         "api_keys_enabled": updated.get("api_keys_enabled", True),

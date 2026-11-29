@@ -4,19 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from config import settings
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services import agent_service, ai_usage_service
 from services.agent_service import run_agent
 from services.ai_provider import chat_completion, is_ai_configured
 from services.auth_service import today_for_user
-from services.file_service import (
-    read_json,
-    read_markdown,
-    tasks_path,
-    user_path,
-    write_markdown,
-    ws_path,
-)
+from services.file_service import read_json, read_markdown, tasks_path, user_path, write_markdown
 from services.rate_limiter import rate_limit
 
 router = APIRouter()
@@ -37,18 +30,15 @@ def _safe(content: str) -> str:
     return f"<brain_data>\n{escaped}\n</brain_data>"
 
 
-def _build_context(user_name: str, workspace: str = "personal") -> str:
+def _build_context(user_name: str) -> str:
     """Assemble the user's Brain context for the AI system prompt.
 
-    The Profile is the user's self-contact (one record shared across both
-    workspaces) — this is workspace-agnostic by construction, unlike the old
-    Profile.md which was personal-only regardless of the active workspace.
-    Memory and tasks are scoped to the active workspace.
+    The Profile is the user's self-contact record.
     """
     from services import contacts_service, profile_service
 
     parts = []
-    base = ws_path(user_name, workspace)
+    base = user_path(user_name)
 
     self_contact = contacts_service.get_self_contact(user_name, create_if_missing=True)
     if self_contact:
@@ -56,17 +46,14 @@ def _build_context(user_name: str, workspace: str = "personal") -> str:
             f"# User Profile\n\n{_safe(contacts_service.format_profile_text(self_contact))}"
         )
 
-    # Life priorities for the ACTIVE workspace (personal profile order in personal;
-    # business profile order in business) plus the relevant shared-pool order. The
+    # Life priorities (the user's own order) plus the household pool's order. The
     # agent must weigh these before creating tasks or goals.
     try:
-        own_order = profile_service.get_priority_order(user_name, workspace)
-        pool_user = "_team" if workspace == "business" else "_household"
-        pool_label = "Team" if workspace == "business" else "Household"
-        pool_order = profile_service.get_priority_order(pool_user)
-        prio_lines = f"Your {workspace} priorities (highest first): {', '.join(own_order)}"
+        own_order = profile_service.get_priority_order(user_name)
+        pool_order = profile_service.get_priority_order("_household")
+        prio_lines = f"Your priorities (highest first): {', '.join(own_order)}"
         if pool_order:
-            prio_lines += f"\n{pool_label} pool priorities: {', '.join(pool_order)}"
+            prio_lines += f"\nHousehold pool priorities: {', '.join(pool_order)}"
         parts.append(f"# Life Priorities\n\n{_safe(prio_lines)}")
     except Exception:
         pass
@@ -79,7 +66,7 @@ def _build_context(user_name: str, workspace: str = "personal") -> str:
     if stm.exists():
         parts.append(f"# Short-Term Memory\n\n{_safe(read_markdown(stm))}")
 
-    tp = tasks_path(user_name, workspace)
+    tp = tasks_path(user_name)
     if tp.exists():
         tasks = read_json(tp).get("tasks", [])
         pending = [t for t in tasks if t.get("status") == "pending"]
@@ -93,9 +80,7 @@ def _build_context(user_name: str, workspace: str = "personal") -> str:
     return "\n\n---\n\n".join(parts)
 
 
-def _write_chat_archive(
-    user_name: str, workspace: str, filename: str, title: str, history: list[dict]
-) -> None:
+def _write_chat_archive(user_name: str, filename: str, title: str, history: list[dict]) -> None:
     """Write (or overwrite) one chat archive file — the same markdown shape
     POST /chat/save has always produced, now also called directly by the main
     chat handler after every turn so a conversation is durably saved server-
@@ -110,7 +95,7 @@ def _write_chat_archive(
     for msg in history:
         label = "**You**" if msg["role"] == "user" else "**AI**"
         lines.append(f"{label}: {msg['content']}\n")
-    chats_dir = ws_path(user_name, workspace) / "Chats"
+    chats_dir = user_path(user_name) / "Chats"
     chats_dir.mkdir(parents=True, exist_ok=True)
     write_markdown(chats_dir / filename, "\n".join(lines))
 
@@ -135,7 +120,6 @@ class ChatRequest(BaseModel):
     history: list[HistoryMessage] = Field(default=[], max_length=50)
     # "approve" is the default: reads run freely, each write pauses for user approval
     mode: Literal["approve", "plan", "auto", "research"] = "approve"
-    cross_workspace: bool = False
     # Set true to proceed past a soft AI-usage-cap confirmation (see ai_usage_service).
     accept_overage: bool = False
     resume: ResumeAction | None = None
@@ -179,7 +163,6 @@ class ChatRequest(BaseModel):
 async def chat(
     req: ChatRequest,
     current_user: dict = Depends(_require_chat),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_chat_limit),
 ):
     if not is_ai_configured():
@@ -222,11 +205,6 @@ async def chat(
         effective_mode = pending["mode"]
         resume_payload = {**pending, "decision": req.resume.decision, "answer": req.resume.answer}
 
-    # A resume continues whatever workspace the original paused turn was in —
-    # same reasoning as run_agent's own workspace= argument below — never the
-    # ambient header, which is just wherever the caller happens to be now.
-    effective_workspace = resume_payload["workspace"] if resume_payload else workspace
-
     # Flip the session to "running" before the (potentially slow) agent call
     # below, not after — this is the only way the sidebar can show a live
     # "active" indicator for a conversation, including from a different tab
@@ -237,9 +215,7 @@ async def chat(
     from zoneinfo import ZoneInfo
 
     history = [m.model_dump() for m in req.history]
-    existing_session = agent_service.get_session(
-        current_user["name"], effective_workspace, req.chat_id
-    )
+    existing_session = agent_service.get_session(current_user["name"], req.chat_id)
     if existing_session:
         filename, title = existing_session["filename"], existing_session["title"]
     else:
@@ -255,7 +231,6 @@ async def chat(
         title = first_user_content[:60] + ("…" if len(first_user_content) > 60 else "")
     agent_service.upsert_session(
         current_user["name"],
-        effective_workspace,
         req.chat_id,
         filename=filename,
         title=title,
@@ -274,7 +249,6 @@ async def chat(
     if not resume_payload:
         _write_chat_archive(
             current_user["name"],
-            effective_workspace,
             filename,
             title,
             history + [{"role": "user", "content": req.message}],
@@ -360,7 +334,7 @@ async def chat(
         + mode_block
         + tool_guidance
         + help_guidance
-        + _build_context(current_user["name"], workspace)
+        + _build_context(current_user["name"])
     )
 
     try:
@@ -370,10 +344,6 @@ async def chat(
             history,
             system_prompt,
             mode=effective_mode,
-            workspace=effective_workspace,
-            cross_workspace=(
-                resume_payload["cross_workspace"] if resume_payload else req.cross_workspace
-            ),
             resume=resume_payload,
             chat_id=req.chat_id,
         )
@@ -381,11 +351,9 @@ async def chat(
         # Don't leave the session stuck showing "running" forever if the agent
         # loop itself raises (e.g. a provider error) — same failure mode this
         # request always had; only new here is the status needing a reset.
-        agent_service.upsert_session(
-            current_user["name"], effective_workspace, req.chat_id, status="idle"
-        )
+        agent_service.upsert_session(current_user["name"], req.chat_id, status="idle")
         raise
-    ai_usage_service.record_message(current_user["name"], workspace)
+    ai_usage_service.record_message(current_user["name"])
 
     # Persist + index server-side, unconditionally — not contingent on the
     # frontend still being mounted when this returns. Nothing here cancels
@@ -402,7 +370,7 @@ async def chat(
             {"role": "assistant", "content": result["final_answer"]},
         ]
     full_history = history + new_entries
-    _write_chat_archive(current_user["name"], effective_workspace, filename, title, full_history)
+    _write_chat_archive(current_user["name"], filename, title, full_history)
 
     session_status = (
         result["status"] if result["status"] in ("awaiting_approval", "awaiting_answer") else "idle"
@@ -417,7 +385,6 @@ async def chat(
     user_present = agent_service.is_chat_present(current_user["name"], req.chat_id)
     agent_service.upsert_session(
         current_user["name"],
-        effective_workspace,
         req.chat_id,
         filename=filename,
         title=title,
@@ -463,7 +430,6 @@ class SaveMemoryRequest(BaseModel):
 async def save_memory(
     req: SaveMemoryRequest,
     current_user: dict = Depends(_require_chat),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_memory_limit),
 ):
     if not is_ai_configured():
@@ -484,12 +450,11 @@ async def save_memory(
         "You are a memory extractor. Output only a markdown bullet list. No preamble.",
         [{"role": "user", "content": extract_prompt}],
         user_name=current_user["name"],
-        workspace=workspace,
     )
-    ai_usage_service.record_message(current_user["name"], workspace)
+    ai_usage_service.record_message(current_user["name"])
 
     fname = "Long_Term_Memory.md" if req.target == "long" else "Short_Term_Memory.md"
-    mem_path = ws_path(current_user["name"], workspace) / fname
+    mem_path = user_path(current_user["name"]) / fname
     today = today_for_user(current_user["name"]).isoformat()
 
     existing = mem_path.read_text() if mem_path.exists() else ""
@@ -516,7 +481,6 @@ class ChatSaveRequest(BaseModel):
 async def save_chat(
     req: ChatSaveRequest,
     current_user: dict = Depends(_require_chat),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_save_limit),
 ):
     from datetime import datetime
@@ -528,7 +492,7 @@ async def save_chat(
     except Exception:
         now = datetime.now(ZoneInfo("UTC"))
 
-    chats_dir = ws_path(current_user["name"], workspace) / "Chats"
+    chats_dir = user_path(current_user["name"]) / "Chats"
     chats_dir.mkdir(parents=True, exist_ok=True)
 
     # Overwrite existing file if filename provided, otherwise create new
@@ -562,11 +526,8 @@ async def save_chat(
 
 
 @router.get("/saved")
-def list_saved_chats(
-    current_user: dict = Depends(_require_chat),
-    workspace: str = Depends(get_workspace),
-):
-    chats_dir = ws_path(current_user["name"], workspace) / "Chats"
+def list_saved_chats(current_user: dict = Depends(_require_chat)):
+    chats_dir = user_path(current_user["name"]) / "Chats"
     if not chats_dir.exists():
         return []
     files = sorted(chats_dir.glob("*.md"), reverse=True)
@@ -582,39 +543,29 @@ def list_saved_chats(
 
 
 @router.delete("/saved/{filename}")
-def delete_saved_chat(
-    filename: str,
-    current_user: dict = Depends(_require_chat),
-    workspace: str = Depends(get_workspace),
-):
-    chats_dir = ws_path(current_user["name"], workspace) / "Chats"
+def delete_saved_chat(filename: str, current_user: dict = Depends(_require_chat)):
+    chats_dir = user_path(current_user["name"]) / "Chats"
     target = (chats_dir / filename).resolve()
     if not target.is_relative_to(chats_dir.resolve()):
         raise HTTPException(status_code=400, detail="Invalid filename")
     if not target.exists():
         raise HTTPException(status_code=404, detail="Chat not found")
     target.unlink()
-    agent_service.delete_session_by_filename(current_user["name"], workspace, filename)
+    agent_service.delete_session_by_filename(current_user["name"], filename)
     return {"ok": True}
 
 
 @router.get("/sessions")
-def list_sessions(
-    current_user: dict = Depends(_require_chat), workspace: str = Depends(get_workspace)
-):
+def list_sessions(current_user: dict = Depends(_require_chat)):
     """One entry per conversation — the sidebar's real source, in place of
     /saved's plain filename listing: carries status (idle/awaiting_approval/
     awaiting_answer/running) and unread, not just a title."""
-    return agent_service.load_sessions(current_user["name"], workspace)
+    return agent_service.load_sessions(current_user["name"])
 
 
 @router.post("/sessions/{chat_id}/read")
-def mark_session_read(
-    chat_id: str,
-    current_user: dict = Depends(_require_chat),
-    workspace: str = Depends(get_workspace),
-):
-    agent_service.mark_session_read(current_user["name"], workspace, chat_id)
+def mark_session_read(chat_id: str, current_user: dict = Depends(_require_chat)):
+    agent_service.mark_session_read(current_user["name"], chat_id)
     return {"ok": True}
 
 

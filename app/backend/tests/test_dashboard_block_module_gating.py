@@ -70,7 +70,6 @@ def test_render_block_locks_when_viewer_owns_and_module_disabled(fake_module):
             "alice",
             "member",
             False,
-            "personal",
             "edit",
             viewer_disabled_modules={"t_dash_gate"},
         )
@@ -93,7 +92,6 @@ def test_render_block_resolves_when_viewer_owns_and_module_enabled(fake_module):
             "alice",
             "member",
             False,
-            "personal",
             "edit",
             viewer_disabled_modules=set(),
         )
@@ -125,7 +123,6 @@ def test_render_block_falls_back_to_owner_when_viewer_disabled_but_owner_enabled
             "viewer_name",
             "member",
             False,
-            "personal",
             "read",
             viewer_disabled_modules={"t_dash_gate"},
         )
@@ -154,7 +151,6 @@ def test_render_block_locks_when_both_viewer_and_owner_have_it_disabled(fake_mod
             "viewer_name",
             "member",
             False,
-            "personal",
             "read",
             viewer_disabled_modules={"t_dash_gate"},
         )

@@ -4,8 +4,8 @@ import { formatLastSeen } from './presence'
 
 // Shared by the Contacts list, ContactDetail's header, and ContactModal's
 // PhotoUploader preview — fetches the photo as an authenticated blob (a plain
-// <img src="/api/v1/contacts/{id}/photo"> can't carry the X-Workspace header
-// the endpoint needs to resolve a non-self contact in the active workspace).
+// <img src="/api/v1/contacts/{id}/photo"> can't carry the auth header the
+// endpoint needs).
 export function useContactPhotoUrl(contactId, photoExt) {
   const [url, setUrl] = useState(null)
   useEffect(() => {

@@ -44,7 +44,7 @@ def should_show(user: dict) -> bool:
     return away_for >= timedelta(days=threshold_days)
 
 
-def _gather_recent_activity(user: dict, workspace: str, since: datetime) -> list[str]:
+def _gather_recent_activity(user: dict, since: datetime) -> list[str]:
     """Sharing-aware summary lines of what changed since `since`, across the
     v1 module set. Each block goes through the same access-checked function
     the real page/endpoint uses — see module docstring."""
@@ -56,7 +56,7 @@ def _gather_recent_activity(user: dict, workspace: str, since: datetime) -> list
 
     from services import task_service
 
-    tasks = task_service.list_tasks(user_name, workspace)
+    tasks = task_service.list_tasks(user_name)
     completed = [t for t in tasks if (t.get("completed_at") or "") >= since_iso]
     created = [t for t in tasks if (t.get("created_at") or "") >= since_iso]
     if completed:
@@ -71,7 +71,7 @@ def _gather_recent_activity(user: dict, workspace: str, since: datetime) -> list
     from module_packages.journal.backend import service as journal_service
 
     # Own journal only — journal is never shareable anywhere in this app.
-    entries = journal_service.list_entries(user_name, workspace)
+    entries = journal_service.list_entries(user_name)
     recent_entries = [e for e in entries if e.get("date", "") >= since.date().isoformat()]
     if recent_entries:
         lines.append(
@@ -80,7 +80,7 @@ def _gather_recent_activity(user: dict, workspace: str, since: datetime) -> list
 
     from services import notes_service
 
-    notes = notes_service.list_visible_notes(user_name, role, is_admin, workspace)
+    notes = notes_service.list_visible_notes(user_name, role, is_admin)
     recent_notes = [
         n for n in notes if (n.get("updated_at") or n.get("created_at") or "") >= since_iso
     ]
@@ -92,7 +92,7 @@ def _gather_recent_activity(user: dict, workspace: str, since: datetime) -> list
 
     from services import events_service
 
-    events = events_service.list_events(user_name, workspace)
+    events = events_service.list_events(user_name)
     upcoming = [
         e
         for e in events
@@ -104,7 +104,7 @@ def _gather_recent_activity(user: dict, workspace: str, since: datetime) -> list
     return lines
 
 
-async def generate_summary(user: dict, workspace: str = "personal") -> str | None:
+async def generate_summary(user: dict) -> str | None:
     """AI-generated natural-language summary of what changed while the user
     was away, or None if the AI isn't configured, the setting is off, or
     there's nothing worth summarizing. Caller (the router) is responsible for
@@ -123,7 +123,7 @@ async def generate_summary(user: dict, workspace: str = "personal") -> str | Non
     except ValueError:
         return None
 
-    lines = _gather_recent_activity(user, workspace, since)
+    lines = _gather_recent_activity(user, since)
     if not lines:
         return None
 
@@ -140,8 +140,6 @@ async def generate_summary(user: dict, workspace: str = "personal") -> str | Non
         }
     ]
     try:
-        return await chat_completion(
-            system, messages, max_tokens=300, user_name=user["name"], workspace=workspace
-        )
+        return await chat_completion(system, messages, max_tokens=300, user_name=user["name"])
     except Exception:
         return None  # AI summary is a nicety — never block the popup itself on a provider error

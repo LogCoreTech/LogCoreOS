@@ -4,7 +4,7 @@ a raw file write, so it's validated exactly like anything a user creates),
 called from that module's own on_new_user() hook. Every seed item's
 name/title is prefixed "Example: " so it's obviously safe to delete.
 
-Deliberately NOT called for Household/Team (shared pools, not personal data),
+Deliberately NOT called for Household (a shared pool, not personal data),
 Chat/Dashboards (structural, no natural "one example item"), or Home
 Assistant/Automations (need a real external connection, can't fake one) —
 see docs/TASKS.md's UX Polish Batch section for the full disposition.
@@ -17,17 +17,13 @@ from services.auth_service import today_for_user
 _PREFIX = "Example: "
 
 
-def seed_task(user_name: str, workspace: str = "personal") -> None:
+def seed_task(user_name: str) -> None:
     from services.task_service import add_task
 
-    add_task(
-        user_name,
-        {"title": f"{_PREFIX}Water the plants", "category": "Personal"},
-        workspace,
-    )
+    add_task(user_name, {"title": f"{_PREFIX}Water the plants", "category": "Personal"})
 
 
-def seed_note(user_name: str, workspace: str = "personal") -> None:
+def seed_note(user_name: str) -> None:
     from services.notes_service import create_note
 
     # Notes' 2nd arg is a filesystem PATH, not a display title — a colon
@@ -38,11 +34,10 @@ def seed_note(user_name: str, workspace: str = "personal") -> None:
         user_name,
         "Example - Welcome to Notes",
         "This is an example note — feel free to edit or delete it.",
-        workspace,
     )
 
 
-def seed_journal_entry(user_name: str, workspace: str = "personal") -> None:
+def seed_journal_entry(user_name: str) -> None:
     from module_packages.journal.backend.service import upsert_entry
 
     today = today_for_user(user_name).isoformat()
@@ -50,29 +45,24 @@ def seed_journal_entry(user_name: str, workspace: str = "personal") -> None:
         user_name,
         today,
         f"{_PREFIX}This is what a journal entry looks like. Write freely — only you can ever read this.",
-        workspace,
     )
 
 
-def seed_calendar_event(user_name: str, workspace: str = "personal") -> None:
+def seed_calendar_event(user_name: str) -> None:
     from services.events_service import add_event
 
     start = (today_for_user(user_name) + timedelta(days=1)).isoformat()
-    add_event(user_name, {"title": f"{_PREFIX}Team meeting", "start_date": start}, workspace)
+    add_event(user_name, {"title": f"{_PREFIX}Family dinner", "start_date": start})
 
 
-def seed_goal(user_name: str, workspace: str = "personal") -> None:
+def seed_goal(user_name: str) -> None:
     from module_packages.goals.backend.service import create_goal
 
     due = (today_for_user(user_name) + timedelta(days=30)).isoformat()
-    create_goal(
-        user_name,
-        {"title": f"{_PREFIX}Read one book this month", "due_date": due},
-        workspace,
-    )
+    create_goal(user_name, {"title": f"{_PREFIX}Read one book this month", "due_date": due})
 
 
-def seed_asset(user_name: str, workspace: str = "personal") -> None:
+def seed_asset(user_name: str) -> None:
     from services.assets_service import create_asset
 
     create_asset(
@@ -81,17 +71,15 @@ def seed_asset(user_name: str, workspace: str = "personal") -> None:
             "name": f"{_PREFIX}My first asset",
             "notes": "Assets can be anything worth tracking — a vehicle, a property, equipment.",
         },
-        workspace,
         created_by=user_name,
     )
 
 
-def seed_contact(user_name: str, workspace: str = "personal") -> None:
+def seed_contact(user_name: str) -> None:
     from services.contacts_service import create_contact
 
     create_contact(
         user_name,
-        workspace,
         {
             "type": "person",
             "name": f"{_PREFIX}Jane Doe",
@@ -101,7 +89,7 @@ def seed_contact(user_name: str, workspace: str = "personal") -> None:
     )
 
 
-def seed_finance_book(user_name: str, workspace: str = "personal") -> None:
+def seed_finance_book(user_name: str) -> None:
     from services.finance_service import create_book
 
-    create_book(user_name, workspace, f"{_PREFIX}My First Book", created_by=user_name)
+    create_book(user_name, f"{_PREFIX}My First Book", created_by=user_name)

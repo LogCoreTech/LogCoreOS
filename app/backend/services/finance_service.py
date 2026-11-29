@@ -1,12 +1,11 @@
 """Finance module core: books, accounts, categories, transactions, balances.
 
-Storage (workspace-scoped via ws_path):
-  {ws_path}/Finance/books.json                                — book registry
-  {ws_path}/Finance/books/{book_id}/transactions_{YYYY}.json  — per-year shards
+Storage (under user_path(store_user), see services/file_service.py):
+  {user_path}/Finance/books.json                                — book registry
+  {user_path}/Finance/books/{book_id}/transactions_{YYYY}.json  — per-year shards
 
-A "store" is either a real user's own Brain (per workspace) or a pool
-pseudo-user (_household for the personal workspace, _team for business).
-Pool files always live at the pseudo-user's personal base path.
+A "store" is either a real user's own Brain or a pool pseudo-user
+(_household).
 
 Money is signed integer cents everywhere: amount_cents > 0 is income,
 amount_cents < 0 is expense. Balances are always computed on read
@@ -33,14 +32,12 @@ from services.file_service import (
 )
 
 POOL_HOUSEHOLD = "_household"
-POOL_TEAM = "_team"
 
 ACCOUNT_TYPES = {"checking", "savings", "credit", "cash", "other"}
 CATEGORY_KINDS = {"expense", "income"}
 
-# Workspace-aware seed categories. Personal keeps Groceries + Salary (relied on by
-# existing tests / muscle memory); business gets accounting-flavored buckets.
-_PERSONAL_CATEGORIES = [
+# Seed categories for a new book.
+_DEFAULT_CATEGORIES = [
     {"name": "Groceries", "kind": "expense"},
     {"name": "Housing", "kind": "expense"},
     {"name": "Transportation", "kind": "expense"},
@@ -60,50 +57,12 @@ _PERSONAL_CATEGORIES = [
     {"name": "Other Income", "kind": "income"},
 ]
 
-_BUSINESS_CATEGORIES = [
-    {"name": "Payroll", "kind": "expense"},
-    {"name": "Contractors", "kind": "expense"},
-    {"name": "Software/SaaS", "kind": "expense"},
-    {"name": "Advertising", "kind": "expense"},
-    {"name": "Office/Rent", "kind": "expense"},
-    {"name": "Supplies", "kind": "expense"},
-    {"name": "Travel", "kind": "expense"},
-    {"name": "Meals", "kind": "expense"},
-    {"name": "Equipment", "kind": "expense"},
-    {"name": "Professional Services", "kind": "expense"},
-    {"name": "Other", "kind": "expense"},
-    {"name": "Product Sales", "kind": "income"},
-    {"name": "Services", "kind": "income"},
-    {"name": "Consulting", "kind": "income"},
-    {"name": "Interest", "kind": "income"},
-    {"name": "Other Income", "kind": "income"},
-]
-
-# Back-compat alias (personal set) for any external importer of this name.
-DEFAULT_CATEGORIES = _PERSONAL_CATEGORIES
-
-_PERSONAL_TAX_BUCKETS = ["Medical", "Charitable", "Business Expense", "Education"]
-_BUSINESS_TAX_BUCKETS = [
-    "Advertising",
-    "Supplies",
-    "Travel",
-    "Meals",
-    "Home Office",
-    "Equipment",
-    "Contract Labor",
-    "Vehicle/Mileage",
-]
+DEFAULT_CATEGORIES = _DEFAULT_CATEGORIES
 
 
-def default_categories(workspace: str) -> list[dict]:
-    """Workspace-aware seed categories for a new book (business vs personal)."""
-    src = _BUSINESS_CATEGORIES if workspace == "business" else _PERSONAL_CATEGORIES
-    return [dict(c) for c in src]
-
-
-def default_tax_categories(workspace: str) -> list[str]:
-    """Workspace-aware seed tax buckets for a new book."""
-    return list(_BUSINESS_TAX_BUCKETS if workspace == "business" else _PERSONAL_TAX_BUCKETS)
+def default_categories() -> list[dict]:
+    """Seed categories for a new book."""
+    return [dict(c) for c in _DEFAULT_CATEGORIES]
 
 
 # Guard against absurd amounts (1 trillion dollars in cents)
@@ -115,16 +74,11 @@ def _now() -> str:
 
 
 def is_pool(store_user: str) -> bool:
-    return store_user in (POOL_HOUSEHOLD, POOL_TEAM)
+    return store_user == POOL_HOUSEHOLD
 
 
-def pool_for(workspace: str) -> str:
-    return POOL_TEAM if workspace == "business" else POOL_HOUSEHOLD
-
-
-def store_workspace(store_user: str, workspace: str) -> str:
-    """Pool pseudo-users keep their files at their personal base path."""
-    return "personal" if is_pool(store_user) else workspace
+def pool_for() -> str:
+    return POOL_HOUSEHOLD
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +86,7 @@ def store_workspace(store_user: str, workspace: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-# Per-(store_user, workspace) lock, held across a full load-mutate-save cycle.
+# Per-store lock, held across a full load-mutate-save cycle.
 # First applied to update_access() and set_account_sync_state() (fixed 2026-09-07)
 # — closes a real, concretely-demonstrated race: job_simplefin_sync runs
 # automatically every 12h and writes synced_balance_cents onto an account via
@@ -142,43 +96,40 @@ def store_workspace(store_user: str, workspace: str) -> str:
 # required. Migration completed 2026-09-16: every other _load()-mutate-_save()
 # mutator in this file (create_book, update_book, transfer_ownership,
 # strip_user_references, delete_book, add_account, update_account,
-# delete_account, next_invoice_number, set_deviation_alert_state, respond_share)
+# delete_account, set_deviation_alert_state, respond_share)
 # now holds this same lock across its own cycle, closing the same theoretical
 # exposure file-wide. transfer_ownership spans two stores (source + destination)
 # and acquires each store's lock separately and sequentially rather than one
 # lock for the whole function, so a transfer in the opposite direction can't
-# deadlock against it. finance_invoice_service.py/finance_planning_service.py
-# were checked and do NOT import _load/_save/_books_lock — they mutate their own
-# separate per-book JSON files (clients/invoices/budgets/recurring/planned),
-# never books.json, so they're outside this lock's scope.
-_books_locks: dict[tuple[str, str], threading.Lock] = {}
+# deadlock against it. finance_planning_service.py
+# was checked and does NOT import _load/_save/_books_lock — it mutates its own
+# separate per-book JSON files (budgets/recurring/planned),
+# never books.json, so it's outside this lock's scope.
+_books_locks: dict[str, threading.Lock] = {}
 _books_locks_guard = threading.Lock()
 
 
-def _books_lock(store_user: str, workspace: str) -> threading.Lock:
-    key = (store_user, store_workspace(store_user, workspace))
+def _books_lock(store_user: str) -> threading.Lock:
     with _books_locks_guard:
-        if key not in _books_locks:
-            _books_locks[key] = threading.Lock()
-        return _books_locks[key]
+        if store_user not in _books_locks:
+            _books_locks[store_user] = threading.Lock()
+        return _books_locks[store_user]
 
 
-def _load(store_user: str, workspace: str) -> dict:
-    ws = store_workspace(store_user, workspace)
-    return read_json(finance_books_path(store_user, ws), default={"books": []})
+def _load(store_user: str) -> dict:
+    return read_json(finance_books_path(store_user), default={"books": []})
 
 
-def _save(store_user: str, workspace: str, data: dict) -> None:
-    ws = store_workspace(store_user, workspace)
-    write_json(finance_books_path(store_user, ws), data)
+def _save(store_user: str, data: dict) -> None:
+    write_json(finance_books_path(store_user), data)
 
 
-def list_books(store_user: str, workspace: str) -> list[dict]:
-    return _load(store_user, workspace).get("books", [])
+def list_books(store_user: str) -> list[dict]:
+    return _load(store_user).get("books", [])
 
 
-def get_book(store_user: str, workspace: str, book_id: str) -> dict | None:
-    return next((b for b in list_books(store_user, workspace) if b["id"] == book_id), None)
+def get_book(store_user: str, book_id: str) -> dict | None:
+    return next((b for b in list_books(store_user) if b["id"] == book_id), None)
 
 
 # ---------------------------------------------------------------------------
@@ -190,12 +141,12 @@ def get_book(store_user: str, workspace: str, book_id: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
-def get_last_book_id(user_name: str, workspace: str) -> str | None:
-    return read_json(finance_prefs_path(user_name, workspace), default={}).get("last_book_id")
+def get_last_book_id(user_name: str) -> str | None:
+    return read_json(finance_prefs_path(user_name), default={}).get("last_book_id")
 
 
-def set_last_book_id(user_name: str, workspace: str, book_id: str | None) -> None:
-    write_json(finance_prefs_path(user_name, workspace), {"last_book_id": book_id})
+def set_last_book_id(user_name: str, book_id: str | None) -> None:
+    write_json(finance_prefs_path(user_name), {"last_book_id": book_id})
 
 
 # ---------------------------------------------------------------------------
@@ -287,12 +238,10 @@ def _union_caps(caps_list: list[dict]) -> dict:
     return out
 
 
-def _entry_matches(entry: dict, viewer: str, viewer_role: str, workspace: str) -> bool:
+def _entry_matches(entry: dict, viewer: str, viewer_role: str) -> bool:
     target = entry.get("target") or ""
     if target == viewer:
         return True
-    if target == "team":
-        return workspace == "business"
     if target == "household":
         return True
     if target.startswith("role:"):
@@ -332,7 +281,6 @@ def _resolve_book_access(
     store_user: str,
     book: dict,
     account_id: str | None = None,
-    workspace: str = "personal",
 ) -> tuple[str | None, dict | None]:
     """THE single access gate. Returns (access, caps):
     access ∈ {"edit", "contribute", "read", None}; caps only for contribute.
@@ -341,10 +289,10 @@ def _resolve_book_access(
     consistent with the Assets rule):
       personal shares:  account by-name > account group > book by-name > book group
       pool books:       admin > account by-name > book by-name >
-                        account group > book group > workspace read
+                        account group > book group > household read
     hidden_from (names + role:<r>) beats shares for everyone except the owner
     and pool admins. Personal share entries require the accept handshake;
-    pool contributor entries never do (pool books are workspace-visible).
+    pool contributor entries never do (pool books are household-visible).
     """
     hidden = book.get("hidden_from") or []
     is_hidden = viewer in hidden or f"role:{viewer_role}" in hidden
@@ -358,12 +306,10 @@ def _resolve_book_access(
         acct_entries = [
             e
             for e in (account.get("contributors") or [] if account else [])
-            if _entry_matches(e, viewer, viewer_role, workspace)
+            if _entry_matches(e, viewer, viewer_role)
         ]
         book_entries = [
-            e
-            for e in (book.get("contributors") or [])
-            if _entry_matches(e, viewer, viewer_role, workspace)
+            e for e in (book.get("contributors") or []) if _entry_matches(e, viewer, viewer_role)
         ]
         for rung in (
             [e for e in acct_entries if e.get("target") == viewer],
@@ -386,12 +332,12 @@ def _resolve_book_access(
     acct_entries = [
         e
         for e in (account.get("shared_with") or [] if account else [])
-        if _entry_matches(e, viewer, viewer_role, workspace) and _entry_accepted(e, viewer)
+        if _entry_matches(e, viewer, viewer_role) and _entry_accepted(e, viewer)
     ]
     book_entries = [
         e
         for e in (book.get("shared_with") or [])
-        if _entry_matches(e, viewer, viewer_role, workspace) and _entry_accepted(e, viewer)
+        if _entry_matches(e, viewer, viewer_role) and _entry_accepted(e, viewer)
     ]
     for rung in (
         [e for e in acct_entries if e.get("target") == viewer],
@@ -412,22 +358,19 @@ def resolve_caps(
     store_user: str,
     book: dict,
     account_id: str | None = None,
-    workspace: str = "personal",
 ) -> dict | None:
     """Caps for a contribute-level viewer (None for read/edit/owner)."""
     _access, caps = _resolve_book_access(
-        viewer, viewer_role, is_admin, store_user, book, account_id, workspace
+        viewer, viewer_role, is_admin, store_user, book, account_id
     )
     return caps
 
 
-def store_for_annotated(book: dict, viewer: str, workspace: str) -> str:
+def store_for_annotated(book: dict, viewer: str) -> str:
     """Map an annotated book (from list_visible_books) back to its store user."""
     owner = book.get("_owner")
     if owner == "household":
         return POOL_HOUSEHOLD
-    if owner == "team":
-        return POOL_TEAM
     return owner or viewer
 
 
@@ -440,8 +383,6 @@ def annotate(
     out = dict(book)
     if store_user == POOL_HOUSEHOLD:
         out["_owner"] = "household"
-    elif store_user == POOL_TEAM:
-        out["_owner"] = "team"
     elif store_user != viewer:
         out["_owner"] = store_user
     out["_access"] = access
@@ -454,25 +395,22 @@ def list_visible_books(
     viewer: str,
     viewer_role: str,
     is_admin: bool,
-    workspace: str,
     include_archived: bool = False,
 ) -> list[dict]:
-    """Own + workspace-pool + shared-to-me books, annotated _owner/_access/_caps.
+    """Own + household-pool + shared-to-me books, annotated _owner/_access/_caps.
 
     Cross-store scanning is routed through the share index so only owners who
     actually share something with this viewer are read."""
     from services.finance_index import sharers_for
 
     results = []
-    stores = [viewer, pool_for(workspace)]
-    stores += [s for s in sharers_for(viewer, viewer_role, workspace) if s not in stores]
+    stores = [viewer, pool_for()]
+    stores += [s for s in sharers_for(viewer, viewer_role) if s not in stores]
     for store_user in stores:
-        for book in list_books(store_user, workspace):
+        for book in list_books(store_user):
             if book.get("archived") and not include_archived:
                 continue
-            access, caps = _resolve_book_access(
-                viewer, viewer_role, is_admin, store_user, book, workspace=workspace
-            )
+            access, caps = _resolve_book_access(viewer, viewer_role, is_admin, store_user, book)
             if not access:
                 continue
             results.append(annotate(book, store_user, viewer, access, caps))
@@ -483,7 +421,6 @@ def find_book(
     viewer: str,
     viewer_role: str,
     is_admin: bool,
-    workspace: str,
     book_id: str,
 ) -> tuple[str, dict, str] | None:
     """Locate a book the viewer can access. Returns (store_user, book, access).
@@ -491,32 +428,30 @@ def find_book(
     Callers that need contribute caps call resolve_caps() with the result."""
     from services.finance_index import sharers_for
 
-    stores = [viewer, pool_for(workspace)]
-    stores += [s for s in sharers_for(viewer, viewer_role, workspace) if s not in stores]
+    stores = [viewer, pool_for()]
+    stores += [s for s in sharers_for(viewer, viewer_role) if s not in stores]
     for store_user in stores:
-        book = get_book(store_user, workspace, book_id)
+        book = get_book(store_user, book_id)
         if book:
-            access, _caps = _resolve_book_access(
-                viewer, viewer_role, is_admin, store_user, book, workspace=workspace
-            )
+            access, _caps = _resolve_book_access(viewer, viewer_role, is_admin, store_user, book)
             return (store_user, book, access) if access else None
     return None
 
 
 def list_transactions_for_asset(
-    viewer: str, viewer_role: str, is_admin: bool, workspace: str, asset_id: str
+    viewer: str, viewer_role: str, is_admin: bool, asset_id: str
 ) -> list[dict]:
     """All transactions tagged with this asset_id across every book the viewer
     can see, newest first. Contribute-capped books follow the same rule as the
     tx-list endpoint: own entries only unless caps grant see_all_tx."""
     results: list[dict] = []
-    for book in list_visible_books(viewer, viewer_role, is_admin, workspace):
+    for book in list_visible_books(viewer, viewer_role, is_admin):
         own_only = book.get("_access") == "contribute" and not (book.get("_caps") or {}).get(
             "see_all_tx"
         )
-        store_user = store_for_annotated(book, viewer, workspace)
-        for year in _shard_years(store_user, workspace, book["id"]):
-            for tx in _read_shard(store_user, workspace, book["id"], year).get("transactions", []):
+        store_user = store_for_annotated(book, viewer)
+        for year in _shard_years(store_user, book["id"]):
+            for tx in _read_shard(store_user, book["id"], year).get("transactions", []):
                 if tx.get("asset_id") != asset_id:
                     continue
                 if own_only and tx.get("created_by") != viewer:
@@ -533,7 +468,6 @@ def list_transactions_for_asset(
 
 def create_book(
     store_user: str,
-    workspace: str,
     name: str,
     created_by: str,
     icon: str = "",
@@ -546,7 +480,7 @@ def create_book(
     currency = (currency or "USD").strip().upper()
     if len(currency) != 3 or not currency.isalpha():
         raise ValueError("Currency must be a 3-letter code")
-    cats = _validate_categories(categories) if categories else default_categories(workspace)
+    cats = _validate_categories(categories) if categories else default_categories()
 
     book = {
         "id": str(uuid.uuid4()),
@@ -554,7 +488,6 @@ def create_book(
         "icon": icon or "💰",
         "currency": currency,
         "categories": cats,
-        "tax_categories": default_tax_categories(workspace),
         "budget_warn_pct": 80,
         "accounts": [],
         "shared_with": [],
@@ -565,16 +498,16 @@ def create_book(
         "updated_at": _now(),
         "archived": False,
     }
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+    with _books_lock(store_user):
+        data = _load(store_user)
         data.setdefault("books", []).append(book)
-        _save(store_user, workspace, data)
+        _save(store_user, data)
         return book
 
 
-def update_book(store_user: str, workspace: str, book_id: str, updates: dict) -> dict | None:
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+def update_book(store_user: str, book_id: str, updates: dict) -> dict | None:
+    with _books_lock(store_user):
+        data = _load(store_user)
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
                 continue
@@ -598,41 +531,26 @@ def update_book(store_user: str, workspace: str, book_id: str, updates: dict) ->
                 allowed["budget_warn_pct"] = pct
             if "archived" in updates:
                 allowed["archived"] = bool(updates["archived"])
-            if "invoice_prefix" in updates:
-                prefix = (updates["invoice_prefix"] or "INV").strip().upper()
-                if not prefix or len(prefix) > 10 or not prefix.isalnum():
-                    raise ValueError("invoice_prefix must be 1-10 alphanumeric characters")
-                allowed["invoice_prefix"] = prefix
-            if "tax_categories" in updates:
-                tax = updates["tax_categories"]
-                if not isinstance(tax, list) or any(
-                    not isinstance(t, str) or not t.strip() or len(t) > 60 for t in tax
-                ):
-                    raise ValueError("tax_categories must be a list of short names")
-                allowed["tax_categories"] = [t.strip() for t in tax]
             if "categories" in updates:
                 # handled through set_categories so removed names re-label transactions
                 allowed["categories"] = _apply_categories(
-                    store_user, workspace, book, _validate_categories(updates["categories"])
+                    store_user, book, _validate_categories(updates["categories"])
                 )
             allowed["updated_at"] = _now()
             data["books"][i] = {**book, **allowed}
-            _save(store_user, workspace, data)
+            _save(store_user, data)
             return data["books"][i]
         return None
 
 
-def _apply_categories(
-    store_user: str, workspace: str, book: dict, new_categories: list[dict]
-) -> list[dict]:
+def _apply_categories(store_user: str, book: dict, new_categories: list[dict]) -> list[dict]:
     """Re-label transactions of removed categories to "" (uncategorized)."""
     old_names = {c["name"] for c in book.get("categories", [])}
     new_names = {c["name"] for c in new_categories}
     removed = old_names - new_names
     if removed:
-        ws = store_workspace(store_user, workspace)
-        for year in _shard_years(store_user, workspace, book["id"]):
-            path = finance_tx_path(store_user, book["id"], year, ws)
+        for year in _shard_years(store_user, book["id"]):
+            path = finance_tx_path(store_user, book["id"], year)
             shard = read_json(path, default={"transactions": []})
             changed = False
             for tx in shard.get("transactions", []):
@@ -644,12 +562,10 @@ def _apply_categories(
     return new_categories
 
 
-def transfer_ownership(
-    store_user: str, workspace: str, book_id: str, *, new_owner: str, by: str = ""
-) -> dict:
+def transfer_ownership(store_user: str, book_id: str, *, new_owner: str, by: str = "") -> dict:
     """Move a book (registry entry + its whole data directory — transactions,
-    rules, receipts) to another store — a named user's store in the SAME
-    workspace, or that workspace's pool.
+    rules, receipts) to another store — a named user's store, or the
+    household pool.
 
     Unlike a pool-conversion-style move, share fields are preserved: for a
     named-user destination shared_with/contributors/hidden_from (book- and
@@ -660,14 +576,14 @@ def transfer_ownership(
     """
     import shutil
 
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+    with _books_lock(store_user):
+        data = _load(store_user)
         books = data.get("books", [])
         book = next((b for b in books if b["id"] == book_id), None)
         if book is None:
             raise ValueError("Book not found")
         data["books"] = [b for b in books if b["id"] != book_id]
-        _save(store_user, workspace, data)
+        _save(store_user, data)
 
     dest_is_pool = is_pool(new_owner)
 
@@ -686,15 +602,13 @@ def transfer_ownership(
         for account in book.get("accounts", []):
             _convert(account)
 
-    with _books_lock(new_owner, workspace):
-        dest_data = _load(new_owner, workspace)
+    with _books_lock(new_owner):
+        dest_data = _load(new_owner)
         dest_data.setdefault("books", []).append(book)
-        _save(new_owner, workspace, dest_data)
+        _save(new_owner, dest_data)
 
-    src_ws = store_workspace(store_user, workspace)
-    dst_ws = store_workspace(new_owner, workspace)
-    src_dir = finance_book_dir(store_user, book_id, src_ws)
-    dst_dir = finance_book_dir(new_owner, book_id, dst_ws)
+    src_dir = finance_book_dir(store_user, book_id)
+    dst_dir = finance_book_dir(new_owner, book_id)
     if src_dir.exists():
         dst_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src_dir), str(dst_dir))
@@ -713,13 +627,13 @@ def strip_user_references(user_name: str) -> None:
     (book- and account-level) across every OTHER store (real users + pools)."""
     from services import auth_service
 
-    stores = [(u["name"], ws) for u in auth_service.list_users() for ws in ("personal", "business")]
-    stores += [(POOL_HOUSEHOLD, "personal"), (POOL_TEAM, "business")]
-    for store_user, workspace in stores:
+    stores = [u["name"] for u in auth_service.list_users()]
+    stores += [POOL_HOUSEHOLD]
+    for store_user in stores:
         if store_user == user_name:
             continue
-        with _books_lock(store_user, workspace):
-            data = _load(store_user, workspace)
+        with _books_lock(store_user):
+            data = _load(store_user)
             changed = False
             for book in data.get("books", []):
                 if _strip_entries(book, user_name):
@@ -732,7 +646,7 @@ def strip_user_references(user_name: str) -> None:
                     if _strip_entries(account, user_name):
                         changed = True
             if changed:
-                _save(store_user, workspace, data)
+                _save(store_user, data)
 
 
 def _strip_entries(record: dict, user_name: str) -> bool:
@@ -759,9 +673,9 @@ def _strip_entries(record: dict, user_name: str) -> bool:
     return changed
 
 
-def delete_book(store_user: str, workspace: str, book_id: str, deleted_by: str = "") -> bool:
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+def delete_book(store_user: str, book_id: str, deleted_by: str = "") -> bool:
+    with _books_lock(store_user):
+        data = _load(store_user)
         books = data.get("books", [])
         book = next((b for b in books if b["id"] == book_id), None)
         if book is None:
@@ -772,12 +686,10 @@ def delete_book(store_user: str, workspace: str, book_id: str, deleted_by: str =
 
         # The book's whole data directory (shards, rules, receipts) moves as one
         # unit into Trash — replaces the old shutil.rmtree with a rename.
-        ws = store_workspace(store_user, workspace)
-        book_dir = finance_book_dir(store_user, book_id, ws)
+        book_dir = finance_book_dir(store_user, book_id)
         title, subtitle = trash_handlers.describe("book", book)
         trash_service.soft_delete(
             store_user=store_user,
-            workspace=workspace,
             module="finance",
             record_type="book",
             original_id=book_id,
@@ -789,7 +701,7 @@ def delete_book(store_user: str, workspace: str, book_id: str, deleted_by: str =
         )
 
         data["books"] = [b for b in books if b["id"] != book_id]
-        _save(store_user, workspace, data)
+        _save(store_user, data)
         return True
 
 
@@ -798,9 +710,9 @@ def delete_book(store_user: str, workspace: str, book_id: str, deleted_by: str =
 # ---------------------------------------------------------------------------
 
 
-def add_account(store_user: str, workspace: str, book_id: str, account_data: dict) -> dict | None:
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+def add_account(store_user: str, book_id: str, account_data: dict) -> dict | None:
+    with _books_lock(store_user):
+        data = _load(store_user)
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
                 continue
@@ -834,16 +746,14 @@ def add_account(store_user: str, workspace: str, book_id: str, account_data: dic
             book.setdefault("accounts", []).append(account)
             book["updated_at"] = _now()
             data["books"][i] = book
-            _save(store_user, workspace, data)
+            _save(store_user, data)
             return account
         return None
 
 
-def update_account(
-    store_user: str, workspace: str, book_id: str, account_id: str, updates: dict
-) -> dict | None:
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+def update_account(store_user: str, book_id: str, account_id: str, updates: dict) -> dict | None:
+    with _books_lock(store_user):
+        data = _load(store_user)
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
                 continue
@@ -891,18 +801,16 @@ def update_account(
                 book["accounts"][j] = {**account, **allowed}
                 book["updated_at"] = _now()
                 data["books"][i] = book
-                _save(store_user, workspace, data)
+                _save(store_user, data)
                 return book["accounts"][j]
             return None
         return None
 
 
-def delete_account(
-    store_user: str, workspace: str, book_id: str, account_id: str, deleted_by: str = ""
-) -> bool:
+def delete_account(store_user: str, book_id: str, account_id: str, deleted_by: str = "") -> bool:
     """Remove an account. Callers must first check account_has_transactions()."""
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+    with _books_lock(store_user):
+        data = _load(store_user)
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
                 continue
@@ -917,7 +825,6 @@ def delete_account(
             title, subtitle = trash_handlers.describe("account", account)
             trash_service.soft_delete(
                 store_user=store_user,
-                workspace=workspace,
                 module="finance",
                 record_type="account",
                 original_id=account_id,
@@ -931,7 +838,7 @@ def delete_account(
             book["accounts"] = [a for a in accounts if a["id"] != account_id]
             book["updated_at"] = _now()
             data["books"][i] = book
-            _save(store_user, workspace, data)
+            _save(store_user, data)
             return True
         return False
 
@@ -941,24 +848,23 @@ def delete_account(
 # ---------------------------------------------------------------------------
 
 
-def _fresh_book(store_user: str, workspace: str, book_or_id: dict | str) -> dict:
+def _fresh_book(store_user: str, book_or_id: dict | str) -> dict:
     """Always validate against the current on-disk book — callers may hold a
     stale dict from before an account/category change."""
     book_id = book_or_id["id"] if isinstance(book_or_id, dict) else book_or_id
-    book = get_book(store_user, workspace, book_id)
+    book = get_book(store_user, book_id)
     if not book:
         raise ValueError("Book not found")
     return book
 
 
-def fresh_book(store_user: str, workspace: str, book_or_id: dict | str) -> dict:
+def fresh_book(store_user: str, book_or_id: dict | str) -> dict:
     """Public re-load — other finance services validate against current state."""
-    return _fresh_book(store_user, workspace, book_or_id)
+    return _fresh_book(store_user, book_or_id)
 
 
-def _shard_years(store_user: str, workspace: str, book_id: str) -> list[int]:
-    ws = store_workspace(store_user, workspace)
-    book_dir = finance_book_dir(store_user, book_id, ws)
+def _shard_years(store_user: str, book_id: str) -> list[int]:
+    book_dir = finance_book_dir(store_user, book_id)
     if not book_dir.exists():
         return []
     years = []
@@ -970,28 +876,24 @@ def _shard_years(store_user: str, workspace: str, book_id: str) -> list[int]:
     return sorted(years)
 
 
-def _read_shard(store_user: str, workspace: str, book_id: str, year: int) -> dict:
-    ws = store_workspace(store_user, workspace)
-    return read_json(finance_tx_path(store_user, book_id, year, ws), default={"transactions": []})
+def _read_shard(store_user: str, book_id: str, year: int) -> dict:
+    return read_json(finance_tx_path(store_user, book_id, year), default={"transactions": []})
 
 
-def _write_shard(store_user: str, workspace: str, book_id: str, year: int, shard: dict) -> None:
-    ws = store_workspace(store_user, workspace)
-    write_json(finance_tx_path(store_user, book_id, year, ws), shard)
+def _write_shard(store_user: str, book_id: str, year: int, shard: dict) -> None:
+    write_json(finance_tx_path(store_user, book_id, year), shard)
 
 
-def has_transactions(store_user: str, workspace: str, book_id: str) -> bool:
-    for year in _shard_years(store_user, workspace, book_id):
-        if _read_shard(store_user, workspace, book_id, year).get("transactions"):
+def has_transactions(store_user: str, book_id: str) -> bool:
+    for year in _shard_years(store_user, book_id):
+        if _read_shard(store_user, book_id, year).get("transactions"):
             return True
     return False
 
 
-def account_has_transactions(
-    store_user: str, workspace: str, book_id: str, account_id: str
-) -> bool:
-    for year in _shard_years(store_user, workspace, book_id):
-        shard = _read_shard(store_user, workspace, book_id, year)
+def account_has_transactions(store_user: str, book_id: str, account_id: str) -> bool:
+    for year in _shard_years(store_user, book_id):
+        shard = _read_shard(store_user, book_id, year)
         if any(t.get("account_id") == account_id for t in shard.get("transactions", [])):
             return True
     return False
@@ -999,7 +901,6 @@ def account_has_transactions(
 
 def list_transactions(
     store_user: str,
-    workspace: str,
     book_id: str,
     date_from: str | None = None,
     date_to: str | None = None,
@@ -1019,12 +920,12 @@ def list_transactions(
     year_to = int(date_to[:4]) if date_to else None
 
     matches: list[dict] = []
-    for year in _shard_years(store_user, workspace, book_id):
+    for year in _shard_years(store_user, book_id):
         if year_from and year < year_from:
             continue
         if year_to and year > year_to:
             continue
-        for tx in _read_shard(store_user, workspace, book_id, year).get("transactions", []):
+        for tx in _read_shard(store_user, book_id, year).get("transactions", []):
             if date_from and tx["date"] < date_from:
                 continue
             if date_to and tx["date"] > date_to:
@@ -1045,9 +946,9 @@ def list_transactions(
     return matches[offset : offset + limit], len(matches)
 
 
-def get_transaction(store_user: str, workspace: str, book_id: str, tx_id: str) -> dict | None:
-    for year in _shard_years(store_user, workspace, book_id):
-        shard = _read_shard(store_user, workspace, book_id, year)
+def get_transaction(store_user: str, book_id: str, tx_id: str) -> dict | None:
+    for year in _shard_years(store_user, book_id):
+        shard = _read_shard(store_user, book_id, year)
         for tx in shard.get("transactions", []):
             if tx["id"] == tx_id:
                 return tx
@@ -1055,13 +956,13 @@ def get_transaction(store_user: str, workspace: str, book_id: str, tx_id: str) -
 
 
 def get_transaction_by_transfer_pair(
-    store_user: str, workspace: str, book_id: str, transfer_pair_id: str, *, negative: bool
+    store_user: str, book_id: str, transfer_pair_id: str, *, negative: bool
 ) -> dict | None:
     """Locate one specific leg of a Transfer by its shared pair id — used by
     finance_transfers.py, which knows the pair id and both books but not
     either leg's own tx_id. `negative` picks which leg: add_transaction
     always stores the "from" leg's amount negated and the "to" leg positive,
-    so the sign is a reliable discriminator regardless of book/workspace.
+    so the sign is a reliable discriminator regardless of book.
 
     This MUST disambiguate by sign, not just return the first pair_id match:
     a same-book transfer's two legs live in the exact same shard, so an
@@ -1069,8 +970,8 @@ def get_transaction_by_transfer_pair(
     returned the identical transaction for both the "from" and "to" lookup,
     and the "to" leg was silently never touched by delete/update — real bug,
     found 2026-08-15 (see docs/MEMORY.md)."""
-    for year in _shard_years(store_user, workspace, book_id):
-        shard = _read_shard(store_user, workspace, book_id, year)
+    for year in _shard_years(store_user, book_id):
+        shard = _read_shard(store_user, book_id, year)
         for tx in shard.get("transactions", []):
             if (
                 tx.get("transfer_pair_id") == transfer_pair_id
@@ -1082,13 +983,12 @@ def get_transaction_by_transfer_pair(
 
 def add_transaction(
     store_user: str,
-    workspace: str,
     book_or_id: dict | str,
     tx_data: dict,
     created_by: str,
     source: str = "manual",
 ) -> dict:
-    book = _fresh_book(store_user, workspace, book_or_id)
+    book = _fresh_book(store_user, book_or_id)
     tx_date = _parse_date(tx_data.get("date") or "")
     amount = _validate_amount(tx_data.get("amount_cents"))
     account = _require_account(book, tx_data.get("account_id") or "")
@@ -1105,10 +1005,7 @@ def add_transaction(
         "payee": (tx_data.get("payee") or "").strip()[:120],
         "payee_contact_id": (tx_data.get("payee_contact_id") or None) or None,
         "asset_id": (tx_data.get("asset_id") or None) or None,
-        "deal_id": (tx_data.get("deal_id") or None) or None,
         "notes": (tx_data.get("notes") or "").strip()[:2000],
-        "deductible": bool(tx_data.get("deductible", False)),
-        "tax_category": tx_data.get("tax_category"),
         "tags": [
             t.strip() for t in (tx_data.get("tags") or []) if isinstance(t, str) and t.strip()
         ],
@@ -1117,8 +1014,6 @@ def add_transaction(
         "import_hash": tx_data.get("import_hash"),
         "pending": bool(tx_data.get("pending", False)),
         "attachments": [],
-        "invoice_id": tx_data.get("invoice_id"),
-        "client_id": tx_data.get("client_id"),
         "created_by": created_by,
         "created_at": _now(),
         "updated_at": _now(),
@@ -1131,28 +1026,27 @@ def add_transaction(
         "transfer_pair_id": tx_data.get("transfer_pair_id"),
         "transfer_peer_book_id": tx_data.get("transfer_peer_book_id"),
         "transfer_peer_book_name": tx_data.get("transfer_peer_book_name"),
-        "transfer_peer_workspace": tx_data.get("transfer_peer_workspace"),
         "transfer_peer_account_id": tx_data.get("transfer_peer_account_id"),
         "transfer_peer_account_name": tx_data.get("transfer_peer_account_name"),
     }
-    shard = _read_shard(store_user, workspace, book["id"], tx_date.year)
+    shard = _read_shard(store_user, book["id"], tx_date.year)
     shard.setdefault("transactions", []).append(tx)
-    _write_shard(store_user, workspace, book["id"], tx_date.year, shard)
+    _write_shard(store_user, book["id"], tx_date.year, shard)
 
     if tx["tags"]:
         from services.tags_service import register_tags
 
-        register_tags(store_user, workspace, tx["tags"])
+        register_tags(store_user, tx["tags"])
 
     return tx
 
 
 def update_transaction(
-    store_user: str, workspace: str, book_or_id: dict | str, tx_id: str, updates: dict
+    store_user: str, book_or_id: dict | str, tx_id: str, updates: dict
 ) -> dict | None:
-    book = _fresh_book(store_user, workspace, book_or_id)
-    for year in _shard_years(store_user, workspace, book["id"]):
-        shard = _read_shard(store_user, workspace, book["id"], year)
+    book = _fresh_book(store_user, book_or_id)
+    for year in _shard_years(store_user, book["id"]):
+        shard = _read_shard(store_user, book["id"], year)
         transactions = shard.get("transactions", [])
         for i, tx in enumerate(transactions):
             if tx["id"] != tx_id:
@@ -1173,14 +1067,8 @@ def update_transaction(
                 allowed["payee_contact_id"] = (updates["payee_contact_id"] or None) or None
             if "asset_id" in updates:
                 allowed["asset_id"] = (updates["asset_id"] or None) or None
-            if "deal_id" in updates:
-                allowed["deal_id"] = (updates["deal_id"] or None) or None
             if "notes" in updates:
                 allowed["notes"] = (updates["notes"] or "").strip()[:2000]
-            if "deductible" in updates:
-                allowed["deductible"] = bool(updates["deductible"])
-            if "tax_category" in updates:
-                allowed["tax_category"] = updates["tax_category"]
             if "tags" in updates:
                 allowed["tags"] = [
                     t.strip() for t in (updates["tags"] or []) if isinstance(t, str) and t.strip()
@@ -1191,28 +1079,26 @@ def update_transaction(
             if allowed.get("tags"):
                 from services.tags_service import register_tags
 
-                register_tags(store_user, workspace, allowed["tags"])
+                register_tags(store_user, allowed["tags"])
 
             new_year = int(updated["date"][:4])
             if new_year != year:
                 # Date moved across a year boundary — move between shards
                 transactions.pop(i)
-                _write_shard(store_user, workspace, book["id"], year, shard)
-                dest = _read_shard(store_user, workspace, book["id"], new_year)
+                _write_shard(store_user, book["id"], year, shard)
+                dest = _read_shard(store_user, book["id"], new_year)
                 dest.setdefault("transactions", []).append(updated)
-                _write_shard(store_user, workspace, book["id"], new_year, dest)
+                _write_shard(store_user, book["id"], new_year, dest)
             else:
                 transactions[i] = updated
-                _write_shard(store_user, workspace, book["id"], year, shard)
+                _write_shard(store_user, book["id"], year, shard)
             return updated
     return None
 
 
-def delete_transaction(
-    store_user: str, workspace: str, book_id: str, tx_id: str, deleted_by: str = ""
-) -> bool:
-    for year in _shard_years(store_user, workspace, book_id):
-        shard = _read_shard(store_user, workspace, book_id, year)
+def delete_transaction(store_user: str, book_id: str, tx_id: str, deleted_by: str = "") -> bool:
+    for year in _shard_years(store_user, book_id):
+        shard = _read_shard(store_user, book_id, year)
         transactions = shard.get("transactions", [])
         tx = next((t for t in transactions if t["id"] == tx_id), None)
         if tx is None:
@@ -1221,11 +1107,10 @@ def delete_transaction(
         from module_packages.finance.backend import trash_handlers
         from services import trash_service
 
-        receipts = _receipts_dir(store_user, workspace, book_id, tx_id)
+        receipts = _receipts_dir(store_user, book_id, tx_id)
         title, subtitle = trash_handlers.describe("transaction", tx)
         trash_service.soft_delete(
             store_user=store_user,
-            workspace=workspace,
             module="finance",
             record_type="transaction",
             original_id=tx_id,
@@ -1238,7 +1123,7 @@ def delete_transaction(
         )
 
         shard["transactions"] = [t for t in transactions if t["id"] != tx_id]
-        _write_shard(store_user, workspace, book_id, year, shard)
+        _write_shard(store_user, book_id, year, shard)
         return True
     return False
 
@@ -1248,17 +1133,17 @@ def delete_transaction(
 # ---------------------------------------------------------------------------
 
 
-def account_balances(store_user: str, workspace: str, book: dict) -> dict[str, int]:
+def account_balances(store_user: str, book: dict) -> dict[str, int]:
     totals = {a["id"]: a.get("opening_balance_cents", 0) for a in book.get("accounts", [])}
-    for year in _shard_years(store_user, workspace, book["id"]):
-        for tx in _read_shard(store_user, workspace, book["id"], year).get("transactions", []):
+    for year in _shard_years(store_user, book["id"]):
+        for tx in _read_shard(store_user, book["id"], year).get("transactions", []):
             if tx.get("account_id") in totals:
                 totals[tx["account_id"]] += tx.get("amount_cents", 0)
     return totals
 
 
-def book_summary(store_user: str, workspace: str, book: dict) -> dict:
-    balances = account_balances(store_user, workspace, book)
+def book_summary(store_user: str, book: dict) -> dict:
+    balances = account_balances(store_user, book)
     active_total = sum(balances[a["id"]] for a in book.get("accounts", []) if not a.get("archived"))
     return {"balances": balances, "total_cents": active_total}
 
@@ -1268,7 +1153,7 @@ def book_summary(store_user: str, workspace: str, book: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _suggest_payee_contact(store_user: str, workspace: str, payee: str) -> str | None:
+def _suggest_payee_contact(store_user: str, payee: str) -> str | None:
     """Best-effort: match an imported payee string to a CRM contact so bank/CSV
     transactions auto-link. Never raises — Finance must work without Contacts."""
     if not payee or is_pool(store_user):
@@ -1276,7 +1161,7 @@ def _suggest_payee_contact(store_user: str, workspace: str, payee: str) -> str |
     try:
         from services import contacts_service
 
-        match = contacts_service.find_match(store_user, workspace, name=payee)
+        match = contacts_service.find_match(store_user, name=payee)
         return match["id"] if match else None
     except Exception:
         return None
@@ -1284,7 +1169,6 @@ def _suggest_payee_contact(store_user: str, workspace: str, payee: str) -> str |
 
 def bulk_add_transactions(
     store_user: str,
-    workspace: str,
     book_or_id: dict | str,
     tx_datas: list[dict],
     created_by: str,
@@ -1295,7 +1179,7 @@ def bulk_add_transactions(
     Callers are responsible for dedup (simplefin_id / import_hash) BEFORE
     calling. Raises ValueError on the first invalid record — all-or-nothing
     per call, so import previews should pre-validate."""
-    book = _fresh_book(store_user, workspace, book_or_id)
+    book = _fresh_book(store_user, book_or_id)
     records: list[dict] = []
     for tx_data in tx_datas:
         tx_date = _parse_date(tx_data.get("date") or "")
@@ -1313,19 +1197,14 @@ def bulk_add_transactions(
                 "account_id": account["id"],
                 "category": category,
                 "payee": payee,
-                "payee_contact_id": _suggest_payee_contact(store_user, workspace, payee),
+                "payee_contact_id": _suggest_payee_contact(store_user, payee),
                 "asset_id": None,
-                "deal_id": None,
                 "notes": (tx_data.get("notes") or "").strip()[:2000],
-                "deductible": False,
-                "tax_category": None,
                 "source": source,
                 "simplefin_id": tx_data.get("simplefin_id"),
                 "import_hash": tx_data.get("import_hash"),
                 "pending": bool(tx_data.get("pending", False)),
                 "attachments": [],
-                "invoice_id": None,
-                "client_id": None,
                 "created_by": created_by,
                 "created_at": _now(),
                 "updated_at": _now(),
@@ -1335,18 +1214,18 @@ def bulk_add_transactions(
     for rec in records:
         by_year.setdefault(int(rec["date"][:4]), []).append(rec)
     for year, recs in by_year.items():
-        shard = _read_shard(store_user, workspace, book["id"], year)
+        shard = _read_shard(store_user, book["id"], year)
         shard.setdefault("transactions", []).extend(recs)
-        _write_shard(store_user, workspace, book["id"], year, shard)
+        _write_shard(store_user, book["id"], year, shard)
     return records
 
 
-def existing_dedup_keys(store_user: str, workspace: str, book_id: str) -> tuple[set, set]:
+def existing_dedup_keys(store_user: str, book_id: str) -> tuple[set, set]:
     """(simplefin_ids, import_hashes) already present in a book — for import dedup."""
     sf_ids: set = set()
     hashes: set = set()
-    for year in _shard_years(store_user, workspace, book_id):
-        for tx in _read_shard(store_user, workspace, book_id, year).get("transactions", []):
+    for year in _shard_years(store_user, book_id):
+        for tx in _read_shard(store_user, book_id, year).get("transactions", []):
             if tx.get("simplefin_id"):
                 sf_ids.add(tx["simplefin_id"])
             if tx.get("import_hash"):
@@ -1356,7 +1235,6 @@ def existing_dedup_keys(store_user: str, workspace: str, book_id: str) -> tuple[
 
 def set_account_sync_state(
     store_user: str,
-    workspace: str,
     book_id: str,
     account_id: str,
     synced_balance_cents: int | None,
@@ -1364,8 +1242,8 @@ def set_account_sync_state(
 ) -> None:
     """Record the bank-reported balance on an account. This is SOURCE data from
     the bank (used by deviation checks) — not a derived value."""
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+    with _books_lock(store_user):
+        data = _load(store_user)
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
                 continue
@@ -1378,7 +1256,7 @@ def set_account_sync_state(
                     account["simplefin_account_id"] = simplefin_account_id
                 book["accounts"][j] = account
                 data["books"][i] = book
-                _save(store_user, workspace, data)
+                _save(store_user, data)
                 return
 
 
@@ -1397,9 +1275,8 @@ MAX_RECEIPT_BYTES = 10 * 1024 * 1024
 MAX_RECEIPTS_PER_TX = 10
 
 
-def _receipts_dir(store_user: str, workspace: str, book_id: str, tx_id: str):
-    ws = store_workspace(store_user, workspace)
-    return finance_book_dir(store_user, book_id, ws) / "receipts" / tx_id
+def _receipts_dir(store_user: str, book_id: str, tx_id: str):
+    return finance_book_dir(store_user, book_id) / "receipts" / tx_id
 
 
 def _sanitize_filename(name: str) -> str:
@@ -1412,23 +1289,22 @@ def _sanitize_filename(name: str) -> str:
 
 
 def _update_tx_attachments(
-    store_user: str, workspace: str, book_id: str, tx_id: str, attachments: list[dict]
+    store_user: str, book_id: str, tx_id: str, attachments: list[dict]
 ) -> dict | None:
-    for year in _shard_years(store_user, workspace, book_id):
-        shard = _read_shard(store_user, workspace, book_id, year)
+    for year in _shard_years(store_user, book_id):
+        shard = _read_shard(store_user, book_id, year)
         for i, tx in enumerate(shard.get("transactions", [])):
             if tx["id"] == tx_id:
                 tx["attachments"] = attachments
                 tx["updated_at"] = _now()
                 shard["transactions"][i] = tx
-                _write_shard(store_user, workspace, book_id, year, shard)
+                _write_shard(store_user, book_id, year, shard)
                 return tx
     return None
 
 
 def add_receipt(
     store_user: str,
-    workspace: str,
     book_id: str,
     tx_id: str,
     filename: str,
@@ -1439,7 +1315,7 @@ def add_receipt(
         raise ValueError("Only JPEG/PNG/WebP/AVIF images and PDFs are allowed")
     if len(content) > MAX_RECEIPT_BYTES:
         raise ValueError("Receipt too large (max 10 MB)")
-    tx = get_transaction(store_user, workspace, book_id, tx_id)
+    tx = get_transaction(store_user, book_id, tx_id)
     if not tx:
         raise ValueError("Transaction not found")
     attachments = list(tx.get("attachments") or [])
@@ -1448,7 +1324,7 @@ def add_receipt(
     receipt_id = str(uuid.uuid4())
     ext = RECEIPT_TYPES[mime]
     # Disk name is a generated uuid — never derived from user input
-    dest = _receipts_dir(store_user, workspace, book_id, tx_id) / f"{receipt_id}.{ext}"
+    dest = _receipts_dir(store_user, book_id, tx_id) / f"{receipt_id}.{ext}"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(content)
     meta = {
@@ -1458,30 +1334,28 @@ def add_receipt(
         "size": len(content),
     }
     attachments.append(meta)
-    _update_tx_attachments(store_user, workspace, book_id, tx_id, attachments)
+    _update_tx_attachments(store_user, book_id, tx_id, attachments)
     return meta
 
 
-def get_receipt(
-    store_user: str, workspace: str, book_id: str, tx_id: str, receipt_id: str
-) -> tuple | None:
-    tx = get_transaction(store_user, workspace, book_id, tx_id)
+def get_receipt(store_user: str, book_id: str, tx_id: str, receipt_id: str) -> tuple | None:
+    tx = get_transaction(store_user, book_id, tx_id)
     if not tx:
         return None
     meta = next((a for a in tx.get("attachments") or [] if a["id"] == receipt_id), None)
     if not meta:
         return None
     ext = RECEIPT_TYPES.get(meta["mime"], "bin")
-    path = _receipts_dir(store_user, workspace, book_id, tx_id) / f"{receipt_id}.{ext}"
+    path = _receipts_dir(store_user, book_id, tx_id) / f"{receipt_id}.{ext}"
     if not path.exists():
         return None
     return path, meta["mime"], meta["filename"]
 
 
 def delete_receipt(
-    store_user: str, workspace: str, book_id: str, tx_id: str, receipt_id: str, deleted_by: str = ""
+    store_user: str, book_id: str, tx_id: str, receipt_id: str, deleted_by: str = ""
 ) -> bool:
-    tx = get_transaction(store_user, workspace, book_id, tx_id)
+    tx = get_transaction(store_user, book_id, tx_id)
     if not tx:
         return False
     attachments = list(tx.get("attachments") or [])
@@ -1493,11 +1367,10 @@ def delete_receipt(
     from services import trash_service
 
     ext = RECEIPT_TYPES.get(meta["mime"], "bin")
-    path = _receipts_dir(store_user, workspace, book_id, tx_id) / f"{receipt_id}.{ext}"
+    path = _receipts_dir(store_user, book_id, tx_id) / f"{receipt_id}.{ext}"
     title, subtitle = trash_handlers.describe("receipt", meta)
     trash_service.soft_delete(
         store_user=store_user,
-        workspace=workspace,
         module="finance",
         record_type="receipt",
         original_id=receipt_id,
@@ -1510,33 +1383,14 @@ def delete_receipt(
     )
 
     attachments = [a for a in attachments if a["id"] != receipt_id]
-    _update_tx_attachments(store_user, workspace, book_id, tx_id, attachments)
+    _update_tx_attachments(store_user, book_id, tx_id, attachments)
     return True
 
 
-def next_invoice_number(store_user: str, workspace: str, book_id: str) -> str:
-    """Increment the book's invoice sequence and return e.g. INV-2026-0007."""
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
-        for i, book in enumerate(data.get("books", [])):
-            if book["id"] != book_id:
-                continue
-            seq = int(book.get("invoice_seq", 0)) + 1
-            book["invoice_seq"] = seq
-            prefix = book.get("invoice_prefix", "INV")
-            data["books"][i] = book
-            _save(store_user, workspace, data)
-            year = datetime.now(timezone.utc).year
-            return f"{prefix}-{year}-{seq:04d}"
-        raise ValueError("Book not found")
-
-
-def set_deviation_alert_state(
-    store_user: str, workspace: str, book_id: str, account_id: str, state: dict
-) -> None:
+def set_deviation_alert_state(store_user: str, book_id: str, account_id: str, state: dict) -> None:
     """Notification-dedup bookkeeping for deviation alerts (not derived data)."""
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+    with _books_lock(store_user):
+        data = _load(store_user)
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
                 continue
@@ -1546,7 +1400,7 @@ def set_deviation_alert_state(
                 account["last_deviation_alert"] = state
                 book["accounts"][j] = account
                 data["books"][i] = book
-                _save(store_user, workspace, data)
+                _save(store_user, data)
                 return
 
 
@@ -1561,24 +1415,21 @@ def normalize_payee(payee: str) -> str:
     return " ".join((payee or "").lower().split())
 
 
-def _rules_file(store_user: str, workspace: str, book_id: str):
-    ws = store_workspace(store_user, workspace)
-    return finance_rules_path(store_user, book_id, ws)
+def _rules_file(store_user: str, book_id: str):
+    return finance_rules_path(store_user, book_id)
 
 
-def list_rules(store_user: str, workspace: str, book_id: str) -> list[dict]:
-    return read_json(_rules_file(store_user, workspace, book_id), default={"rules": []}).get(
-        "rules", []
-    )
+def list_rules(store_user: str, book_id: str) -> list[dict]:
+    return read_json(_rules_file(store_user, book_id), default={"rules": []}).get("rules", [])
 
 
-def learn_rule(store_user: str, workspace: str, book_id: str, payee: str, category: str) -> None:
+def learn_rule(store_user: str, book_id: str, payee: str, category: str) -> None:
     """Upsert a payee→category rule. Called when a user categorizes an imported
     transaction, so the next sync auto-categorizes the same payee."""
     norm = normalize_payee(payee)
     if not norm or not category:
         return
-    path = _rules_file(store_user, workspace, book_id)
+    path = _rules_file(store_user, book_id)
     data = read_json(path, default={"rules": []})
     rules = data.setdefault("rules", [])
     for rule in rules:
@@ -1603,22 +1454,20 @@ def learn_rule(store_user: str, workspace: str, book_id: str, payee: str, catego
     write_json(path, data)
 
 
-def apply_rules(store_user: str, workspace: str, book: dict, payee: str) -> str:
+def apply_rules(store_user: str, book: dict, payee: str) -> str:
     """Category for a payee if a rule matches AND the category still exists."""
     norm = normalize_payee(payee)
     if not norm:
         return ""
     valid = {c["name"] for c in book.get("categories", [])}
-    for rule in list_rules(store_user, workspace, book["id"]):
+    for rule in list_rules(store_user, book["id"]):
         if rule.get("payee_norm") == norm and rule.get("category") in valid:
             return rule["category"]
     return ""
 
 
-def delete_rule(
-    store_user: str, workspace: str, book_id: str, rule_id: str, deleted_by: str = ""
-) -> bool:
-    path = _rules_file(store_user, workspace, book_id)
+def delete_rule(store_user: str, book_id: str, rule_id: str, deleted_by: str = "") -> bool:
+    path = _rules_file(store_user, book_id)
     data = read_json(path, default={"rules": []})
     rules = data.get("rules", [])
     rule = next((r for r in rules if r.get("id") == rule_id), None)
@@ -1631,7 +1480,6 @@ def delete_rule(
     title, subtitle = trash_handlers.describe("rule", rule)
     trash_service.soft_delete(
         store_user=store_user,
-        workspace=workspace,
         module="finance",
         record_type="rule",
         original_id=rule_id,
@@ -1660,8 +1508,6 @@ def resolve_target_users(target: str) -> list[str]:
     names = [u["name"] for u in users]
     if target == "household":
         return names
-    if target == "team":
-        return [u["name"] for u in users if "business" in (u.get("workspaces") or ["personal"])]
     if target.startswith("role:"):
         role = target[5:]
         from services.features_service import load_features
@@ -1718,7 +1564,6 @@ def _clean_hidden(hidden: list) -> list[str]:
 
 def update_access(
     store_user: str,
-    workspace: str,
     book_id: str,
     shared_with: list[dict] | None = None,
     hidden_from: list | None = None,
@@ -1732,12 +1577,12 @@ def update_access(
     users_to_notify are newly-targeted users who have not accepted yet."""
     pool = is_pool(store_user)
     if pool and shared_with is not None:
-        raise ValueError("Pool books are workspace-visible — use contributors, not shares")
+        raise ValueError("Pool books are household-visible — use contributors, not shares")
     if not pool and contributors is not None:
         raise ValueError("Contributors are for pool books — use shared_with")
 
-    with _books_lock(store_user, workspace):
-        data = _load(store_user, workspace)
+    with _books_lock(store_user):
+        data = _load(store_user)
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
                 continue
@@ -1769,7 +1614,7 @@ def update_access(
 
             book["updated_at"] = _now()
             data["books"][i] = book
-            _save(store_user, workspace, data)
+            _save(store_user, data)
 
             if not pool:
                 from services.finance_index import reindex_owner
@@ -1786,12 +1631,12 @@ def _walk_share_entries(book: dict):
         yield account, account.setdefault("shared_with", [])
 
 
-def respond_share(viewer: str, owner: str, workspace: str, book_id: str, accept: bool) -> bool:
+def respond_share(viewer: str, owner: str, book_id: str, accept: bool) -> bool:
     """Accept adds the viewer to accepted[] on every entry targeting them
     (book + account levels). Decline/leave removes a by-name entry entirely
     and drops the viewer from group-entry acceptance (silent, like assets)."""
-    with _books_lock(owner, workspace):
-        data = _load(owner, workspace)
+    with _books_lock(owner):
+        data = _load(owner)
         changed = False
         for i, book in enumerate(data.get("books", [])):
             if book["id"] != book_id:
@@ -1829,7 +1674,7 @@ def respond_share(viewer: str, owner: str, workspace: str, book_id: str, accept:
         else:
             return False
         if changed:
-            _save(owner, workspace, data)
+            _save(owner, data)
             from services.finance_index import reindex_owner
 
             reindex_owner(owner)

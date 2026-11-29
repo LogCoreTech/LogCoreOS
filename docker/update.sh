@@ -109,6 +109,33 @@ migrate_infisical_cache_key() {
     log "Generated a new INFISICAL_CACHE_KEY in docker/.env — the Infisical secrets cache/token will now be encrypted at rest."
 }
 
+# ── n8n is an opt-in compose profile ──────────────────────────────────────────
+# docker-compose.yml only defines the n8n service under the "n8n" profile
+# (COMPOSE_PROFILES=n8n in docker/.env). An instance that was already running
+# n8n before that change has no such line, so add it here — otherwise the next
+# `up` would stop managing the container. Instances without n8n are left alone.
+migrate_n8n_profile() {
+    [[ -f "$ENV_FILE" ]] || return 0
+    local current project
+    current="$(grep -E '^COMPOSE_PROFILES=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+    [[ ",${current}," == *",n8n,"* ]] && return 0
+
+    project="$(basename "$DOCKER_DIR")"
+    if ! docker volume inspect "${project}_n8n_data" &>/dev/null \
+        && ! docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "logcore-n8n"; then
+        return 0
+    fi
+
+    local value="n8n"
+    [[ -n "$current" ]] && value="${current},n8n"
+    if grep -qE '^#?COMPOSE_PROFILES=' "$ENV_FILE" 2>/dev/null; then
+        sed -i "s|^#\?COMPOSE_PROFILES=.*|COMPOSE_PROFILES=${value}|" "$ENV_FILE"
+    else
+        printf '\nCOMPOSE_PROFILES=%s\n' "$value" >> "$ENV_FILE"
+    fi
+    log "n8n data found — turned its compose profile on (COMPOSE_PROFILES=${value} in docker/.env)."
+}
+
 # ── Logging ───────────────────────────────────────────────────────────────────
 
 log() {
@@ -324,6 +351,7 @@ do_update() {
 
     migrate_insecure_cors
     migrate_infisical_cache_key
+    migrate_n8n_profile
 
     # 1. Backup Brain before touching anything
     if [[ -f "$DOCKER_DIR/backup.sh" ]]; then

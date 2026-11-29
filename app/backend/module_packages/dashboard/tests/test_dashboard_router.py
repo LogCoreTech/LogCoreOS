@@ -5,10 +5,9 @@ this file is about the router's own body logic: floor-of-one delete
 protection, pool-create admin gating, access-level gates on updates, and
 404 handling).
 
-Endpoint functions are called directly with a pre-resolved user dict and a
-plain workspace string, matching this test suite's established convention
-(see test_household_router.py/test_notes_router.py) — Depends(
-_require_dashboards)/Depends(get_workspace) are bypassed the same way
+Endpoint functions are called directly with a pre-resolved user dict,
+matching this test suite's established convention
+(see test_household_router.py/test_notes_router.py) — Depends(_require_dashboards) is bypassed the same way
 Depends(require_admin) already is elsewhere; this file tests the endpoints'
 own body logic, not the require_module dependency chain itself (untested
 anywhere in this suite today, a pre-existing, systemic gap this conversion
@@ -44,78 +43,72 @@ def users(brain):
 
 
 def test_create_and_list_dashboards(users):
-    create_dashboard(DashboardCreate(name="Home"), users["alice"], "personal")
+    create_dashboard(DashboardCreate(name="Home"), users["alice"])
 
-    result = list_dashboards(users["alice"], "personal")
+    result = list_dashboards(users["alice"])
 
     assert any(d["name"] == "Home" for d in result["items"])
 
 
 def test_get_dashboard_404_when_missing(users):
     with pytest.raises(HTTPException) as exc:
-        get_dashboard("nope", users["alice"], "personal")
+        get_dashboard("nope", users["alice"])
     assert exc.value.status_code == 404
 
 
 def test_get_dashboard_returns_owner_and_access(users):
-    created = create_dashboard(DashboardCreate(name="Budget"), users["alice"], "personal")
+    created = create_dashboard(DashboardCreate(name="Budget"), users["alice"])
 
-    result = get_dashboard(created["id"], users["alice"], "personal")
+    result = get_dashboard(created["id"], users["alice"])
 
     assert result["_owner"] == "own"
     assert result["_access"] == "edit"
 
 
 def test_update_dashboard_renames(users):
-    created = create_dashboard(DashboardCreate(name="Old Name"), users["alice"], "personal")
+    created = create_dashboard(DashboardCreate(name="Old Name"), users["alice"])
 
-    result = update_dashboard(
-        created["id"], DashboardUpdate(name="New Name"), users["alice"], "personal"
-    )
+    result = update_dashboard(created["id"], DashboardUpdate(name="New Name"), users["alice"])
 
     assert result["name"] == "New Name"
 
 
 def test_delete_dashboard(users):
-    create_dashboard(DashboardCreate(name="First"), users["alice"], "personal")
-    second = create_dashboard(DashboardCreate(name="Second"), users["alice"], "personal")
+    create_dashboard(DashboardCreate(name="First"), users["alice"])
+    second = create_dashboard(DashboardCreate(name="Second"), users["alice"])
 
-    delete_dashboard(second["id"], users["alice"], "personal")
+    delete_dashboard(second["id"], users["alice"])
 
-    assert not any(
-        d["id"] == second["id"] for d in list_dashboards(users["alice"], "personal")["items"]
-    )
+    assert not any(d["id"] == second["id"] for d in list_dashboards(users["alice"])["items"])
 
 
 def test_delete_last_dashboard_rejected_409(users):
     """LogCore always keeps a user at least one landing page — the
     floor-of-one delete protection dashboards_service.delete_dashboard()
     enforces, surfaced here as a real 409 through the router."""
-    only = create_dashboard(DashboardCreate(name="Only One"), users["bob"], "personal")
+    only = create_dashboard(DashboardCreate(name="Only One"), users["bob"])
 
     with pytest.raises(HTTPException) as exc:
-        delete_dashboard(only["id"], users["bob"], "personal")
+        delete_dashboard(only["id"], users["bob"])
     assert exc.value.status_code == 409
 
 
 def test_pool_dashboard_creation_requires_admin(users):
     with pytest.raises(HTTPException) as exc:
-        create_dashboard(DashboardCreate(name="Household", pool=True), users["bob"], "personal")
+        create_dashboard(DashboardCreate(name="Household", pool=True), users["bob"])
     assert exc.value.status_code == 403
 
 
 def test_pool_dashboard_creation_by_admin_is_edit_accessible_to_admin_only_by_default(users):
-    """Unlike pool Notes/Tasks (workspace-visible by default), a pool
+    """Unlike pool Notes/Tasks (household-visible by default), a pool
     dashboard's non-admin access comes only from an explicit `contributors`
     grant (dashboards_service._contributor_access) — a plain member sees
     nothing until one is added. Confirmed real design, not a bug: admins
     always get edit on any pool dashboard regardless."""
-    created = create_dashboard(
-        DashboardCreate(name="Shared", pool=True), users["alice"], "personal"
-    )
+    created = create_dashboard(DashboardCreate(name="Shared", pool=True), users["alice"])
 
-    admin_view = list_dashboards(users["alice"], "personal")
+    admin_view = list_dashboards(users["alice"])
     assert any(d["name"] == "Shared" for d in admin_view["items"])
 
-    member_view = list_dashboards(users["bob"], "personal")
+    member_view = list_dashboards(users["bob"])
     assert not any(d["id"] == created["id"] for d in member_view["items"])

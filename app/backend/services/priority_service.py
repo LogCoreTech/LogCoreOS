@@ -62,21 +62,19 @@ def sort_tasks(
     return sorted(tasks, key=lambda t: t["_score"], reverse=True)
 
 
-def get_top3(
-    user_name: str, workspace: str = "personal", sort_mode: str = "priority"
-) -> list[dict[str, Any]]:
+def get_top3(user_name: str, sort_mode: str = "priority") -> list[dict[str, Any]]:
     """Return the top 3 pending tasks, ordered by sort_mode (priority/date/alpha)."""
-    tasks_data = read_json(tasks_path(user_name, workspace), default={"tasks": []})
-    order = get_priority_order(user_name, workspace)
+    tasks_data = read_json(tasks_path(user_name), default={"tasks": []})
+    order = get_priority_order(user_name)
     today_str = today_for_user(user_name).isoformat()
     pending = _pending(tasks_data.get("tasks", []))
     return sort_tasks(pending, order, today_str, sort_mode)[:3]
 
 
-def get_all_scored(user_name: str, workspace: str = "personal") -> list[dict[str, Any]]:
+def get_all_scored(user_name: str) -> list[dict[str, Any]]:
     """Return all pending tasks sorted by score descending."""
-    tasks_data = read_json(tasks_path(user_name, workspace), default={"tasks": []})
-    order = get_priority_order(user_name, workspace)
+    tasks_data = read_json(tasks_path(user_name), default={"tasks": []})
+    order = get_priority_order(user_name)
     today_str = today_for_user(user_name).isoformat()
     pending = _pending(tasks_data.get("tasks", []))
     for t in pending:

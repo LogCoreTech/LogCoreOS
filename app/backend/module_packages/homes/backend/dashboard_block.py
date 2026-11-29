@@ -1,7 +1,7 @@
 """Home Health block — lease/mortgage countdown, open/overdue task counts,
 upcoming event count, and this month's tagged finance activity for one
 home. Reads task_service/events_service/finance_service directly off
-find_home()'s already-resolved (store_user, store_workspace) — never
+find_home()'s already-resolved store_user — never
 search_service.search(), matching every other converted module's own
 dashboard_block.py resolver (assets', calendar's, finance's own
 resolve_finance_activity), none of which route through search: BlockRenderCtx
@@ -43,13 +43,10 @@ def _amount_due_this_month(ctx: BlockRenderCtx, tag: str) -> int | None:
         month_start = today.replace(day=1).isoformat()
         month_end = today.replace(day=monthrange(today.year, today.month)[1]).isoformat()
         total = 0
-        for book in finance_service.list_visible_books(
-            ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace
-        ):
-            store_user = finance_service.store_for_annotated(book, ctx.viewer, ctx.workspace)
+        for book in finance_service.list_visible_books(ctx.viewer, ctx.viewer_role, ctx.is_admin):
+            store_user = finance_service.store_for_annotated(book, ctx.viewer)
             txs, _total = finance_service.list_transactions(
                 store_user,
-                ctx.workspace,
                 book["id"],
                 date_from=month_start,
                 date_to=month_end,
@@ -67,18 +64,18 @@ def resolve_home_health(ctx: BlockRenderCtx) -> BlockRenderResult:
     home_id = ctx.config.get("home_id")
     if not home_id:
         return BlockRenderResult(ok=False, locked_reason="not_found")
-    found = homes_service.find_home(ctx.viewer, ctx.workspace, home_id)
+    found = homes_service.find_home(ctx.viewer, home_id)
     if found is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    store_user, store_workspace, home = found
+    store_user, home = found
     tag = home["tag"]
     today_iso = today_for_user(store_user).isoformat()
 
-    tasks = _tagged(task_service.list_tasks(store_user, store_workspace), tag)
+    tasks = _tagged(task_service.list_tasks(store_user), tag)
     open_tasks = [t for t in tasks if t.get("status") == "pending"]
     overdue_tasks = [t for t in open_tasks if t.get("due_date") and t["due_date"] < today_iso]
 
-    events = _tagged(events_service.list_events(store_user, store_workspace), tag)
+    events = _tagged(events_service.list_events(store_user), tag)
     upcoming_events = [
         e for e in events if (e.get("end_date") or e.get("start_date") or "") >= today_iso
     ]

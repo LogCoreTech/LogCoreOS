@@ -22,22 +22,16 @@ def alice(brain):
 
 
 def test_get_tags_returns_personal_vocabulary(alice):
-    tags_service.register_tags("Alice", "personal", ["urgent"])
-    result = get_tags(False, alice, "personal")
+    tags_service.register_tags("Alice", ["urgent"])
+    result = get_tags(False, alice)
     assert result == {"tags": ["urgent"]}
 
 
 def test_get_tags_pool_returns_household_vocabulary(alice):
-    tags_service.register_tags("_household", "personal", ["family-shared"])
-    result = get_tags(True, alice, "personal")
+    tags_service.register_tags("_household", ["family-shared"])
+    result = get_tags(True, alice)
     assert result == {"tags": ["family-shared"]}
 
 
-def test_get_tags_pool_resolves_team_in_business_workspace(alice):
-    tags_service.register_tags("_team", "personal", ["work-tag"])
-    result = get_tags(True, alice, "business")
-    assert result == {"tags": ["work-tag"]}
-
-
 def test_get_tags_empty_by_default(alice):
-    assert get_tags(False, alice, "personal") == {"tags": []}
+    assert get_tags(False, alice) == {"tags": []}

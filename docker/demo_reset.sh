@@ -3,7 +3,7 @@
 #
 # For a PUBLIC DEMO instance only (e.g. app.logcoretech.com) — wipes every
 # non-admin user's Brain folder and auth.json entry so each day starts
-# clean. Never touches admin accounts or the shared household/team pool
+# clean. Never touches admin accounts or the shared household pool
 # folders. Does nothing destructive on a personal/self-hosted install; only
 # run this where "anyone can register and their data resets nightly" is
 # the actual intended behavior.

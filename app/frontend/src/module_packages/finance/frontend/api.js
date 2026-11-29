@@ -6,29 +6,8 @@
 // automations'/assets'/contacts' own hand-rolled-multipart precedent.
 import { BASE, get, post, put, patch, del } from '../../../lib/api'
 
-function getWorkspace() {
-  return localStorage.getItem('lc_ws') || 'personal'
-}
-
 function headers(extra = {}) {
-  return { 'Content-Type': 'application/json', 'X-Workspace': getWorkspace(), ...extra }
-}
-
-// listBooksForWorkspace needs to override X-Workspace explicitly (admin pool
-// pages read the pool's own fixed workspace regardless of the admin's own
-// active toggle) — get() has no way to pass extra headers, so this is a
-// small local GET with the same session-expiry handling uploadFile()/
-// fetchBlob() below already duplicate for the same reason.
-async function getForWorkspace(path, workspace) {
-  const res = await fetch(`${BASE}${path}`, { credentials: 'include', headers: headers({ 'X-Workspace': workspace }) })
-  if (res.status === 401) {
-    localStorage.removeItem('lc_user')
-    if (!window.location.pathname.startsWith('/login')) window.location.href = '/login'
-    throw new Error('Session expired. Please sign in again.')
-  }
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.detail || 'Request failed')
-  return data
+  return { 'Content-Type': 'application/json', ...extra }
 }
 
 async function uploadFile(path, file) {
@@ -37,7 +16,6 @@ async function uploadFile(path, file) {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'X-Workspace': getWorkspace() },
     body: fd,
   })
   if (res.status === 401) {
@@ -52,7 +30,7 @@ async function uploadFile(path, file) {
 }
 
 // Fetch a protected binary (a transaction receipt) as a blob — <img src>
-// can't send the X-Workspace header, so images render via
+// can't send session headers, so images render via
 // URL.createObjectURL of this blob.
 async function fetchBlob(path) {
   const res = await fetch(`${BASE}${path}`, { credentials: 'include', headers: headers() })
@@ -62,10 +40,6 @@ async function fetchBlob(path) {
 
 export const finance = {
   listBooks:    (includeArchived = false) => get(`/finance/books${includeArchived ? '?include_archived=true' : ''}`),
-  // Admin pool pages (Household/Team) need the pool's own books regardless of
-  // the viewing admin's own personal/business workspace toggle — household
-  // pool books always live in "personal", team's always in "business".
-  listBooksForWorkspace: (workspace) => getForWorkspace('/finance/books', workspace),
   getPrefs:     ()                        => get('/finance/prefs'),
   setLastBook:  (bookId)                  => put('/finance/prefs', { last_book_id: bookId }),
   createBook:   (data)                    => post('/finance/books', data),
@@ -94,39 +68,6 @@ export const finance = {
   monthlyReport:     (bookId, month)    => get(`/finance/books/${bookId}/reports/monthly?month=${month}`),
   netWorth:          ()                 => get('/finance/networth'),
   assetTransactions: (assetId)          => get(`/finance/assets/${assetId}/transactions`),
-  dealInvoices:      (dealId)           => get(`/finance/deals/${dealId}/invoices`),
-  pnl: (bookId, opts) => {
-    const params = new URLSearchParams({ year: opts.year, period: opts.period || 'year' })
-    if (opts.quarter) params.set('quarter', opts.quarter)
-    if (opts.month) params.set('month', opts.month)
-    return get(`/finance/books/${bookId}/reports/pnl?${params}`)
-  },
-  taxSummary: (bookId, year) => get(`/finance/books/${bookId}/reports/tax?year=${year}`),
-  taxCsv: async (bookId, year) => {
-    const res = await fetch(`${BASE}/finance/books/${bookId}/reports/tax?year=${year}&format=csv`, {
-      credentials: 'include', headers: headers(),
-    })
-    if (!res.ok) throw new Error('Export failed')
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `tax_${year}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-  },
-  // Clients + invoices + payments (accounts receivable)
-  clients:       (bookId)            => get(`/finance/books/${bookId}/clients`),
-  addClient:     (bookId, data)      => post(`/finance/books/${bookId}/clients`, data),
-  updateClient:  (bookId, id, data)  => patch(`/finance/books/${bookId}/clients/${id}`, data),
-  removeClient:  (bookId, id)        => del(`/finance/books/${bookId}/clients/${id}`),
-  arSummary:     (bookId)            => get(`/finance/books/${bookId}/clients/ar`),
-  invoices:      (bookId)            => get(`/finance/books/${bookId}/invoices`),
-  createInvoice: (bookId, data)      => post(`/finance/books/${bookId}/invoices`, data),
-  updateInvoice: (bookId, id, data)  => patch(`/finance/books/${bookId}/invoices/${id}`, data),
-  removeInvoice: (bookId, id)        => del(`/finance/books/${bookId}/invoices/${id}`),
-  recordPayment: (bookId, invId, data) => post(`/finance/books/${bookId}/invoices/${invId}/payments`, data),
-  removePayment: (bookId, invId, payId) => del(`/finance/books/${bookId}/invoices/${invId}/payments/${payId}`),
   // Receipts on transactions
   uploadReceipt: (bookId, txId, file)      => uploadFile(`/finance/books/${bookId}/transactions/${txId}/receipts`, file),
   receiptBlob:   (bookId, txId, receiptId) => fetchBlob(`/finance/books/${bookId}/transactions/${txId}/receipts/${receiptId}`),
@@ -146,9 +87,7 @@ export const finance = {
   removePlanned:     (bookId, id)       => del(`/finance/books/${bookId}/planned/${id}`),
   projection:        (bookId, accountId, date) => get(`/finance/books/${bookId}/accounts/${accountId}/projection?date=${date}`),
   // Transfers — a linked pair of transactions moving money between two
-  // accounts (same book or cross-book, same or cross-workspace). Doesn't
-  // depend on the ambient X-Workspace header — from_workspace/to_workspace
-  // are always sent explicitly since either side could be in either workspace.
+  // accounts (same book or cross-book).
   createTransfer: (data)                       => post('/finance/transfers', data),
   updateTransfer: (transferPairId, data)       => patch(`/finance/transfers/${transferPairId}`, data),
   removeTransfer: (transferPairId, params)     => del(`/finance/transfers/${transferPairId}?${new URLSearchParams(params)}`),
@@ -189,7 +128,7 @@ export const finance = {
       if (v !== undefined && v !== null) fd.append(k, v)
     }
     const res = await fetch(`${BASE}/finance/books/${bookId}/import/csv/commit`, {
-      method: 'POST', credentials: 'include', headers: { 'X-Workspace': getWorkspace() }, body: fd,
+      method: 'POST', credentials: 'include', body: fd,
     })
     const data = await res.json()
     if (!res.ok) throw new Error(data.detail || 'Import failed')

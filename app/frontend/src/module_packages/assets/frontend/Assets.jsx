@@ -8,7 +8,6 @@ import useBulkSelect from '../../../lib/useBulkSelect'
 import { useSearchParams } from 'react-router-dom'
 import { assets as assetsApi } from './api'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import { useToast } from '../../../lib/toast'
 import AssetModal from './AssetModal'
 import TemplateManager from './TemplateManager'
@@ -18,7 +17,6 @@ import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
 
 const OWNER_CHIP = {
-  team: '🧑‍🤝‍🧑 Team',
   household: '🏠 Household',
 }
 
@@ -184,7 +182,6 @@ function MovePicker({ asset, allAssets, onClose, onMoved }) {
 
 export default function Assets() {
   const { user } = useAuth()
-  const { workspace } = useWorkspace()
   const toast = useToast()
   const isAdmin = user?.role === 'admin'
   const bulkSelect = useBulkSelect()
@@ -251,10 +248,10 @@ export default function Assets() {
     }
   }
 
-  // Reload on workspace/filter change only; `load` is redefined every render
+  // Reload on filter change only; `load` is redefined every render
   // and isn't memoized, so including it would refetch on every render instead.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load() }, [workspace, showArchived])
+  useEffect(() => { load() }, [showArchived])
 
   async function handleBulkDelete() {
     setConfirmBulkDelete(false)
@@ -284,8 +281,8 @@ export default function Assets() {
     const q = query.trim().toLowerCase()
     return items.filter(a => {
       if (filterMode === 'mine' && a._owner) return false
-      if (filterMode === 'shared' && !(a._owner && a._owner !== 'team' && a._owner !== 'household')) return false
-      if (filterMode === 'pool' && !(a._owner === 'team' || a._owner === 'household')) return false
+      if (filterMode === 'shared' && !(a._owner && a._owner !== 'household')) return false
+      if (filterMode === 'pool' && a._owner !== 'household') return false
       if (filterMode.startsWith('tmpl:') && a.template !== filterMode.slice(5)) return false
       if (q) {
         const inName = (a.name || '').toLowerCase().includes(q)
@@ -366,7 +363,7 @@ export default function Assets() {
             <option value="all">All</option>
             <option value="mine">Owned by me</option>
             <option value="shared">Shared with me</option>
-            <option value="pool">{workspace === 'business' ? 'Team' : 'Household'}</option>
+            <option value="pool">Household</option>
             {usedTemplateKeys.length > 0 && <option disabled>──────</option>}
             {usedTemplateKeys.map(k => (
               <option key={k} value={`tmpl:${k}`}>{templatesByKey[k]?.label || k}</option>
@@ -416,7 +413,7 @@ export default function Assets() {
       ) : (
         // Always foldered — a match whose parent is filtered out floats to top
         // level (childrenMap promotes it), which is exactly what we want for
-        // shared/team views where a parent may not be shared. Each top-level
+        // shared views where a parent may not be shared. Each top-level
         // asset gets its OWN card (owner ask, 2026-08-30, applied here too
         // after Goals' own tree got the same treatment) — one card per root,
         // its own subtree rendered inside that same card via the normal
@@ -463,7 +460,6 @@ export default function Assets() {
           allAssets={items}
           defaultParentId={modal.parentId || ''}
           user={user}
-          workspace={workspace}
           onClose={() => setModal(null)}
           onSaved={load}
           onOpenAsset={asset => setModal({ asset })}
@@ -483,7 +479,7 @@ export default function Assets() {
       {showTemplates && (
         <TemplateManager
           templates={templates}
-          user={{ ...user, workspace }}
+          user={user}
           onClose={() => setShowTemplates(false)}
           onChanged={load}
         />

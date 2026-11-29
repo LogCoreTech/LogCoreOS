@@ -100,9 +100,6 @@ def _find_user_background(user_name: str):
     return None
 
 
-_VALID_SHORTCUT_WORKSPACES = frozenset({"personal", "business"})
-
-
 class MeUpdateRequest(BaseModel):
     timezone: str | None = Field(None, max_length=50)
     accent_color: str | None = Field(None, max_length=7)
@@ -110,8 +107,12 @@ class MeUpdateRequest(BaseModel):
     background: str | None = Field(None, max_length=30)
     density: str | None = Field(None, max_length=15)
     corner_style: str | None = Field(None, max_length=10)
-    shortcuts: dict | None = None  # {"personal": [...], "business": [...]}
-    default_dashboard_id: dict | None = None  # {"personal": id|None, "business": id|None}
+    shortcuts: list[str] | dict | None = (
+        None  # up to 4 module ids (older clients: {"personal": [...]})
+    )
+    default_dashboard_id: str | dict | None = (
+        None  # a dashboard id (older clients: {"personal": id})
+    )
     # 2026-09-04 UX Polish Batch settings (items #3, #25 — #6 lives in the
     # existing suggestions_service.py config instead, not here, see that
     # service's own this_week_digest entry):
@@ -151,29 +152,19 @@ def update_me(
     if "tasks_sort_mode" in updates:
         _validate_tasks_sort_mode(updates["tasks_sort_mode"])
     if "shortcuts" in updates:
-        sc = updates["shortcuts"]
-        if not isinstance(sc, dict):
-            raise HTTPException(status_code=400, detail="shortcuts must be an object")
-        for ws_key, ids in sc.items():
-            if ws_key not in _VALID_SHORTCUT_WORKSPACES:
-                raise HTTPException(
-                    status_code=400, detail=f"Invalid workspace key in shortcuts: {ws_key!r}"
-                )
-            if not isinstance(ids, list) or len(ids) > 4:
-                raise HTTPException(
-                    status_code=400,
-                    detail="shortcuts per workspace must be a list of up to 4 module IDs",
-                )
+        ids = auth_service.personal_value(updates["shortcuts"])
+        if not isinstance(ids, list) or len(ids) > 4:
+            raise HTTPException(
+                status_code=400, detail="shortcuts must be a list of up to 4 module IDs"
+            )
+        updates["shortcuts"] = ids
     if "default_dashboard_id" in updates:
-        dd = updates["default_dashboard_id"]
-        if not isinstance(dd, dict):
-            raise HTTPException(status_code=400, detail="default_dashboard_id must be an object")
-        for ws_key in dd:
-            if ws_key not in _VALID_SHORTCUT_WORKSPACES:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid workspace key in default_dashboard_id: {ws_key!r}",
-                )
+        dd = auth_service.personal_value(updates["default_dashboard_id"])
+        if dd is not None and not isinstance(dd, str):
+            raise HTTPException(
+                status_code=400, detail="default_dashboard_id must be a dashboard id"
+            )
+        updates["default_dashboard_id"] = dd
     if not updates:
         return {"ok": True}
     auth_service.update_user(current_user["id"], updates)
@@ -191,14 +182,15 @@ def me(current_user: dict = Depends(get_current_user), _rl: None = Depends(_get_
         "feature_role": current_user.get("feature_role", "member"),
         "disabled_modules": current_user.get("disabled_modules", []),
         "pool_edit": current_user.get("pool_edit", []),
-        "workspaces": current_user.get("workspaces", ["personal"]),
         "accent_color": current_user.get("accent_color"),
         "dark_mode": current_user.get("dark_mode", "system"),
         "background": current_user.get("background"),
         "density": current_user.get("density", "comfortable"),
         "corner_style": current_user.get("corner_style", "rounded"),
-        "shortcuts": current_user.get("shortcuts", {}),
-        "default_dashboard_id": current_user.get("default_dashboard_id", {}),
+        "shortcuts": auth_service.personal_value(current_user.get("shortcuts")) or [],
+        "default_dashboard_id": auth_service.personal_value(
+            current_user.get("default_dashboard_id")
+        ),
         "command_palette_enabled": current_user.get("command_palette_enabled", True),
         "command_palette_actions": current_user.get("command_palette_actions", []),
         "welcome_back_ai_summary_enabled": current_user.get(

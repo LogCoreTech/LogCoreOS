@@ -1,6 +1,6 @@
 """Derived share-routing cache for Contacts (mirrors finance_index.py).
 
-Maps owner → workspace → share-target tokens so list_visible_contacts/find_contact
+Maps owner → share-target tokens so list_visible_contacts/find_contact
 only scan stores that could contain something shared with the viewer. NEVER a
 source of truth — rebuildable from Brain files at any time; warmed at startup and
 updated incrementally on access writes.
@@ -26,16 +26,10 @@ def _collect_targets(contacts: list[dict]) -> list[str]:
     return sorted(tokens)
 
 
-def _scan_owner(owner: str) -> dict:
+def _scan_owner(owner: str) -> list[str]:
     from services import contacts_service
 
-    out = {}
-    for workspace in ("personal", "business"):
-        contacts = contacts_service.list_contacts(owner, workspace)
-        tokens = _collect_targets(contacts)
-        if tokens:
-            out[workspace] = tokens
-    return out
+    return _collect_targets(contacts_service.list_contacts(owner))
 
 
 def reindex_owner(owner: str) -> None:
@@ -63,17 +57,14 @@ def rebuild_share_index() -> None:
     write_json(_index_path(), {"owners": owners})
 
 
-def sharers_for(viewer: str, viewer_role: str, workspace: str) -> list[str]:
-    """Owners whose shares could target this viewer in this workspace."""
+def sharers_for(viewer: str, viewer_role: str) -> list[str]:
+    """Owners whose shares could target this viewer."""
     data = read_json(_index_path(), default={"owners": {}})
     wanted = {viewer, "household", f"role:{viewer_role}"}
-    if workspace == "business":
-        wanted.add("team")
     out = []
-    for owner, ws_map in (data.get("owners") or {}).items():
+    for owner, tokens in (data.get("owners") or {}).items():
         if owner == viewer:
             continue
-        tokens = set(ws_map.get(workspace) or [])
-        if tokens & wanted:
+        if set(tokens or []) & wanted:
             out.append(owner)
     return sorted(out)

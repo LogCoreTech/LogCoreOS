@@ -5,9 +5,8 @@
 // Not a mechanical conversion like the 13-module rollout — this is a
 // genuinely new module. goals_progress replaces the old block that lived
 // under tasks/ (rebuilt to show real computed progress instead of a bare
-// task list). Pool variants (household_goals/team_goals) live in
-// household's/team's own manifest.js, not here — same split
-// household_tasks/team_tasks already established.
+// task list). The household_goals pool variant lives in household's own
+// manifest.js, not here — same split household_tasks already established.
 export default {
   id: 'goals',
   to: '/goals',

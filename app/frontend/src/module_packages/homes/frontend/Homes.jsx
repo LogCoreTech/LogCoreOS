@@ -6,7 +6,6 @@ import HomeDetail from './HomeDetail'
 import HelpButton from '../../../components/HelpButton'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
@@ -127,7 +126,6 @@ function NewHomeModal({ onClose, onCreated, canCreatePool, poolLabel }) {
 
 export default function Homes() {
   const { user } = useAuth()
-  const { workspace } = useWorkspace()
   const [homes, setHomes] = useState([])
   const [selectedId, setSelectedId] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -136,10 +134,8 @@ export default function Homes() {
   const [converting, setConverting] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // Same poolId/poolLabel split Goals'/Calendar's own frontend already use —
-  // business workspace's pool is Team, personal workspace's is Household.
-  const poolId = workspace === 'business' ? 'team' : 'household'
-  const poolLabel = workspace === 'business' ? 'Team' : 'Household'
+  const poolId = 'household'
+  const poolLabel = 'Household'
   const canCreatePool = user?.role === 'admin' || (user?.poolEdit || []).includes(poolId)
 
   async function load() {
@@ -170,7 +166,7 @@ export default function Homes() {
   }, [loading, homes, searchParams, setSearchParams])
 
   const selected = homes.find(h => h.id === selectedId) || null
-  const selectedIsPool = selected?._owner === 'household' || selected?._owner === 'team'
+  const selectedIsPool = selected?._owner === 'household'
 
   function handleCreated(created) {
     setShowCreate(false)
@@ -250,7 +246,6 @@ export default function Homes() {
               >
                 {h.icon || '🏘️'} {h.name}
                 {h._owner === 'household' && ' 🏠'}
-                {h._owner === 'team' && ' 🧑‍🤝‍🧑'}
               </button>
             ))}
           </div>
@@ -259,7 +254,6 @@ export default function Homes() {
             <HomeDetail
               home={selected}
               pool={selectedIsPool}
-              workspace={workspace}
               onChanged={handleUpdated}
               canEdit
               canConvertToPool={canCreatePool}

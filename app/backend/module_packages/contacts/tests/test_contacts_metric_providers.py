@@ -29,12 +29,10 @@ def alice(brain):
 def test_resolve_weight_reads_own_self_contact(alice):
     self_contact = contacts_service.get_self_contact("Alice")
     contacts_service.update_contact(
-        "_household", "personal", self_contact["id"], {"weight_kg": 82}, viewer="Alice"
+        "_household", self_contact["id"], {"weight_kg": 82}, viewer="Alice"
     )
     result = _resolve_weight(
-        {"target_value": 75, "direction": "decrease", "start_value": 90},
-        {"name": "Alice"},
-        "personal",
+        {"target_value": 75, "direction": "decrease", "start_value": 90}, {"name": "Alice"}
     )
     # started 90, target 75, now 82: (90-82)/(90-75) = 53.3% -> 53
     assert result["current"] == 82
@@ -42,18 +40,18 @@ def test_resolve_weight_reads_own_self_contact(alice):
 
 
 def test_resolve_weight_no_weight_set_yet_degrades_to_zero(alice):
-    result = _resolve_weight({"target_value": 75}, {"name": "Alice"}, "personal")
+    result = _resolve_weight({"target_value": 75}, {"name": "Alice"})
     assert result == {"current": 0, "target": 75, "pct": 0}
 
 
 def test_resolve_weight_defaults_to_decrease_direction(alice):
     self_contact = contacts_service.get_self_contact("Alice")
     contacts_service.update_contact(
-        "_household", "personal", self_contact["id"], {"weight_kg": 100}, viewer="Alice"
+        "_household", self_contact["id"], {"weight_kg": 100}, viewer="Alice"
     )
     # No explicit direction/start_value — decrease is the default, and with
     # no start_value the first resolve reads as 0% until it actually moves.
-    result = _resolve_weight({"target_value": 80}, {"name": "Alice"}, "personal")
+    result = _resolve_weight({"target_value": 80}, {"name": "Alice"})
     assert result["pct"] == 0
 
 
@@ -63,12 +61,11 @@ def test_resolve_number_field_still_reads_custom_fields(alice):
     )
     self_contact = contacts_service.get_self_contact("Alice")
     contacts_service.update_contact(
-        "_household", "personal", self_contact["id"], {"custom": {"resting_hr": 60}}, viewer="Alice"
+        "_household", self_contact["id"], {"custom": {"resting_hr": 60}}, viewer="Alice"
     )
     result = _resolve_number_field(
         {"field_key": "resting_hr", "target_value": 50, "direction": "decrease", "start_value": 70},
         {"name": "Alice"},
-        "personal",
     )
     # started 70, target 50, now 60: (70-60)/(70-50) = 50%
     assert result["pct"] == 50

@@ -128,10 +128,10 @@ def _get_router():
     from module_packages.goals.backend.router import router
     return router
 
-def _search_goals(query, tags, user, workspace) -> list[dict]:
+def _search_goals(query, tags, user) -> list[dict]:
     from module_packages.goals.backend import service as goals_service
     results = []
-    for g in goals_service.list_goals(user["name"], workspace):
+    for g in goals_service.list_goals(user["name"]):
         haystack = " ".join(filter(None, [g.get("title"), g.get("notes"), g.get("category")]))
         if not search_match(query, tags, haystack, g.get("tags") or []):
             continue
@@ -260,12 +260,12 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     goal = payload or {}
     return goal.get("title") or "Untitled goal", "Goals"
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     """Re-insert entry['payload'] back into live storage. Raise ValueError
     for a real, user-facing restore failure (e.g. id already exists)."""
     ...
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """Whether `user` may see/restore this trash entry. list_trash_for_user()
     only surfaces entries from stores the caller can already see, so this is
     often just `return True` unless your module has finer per-item ACLs."""
@@ -282,7 +282,7 @@ to import degrades to `TrashModuleUnavailable` on restore, not a crash.
 ## 6. AI agent tools (optional)
 
 `backend/agent_tools.py` exports `TOOL_SCHEMAS` (Anthropic tool-use schema
-dicts) and `execute(name, inputs, user, workspace)`. Goals' file is a clean
+dicts) and `execute(name, inputs, user)`. Goals' file is a clean
 minimal example — 7 tools, `list_goals`/`get_goal` marked read-only:
 
 ```python
@@ -296,9 +296,9 @@ TOOL_SCHEMAS = [
     ...
 ]
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_goals":
-        return goals_service.list_goals(user["name"], workspace)
+        return goals_service.list_goals(user["name"])
     if name == "create_goal":
         ...
     return None
@@ -337,7 +337,7 @@ def resolve_goals_progress(ctx: BlockRenderCtx) -> BlockRenderResult:
     target = scoped_target(ctx)
     if target is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    roots = goals_service.get_root_goals(target, ctx.workspace)
+    roots = goals_service.get_root_goals(target)
     ...
     return BlockRenderResult(ok=True, data={"goals": goals})
 
@@ -350,8 +350,7 @@ register(BlockSpec(
     module="goals",                  # feeds module-disabled gating
 ))
 ```
-`BlockSpec` also has `admin_only: bool`, `workspace: str | None` (None =
-both), and `record_ref_fields: dict[str, str]` (e.g. `{"asset_id":
+`BlockSpec` also has `admin_only: bool` and `record_ref_fields: dict[str, str]` (e.g. `{"asset_id":
 "assets"}`) for a block that links to another module's record — omit
 whichever you don't need.
 
@@ -383,7 +382,7 @@ export default {
 needed. If a block entry has `configSchema`, it's merged into
 `CONFIG_FIELD_SCHEMAS[type]` the same automatic way. The backend
 (`GET /dashboards/catalog`) remains the single source of truth for
-**gating** (admin_only/workspace/module-disabled) — the frontend registry
+**gating** (admin_only/module-disabled) — the frontend registry
 only supplies icon/component/default size.
 
 ---
@@ -394,7 +393,7 @@ Lets Goals' metric picker pull a live "current vs. target → percent" number
 from your module **without Goals containing any module-specific logic** —
 declared on *your* manifest, never on Goals'. From Contacts' manifest:
 ```python
-def _resolve_number_field(config: dict, user: dict, workspace: str) -> dict:
+def _resolve_number_field(config: dict, user: dict) -> dict:
     """Must never raise — a broken provider degrades to 0%, never crashes
     Goals' own list/get endpoints."""
     from module_registry import directional_pct
@@ -437,13 +436,13 @@ as the user actually loses weight.
 
 Same generic-registry shape as metric providers, for the global search bar.
 ```python
-def _search_goals(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_goals(query: str, tags: list[str], user: dict) -> list[dict]:
     """Must never raise. `query` may be empty (tag-only browse); `tags` may
     be empty (plain text search) — search_service.search() never calls a
     provider when both are empty."""
     from module_registry import search_match
     results = []
-    for g in goals_service.list_goals(user["name"], workspace):
+    for g in goals_service.list_goals(user["name"]):
         haystack = " ".join(filter(None, [g.get("title"), g.get("notes"), g.get("category")]))
         if search_match(query, tags, haystack, g.get("tags") or []):
             results.append({"title": g["title"], "snippet": g.get("notes"),
@@ -493,14 +492,14 @@ pattern Assets/Finance/Contacts/Notes need, so `user_deletion_service.py`
 needed no Goals-specific code at all) — it belongs entirely inside
 `module_packages/<id>/backend/`, full stop.
 
-One more nuance worth knowing before you design a pool (household/team)
+One more nuance worth knowing before you design a pool (household)
 variant of your feature: a dashboard block or router endpoint that serves
-*pool* data should usually be **gated on the pool module (`household`/
-`team`), not on your module** — e.g. `household_goals`/`team_goals`
-dashboard blocks live in `household`'s/`team`'s own `dashboard_block.py`,
-gated `module="household"`/`module="team"`, not `module="goals"` — this
-mirrors `household_tasks`/`team_tasks`'s established precedent (gate pool
-visibility on pool membership, not on the underlying data-owning module).
+*pool* data should usually be **gated on the pool module (`household`), not
+on your module** — e.g. the `household_goals` dashboard block lives in
+`household`'s own `dashboard_block.py`, gated `module="household"`, not
+`module="goals"` — this mirrors `household_tasks`'s established precedent
+(gate pool visibility on pool membership, not on the underlying data-owning
+module).
 The pool *router* endpoints themselves, though, typically live in your
 OWN module's router (the "one owning module serves personal + pool" shape
 Finance/Contacts/Assets/Goals all use) so that pool-feature availability
@@ -522,7 +521,7 @@ ties to your module's own install state, not a sibling's.
    helpers) — keep it entirely inside the package unless §10 says otherwise.
 5. Wire `router.py`'s endpoints behind `require_module("<id>")`
    (`routers/auth.py`), and `require_pool_edit`/an inline pool-write check
-   if you support household/team pool data.
+   if you support household pool data.
 6. Write `manifest.py`: required fields first (§2), a migration that at
    minimum `mark_installed()`s your module (§4), and a `help_section`.
    Write the module docstring — rationale, "stays core" calls you made,
@@ -539,8 +538,8 @@ ties to your module's own install state, not a sibling's.
    `SearchProviderSpec` (§9) if another module or global search should see
    your data.
 10. Write tests under `module_packages/<id>/tests/` — router tests call
-    endpoint functions directly with a pre-resolved user dict + workspace
-    string (see `test_goals_router.py`'s own docstring for the convention),
+    endpoint functions directly with a pre-resolved user dict
+    (see `test_goals_router.py`'s own docstring for the convention),
     matching `test_contacts_router.py`/`test_assets_router.py`.
 11. Confirm zero edits were needed to `main.py`, `App.jsx`,
     `lib/constants.js`, or `lib/moduleRegistry.js` — if you touched any of

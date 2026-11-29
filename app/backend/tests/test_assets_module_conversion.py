@@ -46,7 +46,7 @@ def test_m028_noop_on_fresh_install(brain):
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     from services import assets_service
 
-    assets_service.create_asset("dana", {"name": "Lot 12"}, workspace="personal", created_by="dana")
+    assets_service.create_asset("dana", {"name": "Lot 12"}, created_by="dana")
 
     mod_store_service.mark_installed("assets", by="tester")
     assert mod_store_service.is_installed("assets")
@@ -54,11 +54,11 @@ def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     mod_store_service.mark_uninstalled("assets", by="tester")
     assert not mod_store_service.is_installed("assets")
     # data untouched even while "uninstalled"
-    assert assets_service.list_assets("dana", "personal")[0]["name"] == "Lot 12"
+    assert assets_service.list_assets("dana")[0]["name"] == "Lot 12"
 
     mod_store_service.mark_installed("assets", by="tester")
     assert mod_store_service.is_installed("assets")
-    assert assets_service.list_assets("dana", "personal")[0]["name"] == "Lot 12"
+    assert assets_service.list_assets("dana")[0]["name"] == "Lot 12"
 
 
 def test_assets_ai_tools_hidden_when_module_disabled(brain):

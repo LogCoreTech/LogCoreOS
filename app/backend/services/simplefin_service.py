@@ -31,7 +31,7 @@ _OVERLAP_DAYS = 7  # re-fetch window so late-posting transactions are never miss
 _FIRST_SYNC_DAYS = 90
 _ERROR_NOTIFY_EVERY = timedelta(hours=24)
 
-VALID_TARGET_STORES = {"self", "household", "team"}
+VALID_TARGET_STORES = {"self", "household"}
 
 # SimpleFIN setup tokens decode to a claim URL the server itself POSTs to.
 # Without a host allowlist, anyone who can submit a setup token (a bank
@@ -231,18 +231,18 @@ def amount_to_cents(value) -> int | None:
 # ---------------------------------------------------------------------------
 
 
-def resolve_target_store(owner: str, target: dict) -> tuple[str, str]:
-    """Map a target record to (store_user, workspace)."""
+def resolve_target_store(owner: str, target: dict) -> str:
+    """Map a target record to its store_user."""
+    # A mapping saved before the Business workspace was removed may carry
+    # `workspace: "business"` — its book lives in a folder that is never
+    # read now, so it can't be synced (the user must remap it).
+    if target.get("workspace", "personal") != "personal":
+        raise ValueError("This account was mapped to the removed Business workspace — remap it")
     store = target.get("store", "self")
     if store == "self":
-        ws = target.get("workspace", "personal")
-        if ws not in ("personal", "business"):
-            raise ValueError("Invalid target workspace")
-        return owner, ws
+        return owner
     if store == "household":
-        return finance_service.POOL_HOUSEHOLD, "personal"
-    if store == "team":
-        return finance_service.POOL_TEAM, "business"
+        return finance_service.POOL_HOUSEHOLD
     raise ValueError("Invalid target store")
 
 
@@ -260,10 +260,10 @@ def set_mapping(user_name: str, entries: list[dict], is_admin: bool) -> dict:
         target = entry.get("target") or {}
         if target.get("store") not in VALID_TARGET_STORES:
             raise ValueError("Invalid target store")
-        if target["store"] in ("household", "team") and not is_admin:
+        if target["store"] == "household" and not is_admin:
             raise PermissionError("Only admins can feed a shared pool book from a bank account")
-        store_user, ws = resolve_target_store(user_name, target)
-        book = finance_service.get_book(store_user, ws, target.get("book_id") or "")
+        store_user = resolve_target_store(user_name, target)
+        book = finance_service.get_book(store_user, target.get("book_id") or "")
         if not book:
             raise ValueError("Target book not found")
         if not any(a["id"] == target.get("account_id") for a in book.get("accounts", [])):
@@ -275,7 +275,6 @@ def set_mapping(user_name: str, entries: list[dict], is_admin: bool) -> dict:
                 "account_name": (entry.get("account_name") or "")[:80],
                 "target": {
                     "store": target["store"],
-                    "workspace": target.get("workspace", "personal"),
                     "book_id": target["book_id"],
                     "account_id": target["account_id"],
                 },
@@ -359,14 +358,14 @@ def sync_user(user_name: str, notify_on_error: bool = True) -> dict:
 def _sync_entry(user_name: str, entry: dict, bank: dict) -> tuple[int, int]:
     """Import one bank account's transactions into its mapped finance account."""
     target = entry["target"]
-    store_user, ws = resolve_target_store(user_name, target)
-    book = finance_service.get_book(store_user, ws, target["book_id"])
+    store_user = resolve_target_store(user_name, target)
+    book = finance_service.get_book(store_user, target["book_id"])
     if not book:
         raise ValueError(f"Mapped book for {entry.get('account_name')} no longer exists")
     if not any(a["id"] == target["account_id"] for a in book.get("accounts", [])):
         raise ValueError(f"Mapped account for {entry.get('account_name')} no longer exists")
 
-    seen_sf_ids, _hashes = finance_service.existing_dedup_keys(store_user, ws, book["id"])
+    seen_sf_ids, _hashes = finance_service.existing_dedup_keys(store_user, book["id"])
     new_txs = []
     skipped = 0
     for tx in bank.get("transactions", []):
@@ -390,7 +389,7 @@ def _sync_entry(user_name: str, entry: dict, bank: dict) -> tuple[int, int]:
                 "date": tx_date,
                 "amount_cents": cents,
                 "account_id": target["account_id"],
-                "category": finance_service.apply_rules(store_user, ws, book, payee),
+                "category": finance_service.apply_rules(store_user, book, payee),
                 "payee": payee,
                 "notes": (tx.get("memo") or "").strip(),
                 "simplefin_id": sf_id,
@@ -402,12 +401,11 @@ def _sync_entry(user_name: str, entry: dict, bank: dict) -> tuple[int, int]:
     created_records: list[dict] = []
     if new_txs:
         created_records = finance_service.bulk_add_transactions(
-            store_user, ws, book["id"], new_txs, created_by=user_name, source="simplefin"
+            store_user, book["id"], new_txs, created_by=user_name, source="simplefin"
         )
 
     finance_service.set_account_sync_state(
         store_user,
-        ws,
         book["id"],
         target["account_id"],
         amount_to_cents(bank.get("balance")),
@@ -419,10 +417,10 @@ def _sync_entry(user_name: str, entry: dict, bank: dict) -> tuple[int, int]:
     from services import finance_planning_service
 
     if created_records:
-        finance_planning_service.on_transactions_added(store_user, ws, book["id"], created_records)
-    fresh = finance_service.get_book(store_user, ws, book["id"])
+        finance_planning_service.on_transactions_added(store_user, book["id"], created_records)
+    fresh = finance_service.get_book(store_user, book["id"])
     if fresh:
-        finance_planning_service.check_deviation(store_user, ws, fresh)
+        finance_planning_service.check_deviation(store_user, fresh)
     return len(new_txs), skipped
 
 
@@ -465,14 +463,14 @@ def _record_error(
 def sync_all_users() -> dict:
     """Scheduler entry point — sync every user *and pool* that has a connection.
 
-    _household/_team are real per-pool folders like any other user's, so a
+    _household is a real per-pool folder like any other user's, so a
     joint/family bank account connected directly to the pool (independent of
     any one member's own connection) rides the same sync loop.
     """
     from services import auth_service
 
     names = [u["name"] for u in auth_service.list_users()]
-    names += [finance_service.POOL_HOUSEHOLD, finance_service.POOL_TEAM]
+    names.append(finance_service.POOL_HOUSEHOLD)
 
     totals = {"users": 0, "created": 0, "errors": 0}
     for name in names:

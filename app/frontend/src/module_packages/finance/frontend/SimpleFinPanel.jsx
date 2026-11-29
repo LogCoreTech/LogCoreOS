@@ -9,7 +9,7 @@ import useScrollLock from '../../../lib/useScrollLock'
 // connection (admins get notified and enter the SimpleFIN setup token in
 // Admin → Bank Connections), then map connected bank accounts onto their
 // own books here. Pool books are only offered to admins.
-export default function SimpleFinPanel({ books, isAdmin, workspace, onClose }) {
+export default function SimpleFinPanel({ books, isAdmin, onClose }) {
   const [status, setStatus] = useState(null)
   const [bankAccounts, setBankAccounts] = useState(null)
   const [selections, setSelections] = useState({}) // sf_account_id -> "store|bookId|accountId" | ''
@@ -44,7 +44,7 @@ export default function SimpleFinPanel({ books, isAdmin, workspace, onClose }) {
   function targetOptions() {
     const opts = []
     for (const b of targetBooks) {
-      const store = b._owner === 'household' ? 'household' : b._owner === 'team' ? 'team' : 'self'
+      const store = b._owner === 'household' ? 'household' : 'self'
       for (const a of (b.accounts || []).filter(a => !a.archived)) {
         opts.push({
           value: `${store}|${b.id}|${a.id}`,
@@ -79,7 +79,7 @@ export default function SimpleFinPanel({ books, isAdmin, workspace, onClose }) {
             simplefin_account_id: sfId,
             bank_name: byId[sfId]?.org || '',
             account_name: byId[sfId]?.name || '',
-            target: { store, workspace, book_id: bookId, account_id: accountId },
+            target: { store, book_id: bookId, account_id: accountId },
             enabled: true,
           }
         })

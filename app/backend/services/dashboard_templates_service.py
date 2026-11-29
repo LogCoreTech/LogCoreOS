@@ -195,8 +195,8 @@ def template_reference_count(tid: str) -> int:
     from services.dashboards_service import _all_stores, list_dashboards
 
     count = 0
-    for store_user, workspace in _all_stores():
-        for d in list_dashboards(store_user, workspace):
+    for store_user in _all_stores():
+        for d in list_dashboards(store_user):
             if d.get("template_id") == tid:
                 count += 1
     return count
@@ -286,7 +286,7 @@ def share_template(owner: str, tid: str, shared_with: list[dict], by: str) -> di
         s.get("target"): list(s.get("accepted") or []) for s in (tmpl.get("shared_with") or [])
     }
     prev_targets = {s.get("target") for s in (tmpl.get("shared_with") or [])}
-    valid_targets = {"team", "household"} | set(_load_features_roles())
+    valid_targets = {"household"} | set(_load_features_roles())
 
     cleaned = []
     new_targets = []

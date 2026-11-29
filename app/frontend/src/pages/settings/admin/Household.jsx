@@ -60,7 +60,7 @@ export default function Household() {
           <h2 className="font-semibold">Pool Priorities</h2>
           <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
             Category order used to score and rank tasks in the Household shared pool. Drag to
-            reorder. Applies to all personal-workspace members.
+            reorder. Applies to all members.
           </p>
         </div>
 

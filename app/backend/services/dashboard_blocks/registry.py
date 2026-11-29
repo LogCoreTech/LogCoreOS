@@ -13,7 +13,6 @@ class BlockRenderCtx:
     viewer: str
     viewer_role: str
     is_admin: bool
-    workspace: str
     config: dict
     dashboard_owner: str
 
@@ -34,7 +33,6 @@ class BlockSpec:
     category: Literal["live_aggregate", "record_linked", "freeform"]
     resolver: Callable[[BlockRenderCtx], BlockRenderResult]
     admin_only: bool = False
-    workspace: str | None = None  # None = both
     scope_configurable: bool = False
     record_ref_fields: dict[str, str] = field(default_factory=dict)  # {"asset_id": "assets"}
     module: str | None = None  # owning module_packages/ id, if any — feeds module-disabled gating
@@ -80,7 +78,6 @@ def catalog(is_admin: bool, disabled_modules: set[str] | None = None) -> list[di
                 "label": spec.label,
                 "category": spec.category,
                 "admin_only": spec.admin_only,
-                "workspace": spec.workspace,
                 "scope_configurable": spec.scope_configurable,
             }
         )

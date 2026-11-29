@@ -7,7 +7,7 @@ shared_with/contributors on an individual goal), so
 services/user_deletion_service.py needs no Goals-specific handling either —
 a user's personal goals are deleted with the rest of their Brain folder,
 same as their Tasks already are. Pool (household/team) goals live under the
-existing `_household`/`_team` pseudo-users, exactly like pool tasks/events —
+existing `_household` pseudo-user, exactly like pool tasks/events —
 no separate pool store or separate router, just this same service pointed
 at the pseudo-user's name.
 
@@ -36,12 +36,12 @@ from services.file_service import (
 # ---------------------------------------------------------------------------
 
 
-def list_goals(store_user: str, workspace: str = "personal") -> list[dict]:
-    return read_json(goals_path(store_user, workspace), default={"goals": []}).get("goals", [])
+def list_goals(store_user: str) -> list[dict]:
+    return read_json(goals_path(store_user), default={"goals": []}).get("goals", [])
 
 
-def get_goal(store_user: str, goal_id: str, workspace: str = "personal") -> dict | None:
-    return next((g for g in list_goals(store_user, workspace) if g["id"] == goal_id), None)
+def get_goal(store_user: str, goal_id: str) -> dict | None:
+    return next((g for g in list_goals(store_user) if g["id"] == goal_id), None)
 
 
 def _by_id(goals: list[dict]) -> dict[str, dict]:
@@ -65,7 +65,7 @@ def collect_subtree_ids(goals: list[dict], root_id: str) -> set[str]:
     return out
 
 
-def create_goal(store_user: str, data: dict, workspace: str = "personal") -> dict:
+def create_goal(store_user: str, data: dict) -> dict:
     tz = (
         ZoneInfo(get_user_timezone(store_user))
         if not store_user.startswith("_")
@@ -75,7 +75,7 @@ def create_goal(store_user: str, data: dict, workspace: str = "personal") -> dic
 
     parent_id = data.get("parent_id")
     if parent_id:
-        existing = list_goals(store_user, workspace)
+        existing = list_goals(store_user)
         if not any(g["id"] == parent_id for g in existing):
             raise ValueError(f"Parent goal {parent_id!r} not found")
 
@@ -100,19 +100,17 @@ def create_goal(store_user: str, data: dict, workspace: str = "personal") -> dic
         store["goals"].append(goal)
         return store
 
-    update_json(goals_path(store_user, workspace), _add, default={"goals": []})
+    update_json(goals_path(store_user), _add, default={"goals": []})
 
     if tags:
         from services.tags_service import register_tags
 
-        register_tags(store_user, workspace, tags)
+        register_tags(store_user, tags)
 
     return goal
 
 
-def update_goal(
-    store_user: str, goal_id: str, updates: dict, workspace: str = "personal"
-) -> dict | None:
+def update_goal(store_user: str, goal_id: str, updates: dict) -> dict | None:
     tz = (
         ZoneInfo(get_user_timezone(store_user))
         if not store_user.startswith("_")
@@ -142,20 +140,19 @@ def update_goal(
             break
         return store
 
-    update_json(goals_path(store_user, workspace), _update, default={"goals": []})
+    update_json(goals_path(store_user), _update, default={"goals": []})
     if error:
         raise ValueError(error)
     if found and updates.get("tags"):
         from services.tags_service import register_tags
 
-        register_tags(store_user, workspace, updates["tags"])
+        register_tags(store_user, updates["tags"])
     return found
 
 
 def delete_goal(
     store_user: str,
     goal_id: str,
-    workspace: str = "personal",
     cascade: bool = False,
     delete_linked_tasks: bool = False,
     deleted_by: str = "",
@@ -180,7 +177,7 @@ def delete_goal(
     goal record back exactly as it was, but does NOT undo the
     re-parenting/goal_id-clearing side effects below; those already happened
     to OTHER records by the time a restore could run."""
-    goals = list_goals(store_user, workspace)
+    goals = list_goals(store_user)
     by_id = _by_id(goals)
     target = by_id.get(goal_id)
     if target is None:
@@ -196,7 +193,6 @@ def delete_goal(
         title, subtitle = trash_handlers.describe("goal", goal)
         trash_service.soft_delete(
             store_user=store_user,
-            workspace=workspace,
             module="goals",
             record_type="goal",
             original_id=gid,
@@ -222,20 +218,20 @@ def delete_goal(
             store["goals"] = new_goals
         return store
 
-    update_json(goals_path(store_user, workspace), _delete, default={"goals": []})
+    update_json(goals_path(store_user), _delete, default={"goals": []})
     result: dict[str, Any] = {"deleted_goal_ids": sorted(to_delete)}
 
     from services import task_service
 
     affected_task_ids: list[str] = []
-    all_tasks = task_service.list_tasks(store_user, workspace)
+    all_tasks = task_service.list_tasks(store_user)
     for t in all_tasks:
         if t.get("goal_id") in result["deleted_goal_ids"]:
             affected_task_ids.append(t["id"])
             if delete_linked_tasks:
-                task_service.delete_task(store_user, t["id"], workspace, deleted_by=deleted_by)
+                task_service.delete_task(store_user, t["id"], deleted_by=deleted_by)
             else:
-                task_service.update_task(store_user, t["id"], {"goal_id": None}, workspace)
+                task_service.update_task(store_user, t["id"], {"goal_id": None})
     result["affected_task_ids"] = affected_task_ids
     return result
 
@@ -245,21 +241,19 @@ def delete_goal(
 # ---------------------------------------------------------------------------
 
 
-def get_subgoals(store_user: str, goal_id: str, workspace: str = "personal") -> list[dict]:
-    return [g for g in list_goals(store_user, workspace) if g.get("parent_id") == goal_id]
+def get_subgoals(store_user: str, goal_id: str) -> list[dict]:
+    return [g for g in list_goals(store_user) if g.get("parent_id") == goal_id]
 
 
-def get_root_goals(store_user: str, workspace: str = "personal") -> list[dict]:
+def get_root_goals(store_user: str) -> list[dict]:
     """Root-level (no parent) goals — the "ME" life-goals view."""
-    return [g for g in list_goals(store_user, workspace) if not g.get("parent_id")]
+    return [g for g in list_goals(store_user) if not g.get("parent_id")]
 
 
-def get_linked_tasks(store_user: str, goal_id: str, workspace: str = "personal") -> list[dict]:
+def get_linked_tasks(store_user: str, goal_id: str) -> list[dict]:
     from services import task_service
 
-    return [
-        t for t in task_service.list_tasks(store_user, workspace) if t.get("goal_id") == goal_id
-    ]
+    return [t for t in task_service.list_tasks(store_user) if t.get("goal_id") == goal_id]
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +265,6 @@ def log_manual_value(
     store_user: str,
     goal_id: str,
     value: float,
-    workspace: str = "personal",
     when: str | None = None,
 ) -> dict | None:
     """Append a dated {date, value} entry to a manual-metric goal's history.
@@ -303,7 +296,7 @@ def log_manual_value(
             break
         return store
 
-    update_json(goals_path(store_user, workspace), _update, default={"goals": []})
+    update_json(goals_path(store_user), _update, default={"goals": []})
     return found
 
 
@@ -314,7 +307,7 @@ def log_manual_value(
 # ---------------------------------------------------------------------------
 
 
-def _resolve_metric(metric: dict, user: dict, workspace: str) -> dict:
+def _resolve_metric(metric: dict, user: dict) -> dict:
     """{"current": float, "target": float | None, "pct": int}. Never raises —
     a broken/missing provider degrades to 0%, not a crashed request."""
     provider = metric.get("provider")
@@ -337,7 +330,7 @@ def _resolve_metric(metric: dict, user: dict, workspace: str) -> dict:
     if spec is None:
         return {"current": 0, "target": None, "pct": 0}
     try:
-        result = spec.resolve(config, user, workspace)
+        result = spec.resolve(config, user)
         pct = max(0, min(100, round(result.get("pct", 0))))
         return {"current": result.get("current", 0), "target": result.get("target"), "pct": pct}
     except Exception:
@@ -370,26 +363,26 @@ def recurring_completion_rate(task: dict) -> float:
 
 
 def compute_progress(
-    store_user: str, goal: dict, workspace: str, user: dict, _goals: list[dict] | None = None
+    store_user: str, goal: dict, user: dict, _goals: list[dict] | None = None
 ) -> dict:
     """{"pct": int, "source": "metric" | "rollup" | "manual", "current": ..., "target": ...}."""
     metric = goal.get("metric")
     if metric:
-        resolved = _resolve_metric(metric, user, workspace)
+        resolved = _resolve_metric(metric, user)
         return {"source": "metric", **resolved}
 
-    goals = _goals if _goals is not None else list_goals(store_user, workspace)
+    goals = _goals if _goals is not None else list_goals(store_user)
     subgoals = [g for g in goals if g.get("parent_id") == goal["id"]]
 
     from services import task_service
 
     linked_tasks = [
-        t for t in task_service.list_tasks(store_user, workspace) if t.get("goal_id") == goal["id"]
+        t for t in task_service.list_tasks(store_user) if t.get("goal_id") == goal["id"]
     ]
 
     children_pct: list[float] = []
     for sg in subgoals:
-        children_pct.append(compute_progress(store_user, sg, workspace, user, goals)["pct"])
+        children_pct.append(compute_progress(store_user, sg, user, goals)["pct"])
     for t in linked_tasks:
         if t.get("type") == "recurring":
             # Opt-in: a recurring task only moves the rollup once its own
@@ -442,7 +435,7 @@ def on_pace(goal: dict, progress: dict) -> str | None:
 _SNAPSHOT_CAP = 30  # ~1 month of daily snapshots is enough for any drift window
 
 
-def snapshot_progress(store_user: str, workspace: str, user: dict) -> list[dict]:
+def snapshot_progress(store_user: str, user: dict) -> list[dict]:
     """Writes today's snapshot; returns the goals that crossed from <100%
     to >=100% since the most recent PRIOR snapshot (empty on the very first
     snapshot ever, since there's nothing to compare against yet) — this is
@@ -451,15 +444,13 @@ def snapshot_progress(store_user: str, workspace: str, user: dict) -> list[dict]
     metric-driven goal's percent can change from an entirely different
     module's own write (e.g. a Finance transaction posted elsewhere) with no
     Goals-specific write happening at all to hook a real-time check onto."""
-    goals = list_goals(store_user, workspace)
+    goals = list_goals(store_user)
     if not goals:
         return []
     today = datetime.now(ZoneInfo("UTC")).date().isoformat()
-    snapshot = {
-        g["id"]: compute_progress(store_user, g, workspace, user, goals)["pct"] for g in goals
-    }
+    snapshot = {g["id"]: compute_progress(store_user, g, user, goals)["pct"] for g in goals}
 
-    hist = read_json(goal_progress_history_path(store_user, workspace), default={"entries": []})
+    hist = read_json(goal_progress_history_path(store_user), default={"entries": []})
     prior_entries = [e for e in (hist.get("entries") or []) if e.get("date") != today]
     prior = prior_entries[-1]["pct_by_goal"] if prior_entries else {}
     newly_complete = [
@@ -473,17 +464,15 @@ def snapshot_progress(store_user: str, workspace: str, user: dict) -> list[dict]
         hist["entries"] = entries[-_SNAPSHOT_CAP:]
         return hist
 
-    update_json(goal_progress_history_path(store_user, workspace), _update, default={"entries": []})
+    update_json(goal_progress_history_path(store_user), _update, default={"entries": []})
     return newly_complete
 
 
-def progress_snapshot_days_ago(
-    store_user: str, goal_id: str, days: int, workspace: str = "personal"
-) -> int | None:
+def progress_snapshot_days_ago(store_user: str, goal_id: str, days: int) -> int | None:
     """This goal's snapshotted percent from `days` ago, or None if no
     snapshot old enough exists yet (e.g. the goal was created recently)."""
     target_date = (datetime.now(ZoneInfo("UTC")).date() - timedelta(days=days)).isoformat()
-    hist = read_json(goal_progress_history_path(store_user, workspace), default={"entries": []})
+    hist = read_json(goal_progress_history_path(store_user), default={"entries": []})
     entries = sorted(hist.get("entries") or [], key=lambda e: e["date"])
     candidate = None
     for e in entries:
@@ -520,8 +509,8 @@ def goal_from_legacy_task(task: dict) -> dict:
     }
 
 
-def write_json_direct(store_user: str, workspace: str, data: dict) -> None:
+def write_json_direct(store_user: str, data: dict) -> None:
     """Thin pass-through so the migration (which already holds its own lock
     semantics across tasks.json + goals.json together) can write without a
     second nested update_json lock acquisition."""
-    write_json(goals_path(store_user, workspace), data)
+    write_json(goals_path(store_user), data)

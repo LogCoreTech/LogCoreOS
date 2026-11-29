@@ -79,7 +79,6 @@ def parse_amount(value: str) -> int:
 
 def commit_csv(
     store_user: str,
-    workspace: str,
     book: dict,
     content: bytes,
     mapping: dict,
@@ -116,7 +115,7 @@ def commit_csv(
     date_format = mapping.get("date_format") or None
     account_id = mapping.get("account_id") or ""
 
-    _sf_ids, seen_hashes = finance_service.existing_dedup_keys(store_user, workspace, book["id"])
+    _sf_ids, seen_hashes = finance_service.existing_dedup_keys(store_user, book["id"])
     new_txs = []
     skipped = 0
     errors: list[str] = []
@@ -147,7 +146,7 @@ def commit_csv(
                 "date": tx_date,
                 "amount_cents": cents,
                 "account_id": account_id,
-                "category": finance_service.apply_rules(store_user, workspace, book, payee),
+                "category": finance_service.apply_rules(store_user, book, payee),
                 "payee": payee,
                 "notes": notes,
                 "import_hash": import_hash,
@@ -156,13 +155,11 @@ def commit_csv(
 
     if new_txs:
         created_records = finance_service.bulk_add_transactions(
-            store_user, workspace, book["id"], new_txs, created_by=created_by, source="csv"
+            store_user, book["id"], new_txs, created_by=created_by, source="csv"
         )
         from services import finance_planning_service
 
-        finance_planning_service.on_transactions_added(
-            store_user, workspace, book["id"], created_records
-        )
+        finance_planning_service.on_transactions_added(store_user, book["id"], created_records)
     result = {"created": len(new_txs), "skipped": skipped}
     if errors:
         result["errors"] = errors

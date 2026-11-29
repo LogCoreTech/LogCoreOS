@@ -66,15 +66,15 @@ MODULE = ModuleManifest(
         "id": "automations",
         "icon": "⚙️",
         "title": "n8n Automation",
-        "blurb": "Run background workflows with n8n, and review what they surface in a built-in Inbox.",
+        "blurb": "Run background workflows with n8n, and review what they surface in a built-in Inbox. n8n is optional — turn it on from Admin → Hosting.",
         "howto": [
             "Under Workflows, import an n8n workflow JSON, then run it, activate it, or view its logs.",
-            "Switch to the Inbox to review items your workflows post (e.g. leads to qualify).",
+            "Switch to the Inbox to review items your workflows post (e.g. price drops to look at).",
             "Act on each item — Interested / Pass / Offer Made / Closed — and it's recorded with your name.",
             "Named inboxes route items from specific workflows and notify the right people.",
         ],
         "tips": [
-            "Business workflows live in the shared team scope; personal ones are yours alone.",
+            "Workflows and inboxes are yours alone — nobody else in the household sees them.",
             "The bundled n8n only runs when you actually have workflows, keeping things lightweight.",
         ],
         "modules": ["automations"],

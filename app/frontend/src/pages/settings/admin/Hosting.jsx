@@ -424,8 +424,8 @@ function N8nSection() {
   const [testing, setTesting]       = useState(false)
   const [saving, setSaving]         = useState(false)
   const [syncing, setSyncing]       = useState(false)
-  const [syncingWf, setSyncingWf]   = useState(false)
   const [msg, setMsg]               = useState(null)
+  const [notEnabled, setNotEnabled] = useState(false) // no bundled n8n on this instance
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
 
   function flash(ok, text) {
@@ -433,11 +433,16 @@ function N8nSection() {
     setTimeout(() => setMsg(null), 5000)
   }
 
+  useEffect(() => {
+    automationsApi.n8nStatus().then(res => setNotEnabled(!!res.not_enabled)).catch(() => {})
+  }, [])
+
   async function testConn() {
     setTesting(true)
     setMsg(null)
     try {
       const res = await automationsApi.n8nStatus()
+      setNotEnabled(!!res.not_enabled)
       flash(res.ok, res.ok ? `Connected to ${res.url}` : `Cannot reach ${res.url}${res.error ? ': ' + res.error : ''}`)
     } catch (err) {
       flash(false, err.message || 'Test failed')
@@ -487,6 +492,18 @@ function N8nSection() {
       <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-4">
         Configure the bundled n8n instance or point to an external one.
       </p>
+
+      {notEnabled && (
+        <div className="mb-4 rounded-lg border border-orange-300 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/20 p-3 text-xs text-charcoal-700 dark:text-charcoal-200 space-y-1">
+          <p className="font-medium">n8n isn&apos;t turned on for this instance.</p>
+          <p>
+            It&apos;s optional. To turn it on, run <code>bash launch.sh --with-n8n</code> on the
+            server (or add <code>COMPOSE_PROFILES=n8n</code> to <code>docker/.env</code> and run{' '}
+            <code>docker compose up -d</code> again), then come back here and enter its API key.
+            Or skip that and point to an external n8n below.
+          </p>
+        </div>
+      )}
 
       <form onSubmit={saveCfg} className="space-y-3">
         <div>
@@ -544,26 +561,6 @@ function N8nSection() {
           className="flex-1 text-sm text-charcoal-500 hover:text-orange-500 transition-colors disabled:opacity-50"
         >
           {syncing ? 'Syncing…' : '↺ Sync Infisical → n8n'}
-        </button>
-        <button
-          onClick={async () => {
-            setSyncingWf(true)
-            setMsg(null)
-            try {
-              const res = await automationsApi.syncWorkflows()
-              const { created = 0, updated = 0, deleted = 0, skipped = 0, errors = [] } = res
-              const summary = `Workflows synced — ${created} created, ${updated} updated, ${deleted} deleted, ${skipped} unchanged`
-              flash(errors.length === 0, errors.length ? `${summary}. Errors: ${errors.join('; ')}` : summary)
-            } catch (err) {
-              flash(false, err.message || 'Sync failed')
-            } finally {
-              setSyncingWf(false)
-            }
-          }}
-          disabled={syncingWf}
-          className="flex-1 text-sm text-charcoal-500 hover:text-orange-500 transition-colors disabled:opacity-50"
-        >
-          {syncingWf ? 'Syncing…' : '⚡ Sync Workflows Now'}
         </button>
       </div>
 

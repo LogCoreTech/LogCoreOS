@@ -9,7 +9,7 @@ import {
 import { MODULE_PACKAGES } from '../../lib/moduleRegistry'
 
 // Frontend render-component mirror of the backend registry (services/dashboard_blocks/registry.py).
-// Icon + Component + default grid size live here; admin_only/workspace gating comes from
+// Icon + Component + default grid size live here; admin_only gating comes from
 // GET /dashboards/catalog (the backend stays the single source of truth for GATING).
 //
 // Grid units are 36 cols / 24px rows / 6px margin (see DashboardGrid.jsx) — every
@@ -187,7 +187,7 @@ export function isConfigurable(type) {
 // buttons on any block whose rows/subject are a real, addressable record
 // (declared per block type above as `recordKind`; blocks showing aggregated
 // stats instead of individual records — my_assets_summary, inbox_summary,
-// ai_usage_overview, recent_ai_actions, finance_activity, linked_deals — have
+// ai_usage_overview, recent_ai_actions, finance_activity — have
 // no recordKind and so never offer this, since there's no single meaningful
 // "open this row" destination for an aggregate or no per-row page exists).
 // See actionKinds.js for the module/preset maps (kept in their own file since

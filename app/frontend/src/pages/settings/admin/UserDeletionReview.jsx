@@ -7,14 +7,10 @@ const MODULE_LABEL = { assets: '🗂️ Assets', finance: '💵 Finance', contac
 const MODULE_ORDER = ['assets', 'finance', 'contacts', 'notes']
 
 function itemKey(item) {
-  return `${item.module}:${item.workspace}:${item.item_id}`
+  return `${item.module}:${item.item_id}`
 }
 
-function poolLabel(workspace) {
-  return workspace === 'business' ? 'team' : 'household'
-}
-
-function DecisionSelect({ value, onChange, candidates, workspace }) {
+function DecisionSelect({ value, onChange, candidates }) {
   return (
     <select
       value={value.action ? (value.action === 'transfer_user' ? `user:${value.target_user_id || ''}` : value.action) : ''}
@@ -28,7 +24,7 @@ function DecisionSelect({ value, onChange, candidates, workspace }) {
     >
       <option value="">Choose…</option>
       <option value="delete">Delete permanently</option>
-      <option value="transfer_pool">Transfer to {poolLabel(workspace)} pool</option>
+      <option value="transfer_pool">Transfer to household pool</option>
       {candidates.map(u => (
         <option key={u.id} value={`user:${u.id}`}>Transfer to {u.name}</option>
       ))}
@@ -71,10 +67,6 @@ export default function UserDeletionReview() {
     return out
   }, [preview])
 
-  function candidatesFor(item) {
-    return (preview?.candidate_users || []).filter(u => (u.workspaces || ['personal']).includes(item.workspace))
-  }
-
   function applyModuleDefault(module, decision) {
     setDecisions(prev => {
       const next = { ...prev }
@@ -99,9 +91,8 @@ export default function UserDeletionReview() {
         if (!d || !d.action) return false
         if (d.action === 'transfer_user') {
           if (!d.target_user_id) return false
-          // A bulk default can pick a user who isn't valid for every item's
-          // workspace — guard against silently submitting that.
-          if (!candidatesFor(item).some(u => u.id === d.target_user_id)) return false
+          // Guard against a bulk default naming a user who is no longer a candidate.
+          if (!(preview.candidate_users || []).some(u => u.id === d.target_user_id)) return false
         }
         return true
       })
@@ -116,7 +107,6 @@ export default function UserDeletionReview() {
         const d = decisions[itemKey(item)]
         return {
           module: item.module,
-          workspace: item.workspace,
           item_id: item.item_id,
           action: d.action,
           target_user_id: d.action === 'transfer_user' ? d.target_user_id : null,
@@ -203,13 +193,11 @@ export default function UserDeletionReview() {
                 <div key={key} className="flex items-center gap-2 flex-wrap py-1.5 border-t border-charcoal-100 dark:border-charcoal-800 first:border-t-0 first:pt-0">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm truncate">{item.label}</div>
-                    <div className="text-xs text-charcoal-400 capitalize">{item.workspace}</div>
                   </div>
                   <DecisionSelect
                     value={d}
                     onChange={next => setItemDecision(item, next)}
-                    candidates={candidatesFor(item)}
-                    workspace={item.workspace}
+                    candidates={preview.candidate_users || []}
                   />
                 </div>
               )

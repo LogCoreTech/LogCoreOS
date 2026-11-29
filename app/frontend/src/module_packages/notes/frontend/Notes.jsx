@@ -11,7 +11,6 @@ import SelectCheckbox from '../../../components/SelectCheckbox'
 import BulkActionBar from '../../../components/BulkActionBar'
 import useBulkSelect from '../../../lib/useBulkSelect'
 import { useToast } from '../../../lib/toast'
-import { useWorkspace } from '../../../lib/workspace'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
@@ -48,7 +47,7 @@ function allFolderPaths(items) {
 // have offered Delete in the first place.
 function canManageNode(node) {
   const own = !node._owner
-  const isPool = node._owner === 'household' || node._owner === 'team'
+  const isPool = node._owner === 'household'
   return own || (isPool && node._access === 'edit')
 }
 
@@ -90,7 +89,7 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
           <span className="text-base leading-none shrink-0">{isOpen ? '📂' : '📁'}</span>
           <span className={`flex-1 text-sm font-medium truncate ${node.archived ? 'line-through text-charcoal-400' : ''}`}>{node.name}</span>
           {node.archived && <span className="text-[10px] text-charcoal-400 shrink-0">archived</span>}
-          {node._owner && <span className="text-[10px] shrink-0 text-blue-500" title={`Shared: ${node._owner}`}>{node._owner === 'household' ? '🏠' : node._owner === 'team' ? '🧑‍🤝‍🧑' : '↗'}</span>}
+          {node._owner && <span className="text-[10px] shrink-0 text-blue-500" title={`Shared: ${node._owner}`}>{node._owner === 'household' ? '🏠' : '↗'}</span>}
           <button
             onClick={e => { e.stopPropagation(); onAction('folderMenu', node) }}
             className="opacity-0 group-hover:opacity-100 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 px-1 text-xs shrink-0 transition-opacity"
@@ -145,7 +144,7 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
       <span className="text-base leading-none shrink-0">📝</span>
       <span className={`flex-1 text-sm truncate ${node.archived ? 'line-through text-charcoal-400' : ''}`}>{node.name}</span>
       {node.archived && <span className="text-[10px] text-charcoal-400 shrink-0">archived</span>}
-      {node._owner && <span className="text-[10px] shrink-0 text-blue-500" title={`Shared: ${node._owner}`}>{node._owner === 'household' ? '🏠' : node._owner === 'team' ? '🧑‍🤝‍🧑' : '↗'}</span>}
+      {node._owner && <span className="text-[10px] shrink-0 text-blue-500" title={`Shared: ${node._owner}`}>{node._owner === 'household' ? '🏠' : '↗'}</span>}
       <button
         onClick={e => { e.stopPropagation(); onAction('noteMenu', node) }}
         className="opacity-0 group-hover:opacity-100 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 px-1 text-xs shrink-0 transition-opacity"
@@ -165,13 +164,13 @@ function ContextMenu({ node, onClose, onRename, onMove, onDelete, onShare, onLea
   useEscapeToClose(onClose)
   useFocusTrap(cardRef)
   useScrollLock()
-  // Own items (no _owner) are always manageable. Pool items (household/team)
+  // Own items (no _owner) are always manageable. Pool items (household)
   // are collectively visible, not a personal share — "Leave" makes no sense
   // there; instead an admin (or a by-name edit-level contributor) can manage
   // them via _access, same pattern as Assets/Finance/Contacts. Only a genuine
   // personal share-to-you (a real user's name as _owner) offers Leave.
   const own = !node._owner
-  const isPool = node._owner === 'household' || node._owner === 'team'
+  const isPool = node._owner === 'household'
   const canManage = own || (isPool && node._access === 'edit')
   const canLeave = !own && !isPool
   const btn = 'w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-700'
@@ -267,7 +266,6 @@ function NoteShareModal({ node, onClose, onSaved }) {
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function Notes() {
-  const { workspace } = useWorkspace()
   const toast = useToast()
   const bulkSelect = useBulkSelect(item => item.path)
   const [bulkDeleting, setBulkDeleting] = useState(false)
@@ -352,12 +350,7 @@ export default function Notes() {
     } finally {
       if (loadGeneration.current === myGeneration) setLoading(false)
     }
-    // `workspace` isn't referenced in this callback's own body (the active
-    // workspace flows through api.js's request header instead) — it's kept
-    // as a dependency deliberately, purely so `load` gets a new reference
-    // (and the effect below re-runs) when the workspace switches.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace, showArchived])
+  }, [showArchived])
 
   useEffect(() => { load() }, [load])
 

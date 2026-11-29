@@ -15,7 +15,7 @@ pass:
    via chat — module-owned tools are the only ones _get_tools() actually
    filters by disabled_modules. Unlike Assets, Contacts owns no admin-only
    tool, so there's no admin_agent_tools test here.
-2. linked_deals/contacts_list/linked_assets all had no module= gate at
+2. contacts_list/linked_assets (and linked_deals, since removed) all had no module= gate at
    all — shown in the block picker and rendered regardless of module
    state. The fourth contact-adjacent block, custom_fields, deliberately
    stays ungated (it reads from either contacts_service OR assets_service
@@ -52,7 +52,7 @@ def test_m029_noop_on_fresh_install(brain):
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     from services import contacts_service
 
-    contacts_service.create_contact("dana", "personal", {"name": "Erin"}, created_by="dana")
+    contacts_service.create_contact("dana", {"name": "Erin"}, created_by="dana")
 
     mod_store_service.mark_installed("contacts", by="tester")
     assert mod_store_service.is_installed("contacts")
@@ -60,11 +60,11 @@ def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     mod_store_service.mark_uninstalled("contacts", by="tester")
     assert not mod_store_service.is_installed("contacts")
     # data untouched even while "uninstalled"
-    assert contacts_service.list_contacts("dana", "personal")[0]["name"] == "Erin"
+    assert contacts_service.list_contacts("dana")[0]["name"] == "Erin"
 
     mod_store_service.mark_installed("contacts", by="tester")
     assert mod_store_service.is_installed("contacts")
-    assert contacts_service.list_contacts("dana", "personal")[0]["name"] == "Erin"
+    assert contacts_service.list_contacts("dana")[0]["name"] == "Erin"
 
 
 def test_contacts_ai_tools_hidden_when_module_disabled(brain):
@@ -83,9 +83,9 @@ def test_contacts_ai_tools_hidden_when_module_disabled(brain):
     disabled_names = {t["name"] for t in agent_service._get_tools(disabled_user)}
 
     assert "list_contacts" in enabled_names
-    assert "create_deal" in enabled_names
+    assert "log_interaction" in enabled_names
     assert "list_contacts" not in disabled_names
-    assert "create_deal" not in disabled_names
+    assert "log_interaction" not in disabled_names
     # update_profile/get_profile stay core — unaffected by Contacts' own
     # module state, matching /contacts/me's own deliberate module-gate-free
     # design (see manifest.py's docstring).
@@ -93,7 +93,7 @@ def test_contacts_ai_tools_hidden_when_module_disabled(brain):
 
 
 def test_contacts_blocks_gated_by_module_state(brain):
-    """Gap #2 — linked_deals/contacts_list/linked_assets all had no module=
+    """Gap #2 — contacts_list/linked_assets (and linked_deals, since removed) all had no module=
     gate at all before this conversion. custom_fields deliberately stays
     ungated, confirmed here as the flip side of the other three."""
     from services.dashboard_blocks import registry
@@ -102,31 +102,14 @@ def test_contacts_blocks_gated_by_module_state(brain):
 
     cat_disabled = registry.catalog(is_admin=False, disabled_modules={"contacts"})
     disabled_types = {c["type"] for c in cat_disabled}
-    for t in ("linked_deals", "contacts_list", "linked_assets"):
+    for t in ("contacts_list", "linked_assets"):
         assert t not in disabled_types
     assert "custom_fields" in disabled_types
 
     cat_enabled = registry.catalog(is_admin=False, disabled_modules=set())
     enabled_types = {c["type"] for c in cat_enabled}
-    for t in ("linked_deals", "contacts_list", "linked_assets", "custom_fields"):
+    for t in ("contacts_list", "linked_assets", "custom_fields"):
         assert t in enabled_types
-
-
-def test_fields_admin_endpoint_now_module_gated(brain):
-    """Gap #3 — PUT /contacts/fields had require_admin but no
-    require_module, unlike its own GET sibling. Direct-call convention
-    can't exercise Depends(_require_contacts) itself (same documented,
-    pre-existing suite-wide limitation as require_module everywhere else in
-    this suite), so this test instead confirms the dependency is now
-    actually wired onto the endpoint — the parameter existing at all is the
-    fix; whether FastAPI enforces it is proven by every other require_module
-    dependency already trusted throughout this suite."""
-    import inspect
-
-    from module_packages.contacts.backend.router import set_fields
-
-    params = inspect.signature(set_fields).parameters
-    assert "_module" in params
 
 
 def test_available_for_linking_deliberately_stays_module_gate_free(brain):

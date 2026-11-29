@@ -34,6 +34,7 @@ FLAG_RECONFIGURE=false
 FLAG_SKIP_BUILD=false
 FLAG_INSTALL_DEPS=false
 FLAG_TUNNEL_TOKEN=""
+FLAG_WITH_N8N=false
 
 # ── Flags ─────────────────────────────────────────────────────────────────────
 
@@ -49,11 +50,12 @@ parse_flags() {
       --reconfigure)     FLAG_RECONFIGURE=true    ;;
       --skip-build)      FLAG_SKIP_BUILD=true     ;;
       --install-deps)    FLAG_INSTALL_DEPS=true   ;;
+      --with-n8n)        FLAG_WITH_N8N=true       ;;
       --tunnel-token)    expect_token=true        ;;
       --tunnel-token=*)  FLAG_TUNNEL_TOKEN="${arg#*=}" ;;
       *)
         echo "ERROR: Unknown flag: $arg"
-        echo "Usage: bash launch.sh [--install-deps] [--reconfigure] [--skip-build] [--tunnel-token <token>]"
+        echo "Usage: bash launch.sh [--install-deps] [--reconfigure] [--skip-build] [--with-n8n] [--tunnel-token <token>]"
         exit 1
         ;;
     esac
@@ -501,6 +503,26 @@ build_frontend() {
 
 # ── Docker ────────────────────────────────────────────────────────────────────
 
+# n8n is an opt-in compose profile (see docker-compose.yml). A fresh install
+# only gets it with --with-n8n; an instance that already has n8n data (container
+# or volume) keeps it automatically, so a relaunch or update never drops it.
+ensure_n8n_profile() {
+  if [[ "$FLAG_WITH_N8N" != "true" ]] && ! n8n_data_exists; then
+    return 0
+  fi
+  local current
+  current="$(env_get COMPOSE_PROFILES || true)"
+  if [[ ",${current}," == *",n8n,"* ]]; then
+    return 0
+  fi
+  if [[ -z "$current" ]]; then
+    env_set COMPOSE_PROFILES "n8n"
+  else
+    env_set COMPOSE_PROFILES "${current},n8n"
+  fi
+  log_info "n8n workflow automation turned on (COMPOSE_PROFILES=n8n in docker/.env)."
+}
+
 ensure_n8n_env() {
   local n8n_env="$DOCKER_DIR/n8n.env"
   if [[ ! -f "$n8n_env" ]]; then
@@ -648,6 +670,8 @@ main() {
     env_set CLOUDFLARE_TUNNEL_TOKEN "$FLAG_TUNNEL_TOKEN"
     log_info "Cloudflare tunnel token set from --tunnel-token."
   fi
+
+  ensure_n8n_profile
 
   # Keep DOCKER_GID current (socket GID can vary by host/distro)
   env_set DOCKER_GID "$(stat -c '%g' /var/run/docker.sock 2>/dev/null || echo '999')"

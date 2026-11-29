@@ -21,22 +21,18 @@ def resolve_finance_activity(ctx: BlockRenderCtx) -> BlockRenderResult:
     if asset_id:
         try:
             txs = finance_service.list_transactions_for_asset(
-                ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, asset_id
+                ctx.viewer, ctx.viewer_role, ctx.is_admin, asset_id
             )
         except Exception:
             return BlockRenderResult(ok=False, locked_reason="no_access")
         return BlockRenderResult(ok=True, data={"transactions": txs[:10]})
 
     if book_id:
-        found = finance_service.find_book(
-            ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, book_id
-        )
+        found = finance_service.find_book(ctx.viewer, ctx.viewer_role, ctx.is_admin, book_id)
         if found is None:
             return BlockRenderResult(ok=False, locked_reason="no_access")
         store_user, book, access = found
-        txs, _total = finance_service.list_transactions(
-            store_user, ctx.workspace, book_id, limit=10
-        )
+        txs, _total = finance_service.list_transactions(store_user, book_id, limit=10)
         return BlockRenderResult(ok=True, data={"transactions": txs, "book_name": book.get("name")})
 
     if contact_id:
@@ -46,12 +42,10 @@ def resolve_finance_activity(ctx: BlockRenderCtx) -> BlockRenderResult:
         results = []
         try:
             for book in finance_service.list_visible_books(
-                ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace
+                ctx.viewer, ctx.viewer_role, ctx.is_admin
             ):
-                store_user = finance_service.store_for_annotated(book, ctx.viewer, ctx.workspace)
-                txs, _total = finance_service.list_transactions(
-                    store_user, ctx.workspace, book["id"], limit=200
-                )
+                store_user = finance_service.store_for_annotated(book, ctx.viewer)
+                txs, _total = finance_service.list_transactions(store_user, book["id"], limit=200)
                 results.extend(t for t in txs if t.get("payee_contact_id") == contact_id)
         except Exception:
             return BlockRenderResult(ok=False, locked_reason="no_access")
@@ -65,16 +59,14 @@ def resolve_finance_book_report(ctx: BlockRenderCtx) -> BlockRenderResult:
     book_id = ctx.config.get("book_id")
     if not book_id:
         return BlockRenderResult(ok=False, locked_reason="not_found")
-    found = finance_service.find_book(
-        ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, book_id
-    )
+    found = finance_service.find_book(ctx.viewer, ctx.viewer_role, ctx.is_admin, book_id)
     if found is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
     store_user, book, access = found
     from datetime import date
 
     month = ctx.config.get("month") or date.today().strftime("%Y-%m")
-    report = finance_reports.monthly_report(store_user, ctx.workspace, book, month)
+    report = finance_reports.monthly_report(store_user, book, month)
     return BlockRenderResult(ok=True, data={"report": report, "book_name": book.get("name")})
 
 

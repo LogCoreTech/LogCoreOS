@@ -145,7 +145,7 @@ function SaveAsTemplateModal({ suggestedLabel, onCancel, onConfirm, busy, error 
   )
 }
 
-export default function AssetModal({ asset: initialAsset, templates, allAssets: allAssetsProp, defaultParentId, user, workspace, onClose, onSaved, onOpenAsset }) {
+export default function AssetModal({ asset: initialAsset, templates, allAssets: allAssetsProp, defaultParentId, user, onClose, onSaved, onOpenAsset }) {
   const allAssets = Array.isArray(allAssetsProp) ? allAssetsProp : []
   // `asset` is state so a fresh create can flip the modal into edit mode in place
   // (files/tasks/sharing need a saved asset id before they can be used).
@@ -153,12 +153,12 @@ export default function AssetModal({ asset: initialAsset, templates, allAssets: 
   const editing = !!asset
   const isAdmin = user?.role === 'admin'
   const isForeign = editing && !!asset._owner
-  const isPool = editing && (asset._owner === 'team' || asset._owner === 'household')
+  const isPool = editing && asset._owner === 'household'
   const readOnly = isForeign && asset._access !== 'edit'
   const canManage = editing ? (!isForeign || (isPool && asset._access === 'edit')) : true
-  const poolLabel = asset?._owner === 'team' ? 'Team' : 'Household'
+  const poolLabel = 'Household'
 
-  const poolName = workspace === 'business' ? 'team' : 'household'
+  const poolName = 'household'
   const canCreateInPool = isAdmin || (user?.poolEdit || []).includes(poolName)
 
   const [form, setForm] = useState({
@@ -258,7 +258,7 @@ export default function AssetModal({ asset: initialAsset, templates, allAssets: 
   useScrollLock(archivePrompt)
 
   const templatesById = Object.fromEntries((templates || []).map(t => [t.id, t]))
-  const groupTarget = workspace === 'business' ? 'team' : 'household'
+  const groupTarget = 'household'
 
   // Active (non-archived) descendants of this asset — drives the 3-choice archive
   const activeDescendants = (() => {
@@ -481,7 +481,7 @@ export default function AssetModal({ asset: initialAsset, templates, allAssets: 
   function handleConvert() {
     setConfirmState({
       title: 'Make shared',
-      message: `Make "${asset.name}" and everything inside it a shared ${workspace === 'business' ? 'Team' : 'Household'} object? It will no longer belong to your personal store.`,
+      message: `Make "${asset.name}" and everything inside it a shared Household object? It will no longer belong to your personal store.`,
       confirmLabel: 'Make shared',
       onConfirm: async () => {
         setConfirmState(null)
@@ -663,7 +663,7 @@ export default function AssetModal({ asset: initialAsset, templates, allAssets: 
                 <div className="flex gap-1">
                   {[
                     { id: 'me', label: 'Me' },
-                    { id: 'pool', label: workspace === 'business' ? '🧑‍🤝‍🧑 Team' : '🏠 Household' },
+                    { id: 'pool', label: '🏠 Household' },
                   ].map(o => (
                     <button
                       key={o.id}
@@ -925,7 +925,7 @@ export default function AssetModal({ asset: initialAsset, templates, allAssets: 
                 )}
                 {editing && isAdmin && !isPool && (
                   <button type="button" onClick={handleConvert} disabled={loading} className="btn-ghost px-3" title="Move into the shared pool so it survives account changes">
-                    → {workspace === 'business' ? 'Team' : 'Household'}
+                    → Household
                   </button>
                 )}
                 {editing && !template?.key && customFieldDefs.length > 0 && (

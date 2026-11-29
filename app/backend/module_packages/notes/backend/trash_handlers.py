@@ -15,7 +15,7 @@ it did before deletion — correct by accident, not because this module does
 anything with it. Fixing that pre-existing gap is out of scope here.
 """
 
-from services.file_service import ws_path
+from services.file_service import user_path
 from services.notes_service import _folder_path, _note_path, get_note, set_note_tags
 
 RECORD_TYPES = ["note", "folder"]
@@ -29,18 +29,16 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     return name, f"Notes · {path}"
 
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     path = entry["original_id"]
     record_type = entry["record_type"]
     file_ref = entry.get("file_ref")
     if not file_ref:
         raise ValueError("Trash entry is missing its file reference")
-    src = ws_path(store_user, workspace) / file_ref
+    src = user_path(store_user) / file_ref
 
     dest = (
-        _folder_path(store_user, path, workspace)
-        if record_type == "folder"
-        else _note_path(store_user, path, workspace)
+        _folder_path(store_user, path) if record_type == "folder" else _note_path(store_user, path)
     )
     if dest.exists():
         kind = "folder" if record_type == "folder" else "note"
@@ -53,14 +51,14 @@ def restore(store_user: str, workspace: str, entry: dict) -> dict:
 
     tags = (entry.get("original_location") or {}).get("tags") or {}
     for tag_path, tag_list in tags.items():
-        set_note_tags(store_user, workspace, tag_path, tag_list)
+        set_note_tags(store_user, tag_path, tag_list)
 
     if record_type == "folder":
         return {"type": "folder", "path": path}
-    return get_note(store_user, path, workspace)
+    return get_note(store_user, path)
 
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """list_trash_for_user() only ever reads from the caller's own store or
     an enabled (admin-only) pool's store; restore/browse is inherently an
     owner-side operation, not a shared-viewer one — a note someone else

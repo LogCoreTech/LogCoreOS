@@ -4,8 +4,7 @@ logic is already covered by tests/test_task_service.py; this file is about
 the router's own body logic, currently just the UX Polish Batch #4
 bulk-delete endpoint).
 
-Endpoint functions are called directly with a pre-resolved user dict and a
-plain workspace string, matching this test suite's established convention
+Endpoint functions are called directly with a pre-resolved user dict and matching this test suite's established convention
 (see test_notes_router.py/test_assets_router.py)."""
 
 import sys
@@ -38,12 +37,10 @@ def _make(title="Task", category="Work"):
 
 
 def test_bulk_delete_success(users):
-    a = add_task(_make("A"), users["alice"], "personal")
-    b = add_task(_make("B"), users["alice"], "personal")
+    a = add_task(_make("A"), users["alice"])
+    b = add_task(_make("B"), users["alice"])
 
-    result = bulk_delete_tasks(
-        BulkDeleteRequest(ids=[a["id"], b["id"]]), users["alice"], "personal"
-    )
+    result = bulk_delete_tasks(BulkDeleteRequest(ids=[a["id"], b["id"]]), users["alice"])
 
     assert set(result["deleted"]) == {a["id"], b["id"]}
     assert result["failed"] == []
@@ -52,12 +49,11 @@ def test_bulk_delete_success(users):
 
 
 def test_bulk_delete_reports_partial_failure(users):
-    a = add_task(_make("A"), users["alice"], "personal")
+    a = add_task(_make("A"), users["alice"])
 
     result = bulk_delete_tasks(
         BulkDeleteRequest(ids=[a["id"], "not-a-uuid", "11111111-1111-1111-1111-111111111111"]),
         users["alice"],
-        "personal",
     )
 
     assert result["deleted"] == [a["id"]]
@@ -67,13 +63,11 @@ def test_bulk_delete_reports_partial_failure(users):
 
 
 def test_bulk_delete_lands_in_trash(users):
-    a = add_task(_make("Trashed"), users["alice"], "personal")
+    a = add_task(_make("Trashed"), users["alice"])
 
-    bulk_delete_tasks(BulkDeleteRequest(ids=[a["id"]]), users["alice"], "personal")
+    bulk_delete_tasks(BulkDeleteRequest(ids=[a["id"]]), users["alice"])
 
     from services import trash_service
 
-    entries = trash_service.list_trash_for_user(
-        {"name": "Alice", "disabled_modules": []}, "personal"
-    )
+    entries = trash_service.list_trash_for_user({"name": "Alice", "disabled_modules": []})
     assert any(e["original_id"] == a["id"] for e in entries)

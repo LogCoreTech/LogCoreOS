@@ -1,7 +1,8 @@
-"""The agent's Brain file tools keep to the active workspace (2026-10-25).
-The business root is nested inside the personal one (USERS/{name}/Business/),
-so a personal list/read/search used to walk straight into business files, and
-write/create resolved paths against the personal root even in business."""
+"""The agent's Brain file tools never reach a user's old `Business/` folder.
+That folder (left on disk after the Business workspace was removed,
+2026-11-15) is nested inside the personal root (USERS/{name}/Business/), so a
+list/read/search/write would otherwise walk straight into it. These are
+permanent regression tests for the skip guards in agent_service."""
 
 import sys
 from pathlib import Path
@@ -22,35 +23,32 @@ def _seed():
 
 def test_personal_list_and_search_skip_business(brain):
     _seed()
-    paths = {f["path"] for f in _execute_tool("list_brain_files", {}, USER, "personal")}
+    paths = {f["path"] for f in _execute_tool("list_brain_files", {}, USER)}
     assert "Notes/home.md" in paths
     assert not any(p.startswith("Business") for p in paths)
-    hits = _execute_tool("search_brain", {"query": "business note"}, USER, "personal")
+    hits = _execute_tool("search_brain", {"query": "business note"}, USER)
     assert not hits
 
 
 def test_personal_read_cannot_reach_into_business(brain):
     _seed()
-    denied = _execute_tool("read_brain_file", {"path": "Business/Notes/work.md"}, USER, "personal")
+    denied = _execute_tool("read_brain_file", {"path": "Business/Notes/work.md"}, USER)
     assert denied == {"error": "Access denied"}
-    ok = _execute_tool("read_brain_file", {"path": "Notes/work.md"}, USER, "business")
-    assert "business note" in str(ok)
 
 
-def test_business_write_and_create_land_in_business(brain):
+def test_asking_for_the_business_workspace_does_not_open_the_old_folder(brain):
+    """A stale client still passing workspace="business" gets the personal
+    space, never the leftover Business/ folder."""
     _seed()
-    _execute_tool(
-        "write_brain_file", {"path": "Notes/work.md", "content": "updated"}, USER, "business"
-    )
-    assert "updated" in (user_path("Alice") / "Business" / "Notes" / "work.md").read_text()
-    _execute_tool("create_brain_file", {"path": "Notes/new.md", "content": "n"}, USER, "business")
-    assert (user_path("Alice") / "Business" / "Notes" / "new.md").exists()
-    assert not (user_path("Alice") / "Notes" / "new.md").exists()
+    missing = _execute_tool("read_brain_file", {"path": "Notes/work.md"}, USER)
+    assert "business note" not in str(missing)
+    _execute_tool("write_brain_file", {"path": "Notes/work.md", "content": "updated"}, USER)
+    assert (user_path("Alice") / "Business" / "Notes" / "work.md").read_text() == "business note"
 
 
 def test_personal_write_cannot_target_business_root(brain):
     _seed()
     result = _execute_tool(
-        "write_brain_file", {"path": "Business/Notes/work.md", "content": "x"}, USER, "personal"
+        "write_brain_file", {"path": "Business/Notes/work.md", "content": "x"}, USER
     )
     assert "error" in result

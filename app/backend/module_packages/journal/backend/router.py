@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from module_packages.journal.backend import service as journal_service
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services.rate_limiter import rate_limit
 
 _require_journal = require_module("journal")
@@ -33,21 +33,14 @@ class EntryTagsUpdate(BaseModel):
 
 
 @router.get("")
-def list_entries(
-    current_user: dict = Depends(_require_journal),
-    workspace: str = Depends(get_workspace),
-):
-    return journal_service.list_entries(current_user["name"], workspace)
+def list_entries(current_user: dict = Depends(_require_journal)):
+    return journal_service.list_entries(current_user["name"])
 
 
 @router.get("/{date}")
-def get_entry(
-    date: str,
-    current_user: dict = Depends(_require_journal),
-    workspace: str = Depends(get_workspace),
-):
+def get_entry(date: str, current_user: dict = Depends(_require_journal)):
     _check_date(date)
-    entry = journal_service.get_entry(current_user["name"], date, workspace)
+    entry = journal_service.get_entry(current_user["name"], date)
     return entry if entry else {"date": date, "content": ""}
 
 
@@ -56,12 +49,11 @@ def upsert_entry(
     date: str,
     req: EntryUpsert,
     current_user: dict = Depends(_require_journal),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _check_date(date)
     try:
-        return journal_service.upsert_entry(current_user["name"], date, req.content, workspace)
+        return journal_service.upsert_entry(current_user["name"], date, req.content)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -71,11 +63,10 @@ def set_entry_tags(
     date: str,
     req: EntryTagsUpdate,
     current_user: dict = Depends(_require_journal),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _check_date(date)
-    tags = journal_service.set_entry_tags(current_user["name"], date, req.tags, workspace)
+    tags = journal_service.set_entry_tags(current_user["name"], date, req.tags)
     return {"tags": tags}
 
 
@@ -83,12 +74,11 @@ def set_entry_tags(
 def delete_entry(
     date: str,
     current_user: dict = Depends(_require_journal),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _check_date(date)
     if not journal_service.delete_entry(
-        current_user["name"], date, workspace, deleted_by=current_user["name"]
+        current_user["name"], date, deleted_by=current_user["name"]
     ):
         raise HTTPException(status_code=404, detail="Entry not found")
     return {"ok": True}

@@ -30,64 +30,59 @@ def brain_path() -> Path:
 
 
 def user_path(user_name: str) -> Path:
+    """A user's (or pool pseudo-user's) base folder: brain/USERS/{name}/.
+
+    Never a path under USERS/{name}/Business/ — the Business workspace was
+    removed (2026-11-15) and those old folders stay on disk, untouched and
+    unread.
+    """
     return brain_path() / "USERS" / user_name
 
 
-def ws_path(user_name: str, workspace: str = "personal") -> Path:
-    """Return the workspace-scoped base path for a user.
-
-    "personal" → brain/USERS/{name}/   (unchanged paths — backward compat)
-    "business"  → brain/USERS/{name}/Business/
-    Pseudo-users like _household/_team always use the "personal" base.
-    """
-    base = user_path(user_name)
-    return base if workspace == "personal" else base / "Business"
+def tasks_path(user_name: str) -> Path:
+    return user_path(user_name) / "Tasks" / "tasks.json"
 
 
-def tasks_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Tasks" / "tasks.json"
+def history_path(user_name: str) -> Path:
+    return user_path(user_name) / "Tasks" / "tasks_history.json"
 
 
-def history_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Tasks" / "tasks_history.json"
+def override_path(user_name: str) -> Path:
+    return user_path(user_name) / "Tasks" / "daily_override.json"
 
 
-def override_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Tasks" / "daily_override.json"
+def events_path(user_name: str) -> Path:
+    return user_path(user_name) / "Calendar" / "events.json"
 
 
-def events_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Calendar" / "events.json"
+def goals_path(user_name: str) -> Path:
+    return user_path(user_name) / "Goals" / "goals.json"
 
 
-def goals_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Goals" / "goals.json"
+def homes_path(user_name: str) -> Path:
+    return user_path(user_name) / "Homes" / "homes.json"
 
 
-def homes_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Homes" / "homes.json"
-
-
-def tags_path(user_name: str, workspace: str = "personal") -> Path:
+def tags_path(user_name: str) -> Path:
     """Shared tag vocabulary for Goals + Tasks — one list per store (personal
     or pool), since a tag means the same thing on a goal or a task."""
-    return ws_path(user_name, workspace) / "Tags" / "tags.json"
+    return user_path(user_name) / "Tags" / "tags.json"
 
 
-def goal_progress_history_path(user_name: str, workspace: str = "personal") -> Path:
+def goal_progress_history_path(user_name: str) -> Path:
     """Daily percent-complete snapshots, one small rolling log per store —
     feeds goal_drift's stalled-progress comparison. Separate from goals.json
     itself so a high-frequency system write never contends with user edits
     to the goals themselves."""
-    return ws_path(user_name, workspace) / "Goals" / "goal_progress_history.json"
+    return user_path(user_name) / "Goals" / "goal_progress_history.json"
 
 
-def assets_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Assets" / "assets.json"
+def assets_path(user_name: str) -> Path:
+    return user_path(user_name) / "Assets" / "assets.json"
 
 
-def assets_files_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Assets" / "files"
+def assets_files_path(user_name: str) -> Path:
+    return user_path(user_name) / "Assets" / "files"
 
 
 def asset_templates_path() -> Path:
@@ -95,8 +90,6 @@ def asset_templates_path() -> Path:
 
 
 def personal_templates_path(user_name: str) -> Path:
-    # Per-user (workspace-agnostic) template store — a user's templates are usable
-    # in both their workspaces.
     return user_path(user_name) / "Assets" / "templates.json"
 
 
@@ -104,26 +97,18 @@ def automations_path(user_name: str) -> Path:
     return user_path(user_name) / "Automations" / "workflows.json"
 
 
-def system_automations_path() -> Path:
-    return brain_path() / "_system" / "automations_index.json"
-
-
 def automation_inbox_path(user_name: str) -> Path:
     """Inbox store for workflow-written reviewable items. user_name is a real
-    user (personal scope) or the _team pool pseudo-user (business scope)."""
+    user."""
     return user_path(user_name) / "Automations" / "inbox.json"
 
 
-def contacts_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Contacts" / "contacts.json"
+def contacts_path(user_name: str) -> Path:
+    return user_path(user_name) / "Contacts" / "contacts.json"
 
 
-def contact_interactions_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Contacts" / "interactions.json"
-
-
-def contact_deals_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Contacts" / "deals.json"
+def contact_interactions_path(user_name: str) -> Path:
+    return user_path(user_name) / "Contacts" / "interactions.json"
 
 
 def contact_fields_path() -> Path:
@@ -131,51 +116,46 @@ def contact_fields_path() -> Path:
     return brain_path() / "_system" / "contact_fields.json"
 
 
-def contact_pipeline_path(user_name: str, workspace: str = "personal") -> Path:
-    """Per-store customizable deal pipeline stages."""
-    return ws_path(user_name, workspace) / "Contacts" / "pipeline.json"
-
-
-def contact_photo_path(user_name: str, workspace: str, contact_id: str, ext: str) -> Path:
+def contact_photo_path(user_name: str, contact_id: str, ext: str) -> Path:
     """Uploaded profile/contact photo — one file per contact, extension varies."""
-    return ws_path(user_name, workspace) / "Contacts" / "photos" / f"{contact_id}.{ext}"
+    return user_path(user_name) / "Contacts" / "photos" / f"{contact_id}.{ext}"
 
 
-def finance_books_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Finance" / "books.json"
+def finance_books_path(user_name: str) -> Path:
+    return user_path(user_name) / "Finance" / "books.json"
 
 
-def finance_prefs_path(user_name: str, workspace: str = "personal") -> Path:
-    """Per-user, per-workspace UI preferences (currently just last-opened book)
+def finance_prefs_path(user_name: str) -> Path:
+    """Per-user UI preferences (currently just last-opened book)
     — deliberately separate from books.json so a preference write can never
     collide with a books-registry read-modify-write."""
-    return ws_path(user_name, workspace) / "Finance" / "prefs.json"
+    return user_path(user_name) / "Finance" / "prefs.json"
 
 
-def finance_book_dir(user_name: str, book_id: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Finance" / "books" / book_id
+def finance_book_dir(user_name: str, book_id: str) -> Path:
+    return user_path(user_name) / "Finance" / "books" / book_id
 
 
-def finance_tx_path(user_name: str, book_id: str, year: int, workspace: str = "personal") -> Path:
-    return finance_book_dir(user_name, book_id, workspace) / f"transactions_{year}.json"
+def finance_tx_path(user_name: str, book_id: str, year: int) -> Path:
+    return finance_book_dir(user_name, book_id) / f"transactions_{year}.json"
 
 
-def finance_rules_path(user_name: str, book_id: str, workspace: str = "personal") -> Path:
-    return finance_book_dir(user_name, book_id, workspace) / "rules.json"
+def finance_rules_path(user_name: str, book_id: str) -> Path:
+    return finance_book_dir(user_name, book_id) / "rules.json"
 
 
 def simplefin_path(user_name: str) -> Path:
-    """Per-user SimpleFIN connection secret — workspace-agnostic, admin-managed,
+    """Per-user SimpleFIN connection secret — admin-managed,
     never logged or committed. The access URL grants read-only bank data."""
     return user_path(user_name) / "Finance" / "simplefin.json"
 
 
-def dashboards_path(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Dashboards" / "dashboards.json"
+def dashboards_path(user_name: str) -> Path:
+    return user_path(user_name) / "Dashboards" / "dashboards.json"
 
 
 def dashboard_templates_path(user_name: str) -> Path:
-    # Per-user (workspace-agnostic) template store — mirrors personal_templates_path.
+    # Per-user template store — mirrors personal_templates_path.
     return user_path(user_name) / "Dashboards" / "templates.json"
 
 

@@ -6,17 +6,12 @@
 // hand-rolled-multipart precedent.
 import { BASE, get, post, put, patch, del } from '../../../lib/api'
 
-function getWorkspace() {
-  return localStorage.getItem('lc_ws') || 'personal'
-}
-
 async function uploadFile(path, file) {
   const fd = new FormData()
   fd.append('file', file)
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'X-Workspace': getWorkspace() },
     body: fd,
   })
   if (res.status === 401) {
@@ -31,11 +26,11 @@ async function uploadFile(path, file) {
 }
 
 // Fetch a protected binary (asset attachment) as a blob — <img src> can't
-// send the X-Workspace header, so images render via URL.createObjectURL.
+// send an Authorization header, so images render via URL.createObjectURL.
 async function fetchBlob(path) {
   const res = await fetch(`${BASE}${path}`, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', 'X-Workspace': getWorkspace() },
+    headers: { 'Content-Type': 'application/json' },
   })
   if (!res.ok) throw new Error('File fetch failed')
   return res.blob()

@@ -113,9 +113,9 @@ def test_update_user(brain):
 
 
 def test_system_settings_persist(brain):
-    auth_service.update_system_settings({"allow_open_registration": True})
+    auth_service.update_system_settings({"session_minutes": 1440})
     settings = auth_service.get_system_settings()
-    assert settings["allow_open_registration"] is True
+    assert settings["session_minutes"] == 1440
 
 
 # --- Account-scoped login lockout -------------------------------------------

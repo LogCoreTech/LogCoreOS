@@ -57,14 +57,13 @@ export function AuthProvider({ children }) {
         disabledModules: me.disabled_modules || [],
         poolEdit:        me.pool_edit     || [],
         timezone:        me.timezone     || 'UTC',
-        workspaces:      me.workspaces   || ['personal'],
         accentColor:     me.accent_color || null,
         darkMode:        me.dark_mode    || 'system',
         background:      me.background   || null,
         density:         me.density      || 'comfortable',
         cornerStyle:     me.corner_style || 'rounded',
-        shortcuts:       me.shortcuts    || {},
-        defaultDashboardId: me.default_dashboard_id || {},
+        shortcuts:       me.shortcuts    || [],
+        defaultDashboardId: me.default_dashboard_id || null,
         commandPaletteEnabled: me.command_palette_enabled !== false,
         commandPaletteActions: me.command_palette_actions || [],
         welcomeBackAiSummaryEnabled: me.welcome_back_ai_summary_enabled || false,
@@ -79,7 +78,6 @@ export function AuthProvider({ children }) {
       localStorage.setItem('lc_user', JSON.stringify({
         id: u.id, name: u.name, role: u.role,
         disabledModules: u.disabledModules, timezone: u.timezone,
-        workspaces: u.workspaces,
         accentColor: u.accentColor, darkMode: u.darkMode, background: u.background,
         density: u.density, cornerStyle: u.cornerStyle,
       }))
@@ -101,15 +99,19 @@ export function AuthProvider({ children }) {
     Promise.all([refreshUser(), refreshActiveModules()]).finally(() => setSessionChecked(true))
   }, [])
 
-  function login(id, name, role, disabledModules = [], timezone = 'UTC', accentColor = null, darkMode = 'system', background = null, density = 'comfortable', cornerStyle = 'rounded', workspaces = ['personal']) {
+  function login(id, name, role, disabledModules = [], timezone = 'UTC', accentColor = null, darkMode = 'system', background = null, density = 'comfortable', cornerStyle = 'rounded') {
     // Auth is handled via httpOnly cookie set by the server.
     // Only persist session/routing fields — preferences come from server and stay in memory only.
-    const u = { id, name, role, disabledModules, timezone, workspaces, accentColor, darkMode, background, density, cornerStyle }
+    const u = { id, name, role, disabledModules, timezone, accentColor, darkMode, background, density, cornerStyle }
     localStorage.setItem('lc_user', JSON.stringify({
-      id, name, role, disabledModules, timezone, workspaces,
+      id, name, role, disabledModules, timezone,
       accentColor, darkMode, background, density, cornerStyle,
     }))
     setUser(u)
+    // The first fetch happened before sign-in (and failed with 401), so load the
+    // active modules now — otherwise every module page bounces to the dashboard
+    // until the 30-second poll catches up.
+    refreshActiveModules()
     applyAccentColor(accentColor)
     applyDarkMode(darkMode, getSystemDarkPreference())
     applyBackground(background)

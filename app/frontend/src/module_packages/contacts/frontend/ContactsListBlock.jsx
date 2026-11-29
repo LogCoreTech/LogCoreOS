@@ -5,7 +5,7 @@ function Empty({ text }) {
 }
 
 // New block type (2026-08-15) — the dashboard had no general "list of
-// contacts" block before this; linked_deals/linked_assets are scoped to one
+// contacts" block before this; linked_assets is scoped to one
 // contact/asset's own related records, not a standalone contacts list.
 export default function ContactsListBlock({ data, actions, onAction }) {
   const contacts = data?.contacts || []

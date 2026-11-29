@@ -8,15 +8,15 @@ pattern (proven by Tasks/Chat/Dashboards) were both already battle-tested.
 
 module_packages/contacts/backend/router.py (1476 lines) was later split by
 concern, mirroring module_packages/finance/backend/router.py's own
-router.py/router_banking.py/router_planning.py/router_invoicing.py/
-router_sharing.py/router_transfers.py split exactly: router.py keeps core
-contact CRUD, self-contact/profile, pipeline, custom fields, CSV
-import/export, photo, and the finance cross-module read; router_deals.py
-holds interactions + deals; router_sharing.py holds access/sharing
+router.py/router_banking.py/router_planning.py/router_sharing.py/
+router_transfers.py split exactly: router.py keeps core
+contact CRUD, self-contact/profile, custom fields, CSV
+import/export, photo, and the finance cross-module read; router_interactions.py
+holds interactions (it was router_deals.py until the 2026-11-15 family-only
+conversion removed the deals pipeline); router_sharing.py holds access/sharing
 (including the member/role pickers, matching where Finance's own split put
 those same two picker endpoints) and the leave/respond-share handshake;
-router_automation.py holds the X-Automation-Token-gated n8n API, and
-router_intake.py the API-key-gated lead intake endpoint (2026-10-25).
+router_automation.py holds the X-Automation-Token-gated n8n API.
 `ModuleManifest.get_router()` only supports returning ONE router, so
 `_get_router()` below composes all four. Unlike Finance's own _get_router()
 (a fresh APIRouter with all six of its files include_router()'d into it),
@@ -24,7 +24,7 @@ Contacts' core router.py itself has to BE the combined router — it keeps
 list_contacts/create_contact at bare "" paths (relying entirely on the
 mount prefix), and FastAPI's include_router() refuses to merge a "" route
 into a router mounted with no prefix of its own ("Prefix and path cannot be
-both empty"); only router_deals.py/router_sharing.py/router_automation.py
+both empty"); only router_interactions.py/router_sharing.py/router_automation.py
 (none of which has a "" route) get include_router()'d into it. Unlike
 Finance (which has genuinely distinct per-file OpenAPI tags going back to
 before its own conversion), every Contacts endpoint always shared one
@@ -54,8 +54,7 @@ conversion, with more dependents than most:
   state, so these two tools stay core rather than moving into this
   package's own agent_tools.py (see that file's own docstring).
 - services/profile_service.py, dashboard_blocks/_actions.py,
-  dashboard_blocks/_custom_fields.py, finance_invoice_service.py,
-  finance_service.py all call it too.
+  dashboard_blocks/_custom_fields.py, finance_service.py all call it too.
 - routers/auth.py (registration self-contact linking), routers/setup.py
   (initial setup), migrations/runner.py, scheduler.py
   (run_followup_reminders), and main.py's _warm_share_index() (which
@@ -66,7 +65,7 @@ conversion, with more dependents than most:
   service staying reachable from this same core enum is expected, not a
   sign it should have moved (notes_service.py already proves this).
 
-Two dashboard blocks (linked_deals, contacts_list) are exclusively
+Two dashboard blocks (contacts_list, linked_assets) are exclusively
 Contacts' own and move into this package's dashboard_block.py, gated
 module="contacts" — as does linked_assets (a contact's reverse lookup of
 assets referencing it via a `contact`-type field, distinct from Assets'
@@ -100,7 +99,7 @@ reflexively "fixed" the same way:
   an existing precedent.
 
 No markdown Brain content exists for Contacts at all (contacts/
-interactions/deals/pipeline.json are JSON, photos are binary files under
+interactions.json are JSON, photos are binary files under
 Contacts/photos/) — same structural category as Tasks/Dashboards/Assets,
 not Notes/Chat's conditional owned_brain_paths gap. "Contacts" added to
 the unconditional structural skip sets (routers/brain.py's _ALWAYS_SKIP,
@@ -109,8 +108,8 @@ Assets' own precedent — a no-op today since there's no markdown to
 protect (list_brain_files/search_brain are hardcoded to *.md only
 regardless), but honest about what this module owns.
 
-The 6 AI agent tools (list_contacts/get_contact/create_contact/
-update_contact/log_interaction/create_deal) lived unfiltered in
+The 5 AI agent tools (list_contacts/get_contact/create_contact/
+update_contact/log_interaction) lived unfiltered in
 agent_service.py's static _USER_TOOLS list before this — the same
 enforcement-gap shape Chat's/Notes'/Dashboards'/Assets' own conversions
 each found and closed in their turn. No admin-only Contacts tool exists
@@ -156,7 +155,7 @@ _START_VALUE_FIELD = {
 }
 
 
-def _resolve_number_field(config: dict, user: dict, workspace: str) -> dict:
+def _resolve_number_field(config: dict, user: dict) -> dict:
     """Goals metric provider (2026-08-28) — a number-type custom field's
     current value vs. a target_value, defaulting to the caller's own
     self-contact when no contact_id is given (this is what "track a health
@@ -170,7 +169,7 @@ def _resolve_number_field(config: dict, user: dict, workspace: str) -> dict:
     viewer = user.get("name", "")
     if contact_id:
         found = contacts_service.find_contact(
-            viewer, user.get("role", "member"), user.get("role") == "admin", workspace, contact_id
+            viewer, user.get("role", "member"), user.get("role") == "admin", contact_id
         )
         if found is None:
             return {"current": 0, "target": None, "pct": 0}
@@ -191,7 +190,7 @@ def _resolve_number_field(config: dict, user: dict, workspace: str) -> dict:
     return {"current": current, "target": target, "pct": pct}
 
 
-def _resolve_weight(config: dict, user: dict, workspace: str) -> dict:
+def _resolve_weight(config: dict, user: dict) -> dict:
     """Goals metric provider (2026-08-29, owner ask: "the metrics for users
     personal contact data needs to be accessible for their personal goals...
     weight") — weight_kg is a built-in, always-private Contact field (see
@@ -225,8 +224,7 @@ def _get_router():
 
     from module_packages.contacts.backend import router as _core
     from module_packages.contacts.backend import router_automation as _automation
-    from module_packages.contacts.backend import router_deals as _deals
-    from module_packages.contacts.backend import router_intake as _intake
+    from module_packages.contacts.backend import router_interactions as _interactions
     from module_packages.contacts.backend import router_sharing as _sharing
 
     # Unlike Finance's own six files, Contacts' core router.py keeps
@@ -244,18 +242,17 @@ def _get_router():
     # in place) was tried and rejected: a second call in the same process
     # (e.g. a test suite building the app more than once) would re-run the
     # three include_router() calls below against the now-already-merged
-    # router, silently re-appending duplicate deals/sharing/automation
+    # router, silently re-appending duplicate interactions/sharing/automation
     # routes each time.
     combined = APIRouter()
     combined.routes.extend(_core.router.routes)
-    combined.include_router(_deals.router)
+    combined.include_router(_interactions.router)
     combined.include_router(_sharing.router)
     combined.include_router(_automation.router)
-    combined.include_router(_intake.router)
     return combined
 
 
-def _search_contacts(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_contacts(query: str, tags: list[str], user: dict) -> list[dict]:
     """Deliberately its own haystack, not a reuse of contacts_service's own
     search_contacts() (the AI tool's function, name+emails+tags only) — a
     different consumer with a narrower, already-shipped contract; widening
@@ -264,7 +261,7 @@ def _search_contacts(query: str, tags: list[str], user: dict, workspace: str) ->
 
     results = []
     contacts = contacts_service.list_visible_contacts(
-        user["name"], user.get("feature_role", "member"), user.get("role") == "admin", workspace
+        user["name"], user.get("feature_role", "member"), user.get("role") == "admin"
     )
     for c in contacts:
         own_tags = c.get("tags") or []
@@ -323,7 +320,7 @@ def _on_new_user(brain: Path, user_name: str) -> None:
 MODULE = ModuleManifest(
     id="contacts",
     display_name="Contacts",
-    description="Your address book and light CRM — contacts, interactions, deals, and your own Profile.",
+    description="Your address book — contacts, interactions, and your own Profile.",
     icon="👥",  # matches constants.js's existing nav icon and help_section's own pre-existing icon
     version="1.0.0",
     router_prefix="/api/v1/contacts",
@@ -337,10 +334,9 @@ MODULE = ModuleManifest(
         "create_contact",
         "update_contact",
         "log_interaction",
-        "create_deal",
     ],
     read_only_agent_tools=["list_contacts", "get_contact"],
-    owned_block_types=["linked_deals", "contacts_list", "linked_assets"],
+    owned_block_types=["contacts_list", "linked_assets"],
     owned_trash_types=["contact"],
     owned_metric_providers=[
         MetricProviderSpec(
@@ -383,33 +379,30 @@ MODULE = ModuleManifest(
     help_section={
         "id": "contacts",
         "icon": "👥",
-        "title": "Contacts (CRM)",
-        "blurb": "Your address book and light CRM. The Contact is the canonical person or company that Finance payees and invoice clients link back to — and every user's own Profile is now a Contact too.",
+        "title": "Contacts",
+        "blurb": "Your address book. The Contact is the canonical person or company that Finance payees link back to — and every user's own Profile is now a Contact too.",
         "howto": [
-            "Add a contact with emails, phones (with country code and extension), tags, and any admin-defined custom fields — it's shared with your household or team by default, with a \"keep this personal\" option if you'd rather it stay just yours.",
-            "Any contact can also be flipped to show up in your other workspace too, from the editor — it's still one real record, not a copy, so an edit from either tab always changes the same contact.",
-            'Your own Profile lives here as a self-contact, pinned to the top of your Contacts list labeled "ME" — visible to your whole household and team from either workspace, and it opens as a full page since there\'s a lot more on it than a typical contact.',
+            "Add a contact with emails, phones (with country code and extension), tags, and any admin-defined custom fields — it's shared with your household by default, with a \"keep this personal\" option if you'd rather it stay just yours.",
+            'Your own Profile lives here as a self-contact, pinned to the top of your Contacts list labeled "ME" — visible to your whole household, and it opens as a full page since there\'s a lot more on it than a typical contact.',
             "Upload a photo for any contact — it replaces the default icon at the top of the card.",
             'Build a work history under Career — add a role, then "Archive this role & start a new one" when it ends, keeping past roles on record like a resume. You can also add a past role directly with its own start and end dates, or edit one later — past roles list with the most recent one first.',
             "Filter the list to just people or just companies.",
             "The list sorts alphabetically by name — jump straight to a letter with the A-Z strip beside it.",
             "Tag a contact as a company and its editor switches to company fields — Locations (one or more addresses) and Hours (open/close per day) instead of personal fields like gender or career.",
             "Log interactions (calls, emails, meetings, notes) to keep a timeline for each contact.",
-            "Track opportunities on the deals pipeline (Lead → Contacted → … → Won/Lost).",
-            "Set a follow-up date on an interaction or deal to get reminded.",
+            "Set a follow-up date on an interaction to get reminded.",
             "Link two contacts as affiliated (family, a company and its people, etc.) — the link shows on both contacts' cards.",
-            'Share contacts like assets and finance — "contribute" lets someone log interactions and advance deals without editing the core record.',
-            "Delete a contact from its edit screen — your own contacts anytime, a shared household/team contact only if you're an admin.",
-            "Convert a personal contact into a shared household/team contact from its edit screen — or convert several at once from the → Household/Team button in the Contacts page toolbar, which only shows up when you have contacts eligible to convert.",
+            'Share contacts like assets and finance — "contribute" lets someone log interactions without editing the core record.',
+            "Delete a contact from its edit screen — your own contacts anytime, a shared household contact only if you're an admin.",
+            "Convert a personal contact into a shared household contact from its edit screen — or convert several at once from the → Household button in the Contacts page toolbar, which only shows up when you have contacts eligible to convert.",
             "Add Core Values as individual pills, one at a time, instead of typing them all into one field.",
-            'On your own profile, each of the Personal, Address, Career, Family, Values & Principles, and Priorities sections has a "Hide from others" toggle right next to its heading — turn one on and your household/team stops seeing that section, while you still see everything yourself.',
+            'On your own profile, each of the Personal, Address, Career, Family, Values & Principles, and Priorities sections has a "Hide from others" toggle right next to its heading — turn one on and your household stops seeing that section, while you still see everything yourself.',
         ],
         "tips": [
-            "Link a payee or an invoice client to a contact to see all their spend/receive activity in one place.",
-            "Won deals offer a shortcut to create an invoice in Finance.",
+            "Link a payee to a contact to see all your spending at and income from them in one place.",
             "Health, finances, and AI-preference fields on your own profile are always private — never visible to anyone you share your contact with, no matter what access level you grant.",
             "Nobody but you can ever be granted edit access to your own contact, even if you share it — others can only get read or contribute access.",
-            "A green or red dot on a household/team member's own contact shows whether they're currently online — click their photo to see exactly how long ago they were last seen.",
+            "A green or red dot on a household member's own contact shows whether they're currently online — click their photo to see exactly how long ago they were last seen.",
             "The section-hiding toggles on your own profile are only ever settable by you — nobody with access to your contact, even at edit level, can turn one on or off.",
         ],
         "modules": ["contacts"],

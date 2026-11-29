@@ -50,9 +50,9 @@ def test_period_range_monthly_handles_december():
 # ---------------------------------------------------------------------------
 
 
-def test_record_tokens_accumulates_personal_and_business(brain):
-    svc.record_tokens(USER, "personal", 100, 50)
-    svc.record_tokens(USER, "business", 10, 5)
+def test_record_tokens_accumulates(brain):
+    svc.record_tokens(USER, 100, 50)
+    svc.record_tokens(USER, 10, 5)
 
     data = svc._load()
     # USER isn't registered here, so it has no stored timezone and the service
@@ -61,24 +61,23 @@ def test_record_tokens_accumulates_personal_and_business(brain):
     # whenever UTC has already rolled to the next date and local hasn't.
     today = today_for_user(USER).isoformat()
     day = data["users"][USER]["days"][today]
-    assert day["personal"] == {"messages": 0, "input_tokens": 100, "output_tokens": 50}
-    assert day["business"] == {"messages": 0, "input_tokens": 10, "output_tokens": 5}
+    assert day == {"messages": 0, "input_tokens": 110, "output_tokens": 55}
 
 
 def test_record_tokens_zero_is_a_noop(brain):
-    svc.record_tokens(USER, "personal", 0, 0)
+    svc.record_tokens(USER, 0, 0)
     data = svc._load()
     assert USER not in data["users"]
 
 
 def test_record_message_only_bumps_messages(brain):
-    svc.record_message(USER, "personal")
+    svc.record_message(USER)
     data = svc._load()
-    # Same basis as test_record_tokens_accumulates_personal_and_business above.
+    # Same basis as test_record_tokens_accumulates above.
     today = today_for_user(USER).isoformat()
     day = data["users"][USER]["days"][today]
-    assert day["personal"]["messages"] == 1
-    assert day["personal"]["input_tokens"] == 0
+    assert day["messages"] == 1
+    assert day["input_tokens"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -92,14 +91,14 @@ def test_check_usage_ok_by_default(brain):
 
 def test_check_usage_blocked_for_hard_mode_over_limit(brain):
     svc.set_user_limits(USER, {"mode": "hard", "token_limit": 100})
-    svc.record_tokens(USER, "personal", 80, 80)  # 160 > 100
+    svc.record_tokens(USER, 80, 80)  # 160 > 100
     assert svc.check_usage(USER) == {"status": "blocked"}
 
 
 def test_check_usage_soft_confirm_then_accept(brain):
     svc.set_user_limits(USER, {"mode": "soft", "message_limit": 2})
-    svc.record_message(USER, "personal")
-    svc.record_message(USER, "personal")  # at limit
+    svc.record_message(USER)
+    svc.record_message(USER)  # at limit
 
     assert svc.check_usage(USER) == {"status": "soft_confirm"}
 
@@ -107,15 +106,15 @@ def test_check_usage_soft_confirm_then_accept(brain):
     assert svc.check_usage(USER) == {"status": "ok"}
 
     # A third message still counts, and the acceptance still holds this period.
-    svc.record_message(USER, "personal")
+    svc.record_message(USER)
     assert svc.check_usage(USER) == {"status": "ok"}
 
 
 def test_off_mode_never_blocked_regardless_of_limits(brain):
     svc.set_user_limits(USER, {"mode": "off", "message_limit": 1})
-    svc.record_message(USER, "personal")
-    svc.record_message(USER, "personal")
-    svc.record_message(USER, "personal")
+    svc.record_message(USER)
+    svc.record_message(USER)
+    svc.record_message(USER)
     assert svc.check_usage(USER) == {"status": "ok"}
 
 
@@ -132,21 +131,21 @@ def test_warn_and_over_escalate_once_each(brain, monkeypatch):
 
     # 8/10 = 80% -> warn (default warn_pct)
     for _ in range(8):
-        svc.record_message(USER, "personal")
+        svc.record_message(USER)
     assert notify.call_count == 1
     assert notify.call_args[0][1] == "Approaching AI usage limit"
 
     # Still under 100% -> no re-fire
-    svc.record_message(USER, "personal")  # 9/10
+    svc.record_message(USER)  # 9/10
     assert notify.call_count == 1
 
     # Cross 100% -> over, fires once
-    svc.record_message(USER, "personal")  # 10/10
+    svc.record_message(USER)  # 10/10
     assert notify.call_count == 2
     assert notify.call_args[0][1] == "AI usage limit reached"
 
     # Further usage past "over" must not re-fire
-    svc.record_message(USER, "personal")
+    svc.record_message(USER)
     assert notify.call_count == 2
 
 
@@ -156,7 +155,7 @@ def test_hard_over_notifies_admins_too(brain, monkeypatch):
     monkeypatch.setattr("services.suggestions_service.notify_user", notify)
 
     svc.set_user_limits(USER, {"mode": "hard", "message_limit": 1})
-    svc.record_message(USER, "personal")
+    svc.record_message(USER)
 
     names_notified = [c.args[0] for c in notify.call_args_list]
     assert USER in names_notified
@@ -176,8 +175,8 @@ def test_get_my_usage_off_mode(brain):
 
 def test_get_my_usage_pct_is_max_of_message_and_token_ratio(brain):
     svc.set_user_limits(USER, {"mode": "soft", "message_limit": 100, "token_limit": 1000})
-    svc.record_tokens(USER, "personal", 400, 100)  # 500/1000 = 50%
-    svc.record_message(USER, "personal")  # 1/100 = 1%
+    svc.record_tokens(USER, 400, 100)  # 500/1000 = 50%
+    svc.record_message(USER)  # 1/100 = 1%
 
     result = svc.get_my_usage(USER)
     assert result["pct"] == 50
@@ -210,7 +209,7 @@ def test_set_defaults_merges_partial_updates(brain):
 def test_per_user_limit_overrides_default(brain):
     svc.set_defaults({"token_limit": 1000})
     svc.set_user_limits(USER, {"mode": "hard", "token_limit": 50})
-    svc.record_tokens(USER, "personal", 60, 0)
+    svc.record_tokens(USER, 60, 0)
     assert svc.check_usage(USER) == {"status": "blocked"}
 
 
@@ -219,10 +218,10 @@ def test_per_user_limit_overrides_default(brain):
 # ---------------------------------------------------------------------------
 
 
-def test_get_overview_sums_personal_and_business(brain):
-    svc.record_tokens(USER, "personal", 100, 10)
-    svc.record_tokens(USER, "business", 20, 5)
-    svc.record_message(USER, "personal")
+def test_get_overview_sums_the_month(brain):
+    svc.record_tokens(USER, 100, 10)
+    svc.record_tokens(USER, 20, 5)
+    svc.record_message(USER)
 
     # record_tokens/record_message bucket by today_for_user(), not the system
     # clock's own date.today() — USER isn't a real registered user here, so
@@ -231,17 +230,15 @@ def test_get_overview_sums_personal_and_business(brain):
     # regardless of what timezone the machine running it is in.
     month = today_for_user(USER).strftime("%Y-%m")
     overview = svc.get_overview(month)
-    assert overview["personal"]["input_tokens"] == 100
-    assert overview["business"]["input_tokens"] == 20
     assert overview["total"]["input_tokens"] == 120
-    assert overview["personal"]["messages"] == 1
+    assert overview["total"]["messages"] == 1
 
 
 def test_get_user_rows_includes_every_registered_user(brain):
     create_user("member@example.com", "password123", USER)
-    svc.record_message(USER, "personal")
+    svc.record_message(USER)
 
-    # Same reasoning as test_get_overview_sums_personal_and_business above:
+    # Same reasoning as test_get_overview_sums_the_month above:
     # pin the query month to the same basis record_message() wrote under
     # instead of relying on get_user_rows()'s own date.today()-based default,
     # which disagrees with it for a few hours around UTC midnight.
@@ -249,6 +246,33 @@ def test_get_user_rows_includes_every_registered_user(brain):
     names = [r["name"] for r in rows]
     assert USER in names
     row = next(r for r in rows if r["name"] == USER)
-    assert row["personal"]["messages"] == 1
+    assert row["usage"]["messages"] == 1
     assert row["mode"] == "off"
     assert row["status"] == "off"
+
+
+def test_a_day_recorded_before_the_business_workspace_was_removed_still_counts(brain):
+    """Old days hold separate personal/business buckets; both are the person's
+    usage, and recording today folds a pre-removal bucket into the flat shape."""
+    today = today_for_user(USER).isoformat()
+    data = svc._load()
+    data["users"][USER] = {
+        **svc._new_user(),
+        "days": {
+            today: {
+                "personal": {"messages": 1, "input_tokens": 100, "output_tokens": 10},
+                "business": {"messages": 2, "input_tokens": 20, "output_tokens": 5},
+            }
+        },
+    }
+    svc._save(data)
+
+    month = today[:7]
+    assert svc.get_overview(month)["total"] == {
+        "messages": 3,
+        "input_tokens": 120,
+        "output_tokens": 15,
+    }
+    svc.record_message(USER)
+    day = svc._load()["users"][USER]["days"][today]
+    assert day == {"messages": 4, "input_tokens": 120, "output_tokens": 15}

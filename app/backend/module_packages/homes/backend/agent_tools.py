@@ -75,12 +75,12 @@ TOOL_SCHEMAS = [
 ]
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_homes":
-        return homes_service.list_homes(user["name"], workspace)
+        return homes_service.list_homes(user["name"])
 
     if name == "get_home":
-        home = homes_service.get_home(user["name"], inputs["home_id"], workspace)
+        home = homes_service.get_home(user["name"], inputs["home_id"])
         if home is None:
             return {"error": f"Home {inputs['home_id']!r} not found"}
         return home
@@ -89,7 +89,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         payload = {k: v for k, v in inputs.items()}
         payload["created_by"] = user["name"]
         try:
-            return homes_service.create_home(user["name"], payload, workspace)
+            return homes_service.create_home(user["name"], payload)
         except ValueError as exc:
             return {"error": str(exc)}
 
@@ -97,7 +97,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         home_id = inputs["home_id"]
         updates = {k: v for k, v in inputs.items() if k != "home_id"}
         try:
-            result = homes_service.update_home(user["name"], home_id, updates, workspace)
+            result = homes_service.update_home(user["name"], home_id, updates)
         except ValueError as exc:
             return {"error": str(exc)}
         if result is None:
@@ -105,9 +105,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         return result
 
     if name == "delete_home":
-        if not homes_service.delete_home(
-            user["name"], inputs["home_id"], workspace, deleted_by=user["name"]
-        ):
+        if not homes_service.delete_home(user["name"], inputs["home_id"], deleted_by=user["name"]):
             return {"error": f"Home {inputs['home_id']!r} not found"}
         return {"deleted": True}
 

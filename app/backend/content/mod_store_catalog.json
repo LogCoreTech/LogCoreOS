@@ -35,7 +35,7 @@
     {
       "id": "automations",
       "name": "n8n Automation",
-      "description": "Run background workflows with n8n, and review what they surface in a built-in Inbox.",
+      "description": "Optional: run background workflows with n8n, and review what they surface in a built-in Inbox.",
       "category": "general",
       "icon": "⚙️",
       "status": "available"
@@ -57,17 +57,9 @@
       "status": "available"
     },
     {
-      "id": "team",
-      "name": "Team",
-      "description": "A shared pool of tasks and events for your business team.",
-      "category": "business",
-      "icon": "🧑‍🤝‍🧑",
-      "status": "available"
-    },
-    {
       "id": "notes",
       "name": "Notes",
-      "description": "Markdown notes organized in folders, shareable with people or a household/team pool.",
+      "description": "Markdown notes organized in folders, shareable with people or the household.",
       "category": "general",
       "icon": "📝",
       "status": "available"
@@ -91,7 +83,7 @@
     {
       "id": "contacts",
       "name": "Contacts",
-      "description": "Your address book and light CRM — contacts, interactions, deals, and your own Profile.",
+      "description": "Your address book — contacts, interactions, and your own Profile.",
       "category": "general",
       "icon": "👥",
       "status": "available"
@@ -99,7 +91,7 @@
     {
       "id": "finance",
       "name": "Finance",
-      "description": "Personal and business finances: books, accounts, transactions, bank sync, budgets, and invoicing.",
+      "description": "Household finances: books, accounts, transactions, bank sync, budgets, and recurring bills.",
       "category": "general",
       "icon": "💵",
       "status": "available"
@@ -111,14 +103,6 @@
       "category": "general",
       "icon": "🎯",
       "status": "available"
-    },
-    {
-      "id": "field_ops",
-      "name": "Field Ops",
-      "description": "Subdivisions, lots, phase scheduling, and mobile SmartForm checklists for residential trade subcontractors.",
-      "category": "business",
-      "icon": "🚧",
-      "status": "coming_soon"
     }
   ]
 }

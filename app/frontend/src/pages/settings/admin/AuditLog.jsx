@@ -11,7 +11,6 @@ const ACTION_LABELS = {
   'user.2fa_enrolled': 'Enabled two-factor authentication',
   'user.2fa_disabled': 'Disabled two-factor authentication',
   'user.2fa_admin_reset': "Reset a user's two-factor authentication",
-  'api_key.create': 'Created integration key',
   'api_key.invite': 'Set up MCP access',
   'api_key.accept': 'Accepted MCP access',
   'api_key.decline': 'Declined MCP access',

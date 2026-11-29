@@ -2,8 +2,8 @@
 
 Templates live instance-wide in brain/_system/asset_templates.json (admin-only writes)
 so every viewer and n8n workflow sees the same field structure. Asset records live
-per user per workspace in ws_path/Assets/assets.json; pool objects live under the
-_household/_team pseudo-users so they survive account deletion. Attachment files are
+per user in {user_path}/Assets/assets.json; pool objects live under the
+the _household pseudo-user so they survive account deletion. Attachment files are
 stored as Assets/files/{asset_id}/{attachment_id}.{ext} — disk names are never
 user-controlled.
 """
@@ -72,9 +72,9 @@ _HISTORY_CAP = 50
 # What a "contribute"-level user may ADD to an asset (per-share/contributor caps).
 CONTRIBUTE_ADDS = {"comments", "files", "children"}
 
-# Pool pseudo-user per workspace. Pool stores always use the personal base path.
-POOL_USERS = {"personal": "_household", "business": "_team"}
-POOL_LABEL = {"_household": "household", "_team": "team"}
+# The household pool pseudo-user.
+POOL_USER = "_household"
+POOL_LABEL = {"_household": "household"}
 
 
 def _now_iso(user_name: str) -> str:
@@ -90,7 +90,7 @@ def _now_iso(user_name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-# Per-(store_user, workspace) lock, held across a full load-mutate-save cycle.
+# Per-store lock, held across a full load-mutate-save cycle.
 # Originally added to update_access() and _apply_share_response() (fixed
 # 2026-09-07) — same unlocked race as auth.json's role-update bug: an admin
 # revoking one target's access could have that change silently reverted by a
@@ -102,21 +102,20 @@ def _now_iso(user_name: str) -> str:
 # escalation bug — is a separate fix (see the sharing audit's own consolidation
 # item). This file's other ~18 _save() call sites had the same theoretical
 # exposure; all of them were migrated to the same lock (2026-09-16, R8).
-_assets_locks: dict[tuple[str, str], threading.Lock] = {}
+_assets_locks: dict[str, threading.Lock] = {}
 _assets_locks_guard = threading.Lock()
 
 
-def _assets_lock(store_user: str, workspace: str) -> threading.Lock:
-    key = (store_user, workspace)
+def _assets_lock(store_user: str) -> threading.Lock:
     with _assets_locks_guard:
-        if key not in _assets_locks:
-            _assets_locks[key] = threading.Lock()
-        return _assets_locks[key]
+        if store_user not in _assets_locks:
+            _assets_locks[store_user] = threading.Lock()
+        return _assets_locks[store_user]
 
 
 @contextlib.contextmanager
-def _assets_locks_for(*keys: tuple[str, str]):
-    """Acquire the per-store locks for MULTIPLE (store_user, workspace) keys at
+def _assets_locks_for(*keys: str):
+    """Acquire the per-store locks for MULTIPLE stores at
     once — for the few mutators (convert_to_pool, transfer_ownership) that
     read-modify-write two different stores' assets.json in one call. Keys are
     deduped (a plain threading.Lock isn't reentrant — locking the same key
@@ -126,32 +125,29 @@ def _assets_locks_for(*keys: tuple[str, str]):
     (e.g. a transfer A→B racing a transfer B→A) can never deadlock each other."""
     with contextlib.ExitStack() as stack:
         for key in sorted(set(keys)):
-            stack.enter_context(_assets_lock(*key))
+            stack.enter_context(_assets_lock(key))
         yield
 
 
-def _load(store_user: str, workspace: str = "personal") -> dict:
-    return read_json(assets_path(store_user, workspace), default={"assets": []})
+def _load(store_user: str) -> dict:
+    return read_json(assets_path(store_user), default={"assets": []})
 
 
-def _save(store_user: str, workspace: str, data: dict) -> None:
-    write_json(assets_path(store_user, workspace), data)
+def _save(store_user: str, data: dict) -> None:
+    write_json(assets_path(store_user), data)
 
 
-def list_assets(store_user: str, workspace: str = "personal") -> list[dict]:
-    return _load(store_user, workspace).get("assets", [])
+def list_assets(store_user: str) -> list[dict]:
+    return _load(store_user).get("assets", [])
 
 
-def get_asset(store_user: str, asset_id: str, workspace: str = "personal") -> dict | None:
-    return next((a for a in list_assets(store_user, workspace) if a["id"] == asset_id), None)
+def get_asset(store_user: str, asset_id: str) -> dict | None:
+    return next((a for a in list_assets(store_user) if a["id"] == asset_id), None)
 
 
-def _all_stores() -> list[tuple[str, str]]:
-    stores: list[tuple[str, str]] = []
-    for u in list_users():
-        stores.append((u["name"], "personal"))
-        stores.append((u["name"], "business"))
-    stores.extend([("_household", "personal"), ("_team", "personal")])
+def _all_stores() -> list[str]:
+    stores = [u["name"] for u in list_users()]
+    stores.append(POOL_USER)
     return stores
 
 
@@ -257,7 +253,7 @@ def _resolve_grant(entries: list[dict], viewer: str, group: str) -> tuple[str | 
 
 
 def _share_access(
-    asset: dict, by_id: dict[str, dict], viewer: str, workspace: str
+    asset: dict, by_id: dict[str, dict], viewer: str
 ) -> tuple[str | None, dict | None]:
     """Best share grant on THIS node (per-node, not inherited), resolved by
     specificity — see _resolve_grant. Returns (access, caps).
@@ -266,7 +262,7 @@ def _share_access(
     viewers who accepted. A legacy entry (no `accepted` key) is open to whoever the
     target resolves to — keeps pre-Phase-2 shares working until re-shared.
     """
-    group = "team" if workspace == "business" else "household"
+    group = "household"
     personal: list[dict] = []
     grouped: list[dict] = []
     for share in asset.get("shared_with") or []:
@@ -279,14 +275,12 @@ def _share_access(
     return _resolve_grant(personal or grouped, viewer, group)
 
 
-def _contributor_caps(
-    asset: dict, viewer: str, workspace: str, named_only: bool = False
-) -> dict | None:
+def _contributor_caps(asset: dict, viewer: str, named_only: bool = False) -> dict | None:
     """Resolve pool-asset contributor caps for a viewer (no handshake — pool
-    assets are already workspace-visible). A by-name entry beats group entries.
+    assets are already household-visible). A by-name entry beats group entries.
     named_only=True considers only by-name entries — used to decide whether a
     pool_edit manager is downgraded to contribute on this specific asset."""
-    group = "team" if workspace == "business" else "household"
+    group = "household"
     personal = [c for c in asset.get("contributors") or [] if c.get("target") == viewer]
     grouped = (
         []
@@ -304,15 +298,9 @@ def _all_user_names() -> list[str]:
 
 
 def _resolve_targets(target: str) -> list[str]:
-    """Expand a share target (user | 'team' | 'household' | role) to member names."""
+    """Expand a share target (user | 'household' | role) to member names."""
     if target == "household":
         return _all_user_names()
-    if target == "team":
-        return [
-            u["name"]
-            for u in list_users()
-            if "business" in (get_user_by_name(u["name"]) or {}).get("workspaces", ["personal"])
-        ]
     from services.features_service import load_features
 
     if target in (load_features().get("roles") or {}):
@@ -355,10 +343,9 @@ def _notify_share_targets(
 def create_asset(
     store_user: str,
     data: dict,
-    workspace: str = "personal",
     created_by: str = "",
 ) -> dict:
-    with _assets_lock(store_user, workspace):
+    with _assets_lock(store_user):
         # Resolve template by id (global or personal) or the legacy global key —
         # optional (owner ask, 2026-08-17: standalone assets, mirroring how a
         # Dashboard can start blank instead of from a template). No template_id/
@@ -385,7 +372,7 @@ def create_asset(
         # for a templated asset, where it's never consulted by _validate_fields).
         custom_field_defs = _validate_field_defs(data.get("custom_field_defs") or [])
 
-        store = _load(store_user, workspace)
+        store = _load(store_user)
         parent_id = data.get("parent_id")
         parent = (
             next((a for a in store["assets"] if a["id"] == parent_id), None) if parent_id else None
@@ -437,13 +424,13 @@ def create_asset(
         }
         _push_history(asset, created_by, "create")
         store["assets"].append(asset)
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         if inherited_shares:  # child carries an audience → refresh the share index
-            assets_index.reindex_owner(store_user, workspace)
+            assets_index.reindex_owner(store_user)
         if asset["tags"]:
             from services.tags_service import register_tags
 
-            register_tags(store_user, workspace, asset["tags"])
+            register_tags(store_user, asset["tags"])
         return asset
 
 
@@ -451,11 +438,10 @@ def update_asset(
     store_user: str,
     asset_id: str,
     updates: dict,
-    workspace: str = "personal",
     by: str = "",
 ) -> dict | None:
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _assets_lock(store_user):
+        store = _load(store_user)
         by_id = _by_id(store["assets"])
         asset = by_id.get(asset_id)
         if asset is None:
@@ -520,17 +506,15 @@ def update_asset(
         if changes:
             asset["updated_at"] = _now_iso(by or store_user)
             _push_history(asset, by, "update", changes)
-            _save(store_user, workspace, store)
+            _save(store_user, store)
             if updates.get("tags"):
                 from services.tags_service import register_tags
 
-                register_tags(store_user, workspace, asset["tags"])
+                register_tags(store_user, asset["tags"])
         return asset
 
 
-def attach_template(
-    store_user: str, asset_id: str, template_id: str, workspace: str = "personal", by: str = ""
-) -> dict | None:
+def attach_template(store_user: str, asset_id: str, template_id: str, by: str = "") -> dict | None:
     """Retroactively attach a real Template to a currently-blank asset — the
     second half of "Save as template" (2026-08-18, owner: "it also would
     need a convert to template button as well"). The router creates the
@@ -545,8 +529,8 @@ def attach_template(
     checks rather than trusting they already match (the template WAS built
     from these same defs, but a mismatch should still surface as an error,
     not silently corrupt the asset)."""
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _assets_lock(store_user):
+        store = _load(store_user)
         by_id = _by_id(store["assets"])
         asset = by_id.get(asset_id)
         if asset is None:
@@ -566,11 +550,11 @@ def attach_template(
         _push_history(
             asset, by, "attach_template", {"template_id": [old_template_id, template["id"]]}
         )
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         return asset
 
 
-def _comment_audience(store_user: str, asset: dict, asset_workspace: str) -> set[str]:
+def _comment_audience(store_user: str, asset: dict) -> set[str]:
     """Everyone with edit-level standing on the asset: the owner and accepted
     edit-share users for personal assets; admins + pool_edit grantees for pool
     assets. Comment notifications go to this set (minus the author)."""
@@ -593,23 +577,16 @@ def _comment_audience(store_user: str, asset: dict, asset_workspace: str) -> set
     return audience
 
 
-def add_comment(
-    store_user: str,
-    asset_id: str,
-    text: str,
-    workspace: str = "personal",
-    by: str = "",
-    asset_workspace: str = "personal",
-) -> dict | None:
+def add_comment(store_user: str, asset_id: str, text: str, by: str = "") -> dict | None:
     """Append an attributed comment to the asset's log (cap MAX_COMMENTS, oldest
     trimmed) and notify edit-level users with a jump-to-asset action."""
-    with _assets_lock(store_user, workspace):
+    with _assets_lock(store_user):
         text = (text or "").strip()
         if not text:
             raise ValueError("Comment text is required")
         if len(text) > MAX_COMMENT_LEN:
             raise ValueError(f"Comment too long (max {MAX_COMMENT_LEN} characters)")
-        store = _load(store_user, workspace)
+        store = _load(store_user)
         by_id = _by_id(store["assets"])
         asset = by_id.get(asset_id)
         if asset is None:
@@ -626,35 +603,31 @@ def add_comment(
         comments.append(comment)
         asset["comments"] = comments[-MAX_COMMENTS:]
         asset["updated_at"] = _now_iso(by or store_user)
-        _save(store_user, workspace, store)
-        _notify_comment(store_user, asset, comment, asset_workspace, by_id)
+        _save(store_user, store)
+        _notify_comment(store_user, asset, comment, by_id)
         return comment
 
 
-def set_comments_hidden(
-    store_user: str, asset_id: str, hidden: bool, workspace: str = "personal", by: str = ""
-) -> dict | None:
+def set_comments_hidden(store_user: str, asset_id: str, hidden: bool, by: str = "") -> dict | None:
     """Owner/manager toggle: hide the comments section for ALL users (data kept)."""
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _assets_lock(store_user):
+        store = _load(store_user)
         asset = _by_id(store["assets"]).get(asset_id)
         if asset is None:
             return None
         asset["comments_hidden"] = bool(hidden)
         asset["updated_at"] = _now_iso(by or store_user)
         _push_history(asset, by, "comments_off" if hidden else "comments_on")
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         return asset
 
 
-def _notify_comment(
-    store_user: str, asset: dict, comment: dict, asset_workspace: str, by_id: dict
-) -> None:
+def _notify_comment(store_user: str, asset: dict, comment: dict, by_id: dict) -> None:
     from services import suggestions_service
 
     author = comment.get("by") or ""
     snippet = comment["text"][:140] + ("…" if len(comment["text"]) > 140 else "")
-    for name in sorted(_comment_audience(store_user, asset, asset_workspace) - {author}):
+    for name in sorted(_comment_audience(store_user, asset) - {author}):
         if _muted_node(name, asset["id"], by_id):
             continue
         try:
@@ -710,12 +683,10 @@ def _muted_node(user_name: str, asset_id: str, by_id: dict) -> str | None:
     return None
 
 
-def comment_mute_state(
-    user_name: str, store_user: str, asset_id: str, workspace: str = "personal"
-) -> dict:
+def comment_mute_state(user_name: str, store_user: str, asset_id: str) -> dict:
     """Effective mute state for the bell popup: muted (self or via ancestor),
     plus which node carries the mute so the UI can explain it."""
-    by_id = _by_id(list_assets(store_user, workspace))
+    by_id = _by_id(list_assets(store_user))
     via = _muted_node(user_name, asset_id, by_id)
     return {
         "muted": via is not None,
@@ -725,11 +696,9 @@ def comment_mute_state(
     }
 
 
-def delete_comment(
-    store_user: str, asset_id: str, comment_id: str, workspace: str = "personal"
-) -> bool:
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+def delete_comment(store_user: str, asset_id: str, comment_id: str) -> bool:
+    with _assets_lock(store_user):
+        store = _load(store_user)
         asset = _by_id(store["assets"]).get(asset_id)
         if asset is None:
             return False
@@ -738,13 +707,13 @@ def delete_comment(
         if len(kept) == len(comments):
             return False
         asset["comments"] = kept
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         return True
 
 
-def count_active_descendants(store_user: str, asset_id: str, workspace: str = "personal") -> int:
+def count_active_descendants(store_user: str, asset_id: str) -> int:
     """Non-archived descendants (excludes the node itself) — drives the archive prompt."""
-    assets = list_assets(store_user, workspace)
+    assets = list_assets(store_user)
     ids = collect_subtree_ids(assets, asset_id) - {asset_id}
     return sum(1 for a in assets if a["id"] in ids and not a.get("archived"))
 
@@ -753,12 +722,11 @@ def set_archived(
     store_user: str,
     asset_id: str,
     archived: bool,
-    workspace: str = "personal",
     by: str = "",
     cascade: bool = False,
 ) -> dict | None:
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _assets_lock(store_user):
+        store = _load(store_user)
         by_id = _by_id(store["assets"])
         asset = by_id.get(asset_id)
         if asset is None:
@@ -773,15 +741,13 @@ def set_archived(
                 _push_history(node, by, "archive" if archived else "unarchive")
                 changed = True
         if changed:
-            _save(store_user, workspace, store)
+            _save(store_user, store)
         return asset
 
 
-def delete_asset(
-    store_user: str, asset_id: str, workspace: str = "personal", deleted_by: str = ""
-) -> bool:
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+def delete_asset(store_user: str, asset_id: str, deleted_by: str = "") -> bool:
+    with _assets_lock(store_user):
+        store = _load(store_user)
         asset = next((a for a in store["assets"] if a["id"] == asset_id), None)
         if asset is None:
             return False
@@ -797,7 +763,6 @@ def delete_asset(
         title, subtitle = trash_handlers.describe("asset", asset)
         trash_service.soft_delete(
             store_user=store_user,
-            workspace=workspace,
             module="assets",
             record_type="asset",
             original_id=asset_id,
@@ -805,37 +770,34 @@ def delete_asset(
             deleted_by=deleted_by,
             title=title,
             subtitle=subtitle,
-            move_path=assets_files_path(store_user, workspace) / asset_id,
+            move_path=assets_files_path(store_user) / asset_id,
         )
 
         store["assets"] = [a for a in store["assets"] if a["id"] != asset_id]
-        _save(store_user, workspace, store)
-        assets_index.reindex_owner(store_user, workspace)
+        _save(store_user, store)
+        assets_index.reindex_owner(store_user)
         return True
 
 
 def update_access(
     store_user: str,
     asset_id: str,
-    workspace: str = "personal",
     shared_with: list[dict] | None = None,
     hidden_from: list[str] | None = None,
     contributors: list[dict] | None = None,
     by: str = "",
-    asset_workspace: str = "personal",
     cascade: bool = True,
 ) -> dict | None:
     """Replace shared_with / hidden_from / contributors on the node (and, when
-    cascade, on all descendants). asset_workspace is the workspace the asset
-    logically belongs to (pool stores are physically 'personal')."""
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    cascade, on all descendants)."""
+    with _assets_lock(store_user):
+        store = _load(store_user)
         asset = _by_id(store["assets"]).get(asset_id)
         if asset is None:
             return None
 
-        group = "team" if asset_workspace == "business" else "household"
-        valid_targets = {"team", "household"} | set((_load_features_roles()))
+        group = "household"
+        valid_targets = {"household"} | set((_load_features_roles()))
 
         # Preserve the `accepted` list per target from the current entries, and detect
         # which targets are NEW (only those trigger accept/decline request notifications).
@@ -882,7 +844,7 @@ def update_access(
             cleaned_hidden = list(dict.fromkeys(hidden_from))
 
         # Contributors — pool-asset capability grants (no handshake; pool is already
-        # workspace-visible). Targets: the workspace group or a named user.
+        # household-visible). Targets: the household group or a named user.
         cleaned_contributors: list[dict] | None = None
         if contributors is not None:
             cleaned_contributors = []
@@ -909,8 +871,8 @@ def update_access(
             node["updated_at"] = _now_iso(by or store_user)
             _push_history(node, by, "access_update")
 
-        _save(store_user, workspace, store)
-        assets_index.reindex_owner(store_user, workspace)
+        _save(store_user, store)
+        assets_index.reindex_owner(store_user)
 
         # Send accept/decline requests to members of newly-added targets (not the owner,
         # not anyone who already accepted).
@@ -926,7 +888,7 @@ def update_access(
                 by or store_user,
                 "asset_share",
                 asset.get("name", "an item"),
-                {"owner": store_user, "workspace": workspace, "asset_id": asset_id},
+                {"owner": store_user, "asset_id": asset_id},
             )
         return asset
 
@@ -937,13 +899,11 @@ def _load_features_roles() -> list[str]:
     return list((load_features().get("roles") or {}).keys())
 
 
-def _apply_share_response(
-    store_user: str, asset_id: str, viewer: str, accept: bool, workspace: str = "personal"
-) -> bool:
+def _apply_share_response(store_user: str, asset_id: str, viewer: str, accept: bool) -> bool:
     """Add/remove `viewer` in the `accepted` list of every node in the shared subtree
     that carries a request-based share. Returns True if anything changed."""
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+    with _assets_lock(store_user):
+        store = _load(store_user)
         changed = False
         for aid in collect_subtree_ids(store["assets"], asset_id):
             node = _by_id(store["assets"]).get(aid)
@@ -954,8 +914,8 @@ def _apply_share_response(
             )
             changed = changed or node_changed
         if changed:
-            _save(store_user, workspace, store)
-            assets_index.reindex_owner(store_user, workspace)
+            _save(store_user, store)
+            assets_index.reindex_owner(store_user)
         return changed
 
 
@@ -975,13 +935,11 @@ def _respond_shares(shares: list[dict], viewer: str, accept: bool) -> tuple[list
 
 
 def respond_to_asset_share(viewer: str, payload: dict, accept: bool) -> bool:
-    return _apply_share_response(
-        payload["owner"], payload["asset_id"], viewer, accept, payload.get("workspace", "personal")
-    )
+    return _apply_share_response(payload["owner"], payload["asset_id"], viewer, accept)
 
 
-def leave_asset_share(viewer: str, owner: str, asset_id: str, workspace: str = "personal") -> bool:
-    return _apply_share_response(owner, asset_id, viewer, False, workspace)
+def leave_asset_share(viewer: str, owner: str, asset_id: str) -> bool:
+    return _apply_share_response(owner, asset_id, viewer, False)
 
 
 # ---------------------------------------------------------------------------
@@ -991,21 +949,20 @@ def leave_asset_share(viewer: str, owner: str, asset_id: str, workspace: str = "
 
 def list_visible(
     viewer: str,
-    workspace: str = "personal",
     include_archived: bool = False,
     is_admin: bool = False,
     pool_edit: tuple | list = (),
     viewer_role: str = "",
 ) -> list[dict]:
-    """Own assets + workspace pool assets + assets shared to the viewer."""
+    """Own assets + household pool assets + assets shared to the viewer."""
     result: list[dict] = []
 
-    own = list_assets(viewer, workspace)
+    own = list_assets(viewer)
     for asset in own:
         if include_archived or not _is_archived(asset):
             result.append(asset)
 
-    pool_user = POOL_USERS[workspace]
+    pool_user = POOL_USER
     pool_label = POOL_LABEL[pool_user]
     pool_assets = list_assets(pool_user)
     pool_by_id = _by_id(pool_assets)
@@ -1018,11 +975,11 @@ def list_visible(
         # A by-name contributor entry is more specific than the blanket
         # pool_edit grant — it downgrades a (non-admin) manager to contribute
         # on this asset. Group entries never downgrade managers.
-        named = None if is_admin else _contributor_caps(asset, viewer, workspace, named_only=True)
+        named = None if is_admin else _contributor_caps(asset, viewer, named_only=True)
         asset_edit = can_edit_pool and named is None
         entry = {**asset, "_owner": pool_label, "_access": "edit" if asset_edit else "read"}
         if not asset_edit:
-            caps = named if named is not None else _contributor_caps(asset, viewer, workspace)
+            caps = named if named is not None else _contributor_caps(asset, viewer)
             if caps is not None:
                 entry["_access"] = "contribute"
                 entry["_caps"] = caps
@@ -1030,15 +987,15 @@ def list_visible(
 
     # Only owners who actually share with this viewer (share index routing) —
     # avoids scanning every user's file on each request.
-    for owner in assets_index.sharers_for(viewer, workspace):
+    for owner in assets_index.sharers_for(viewer):
         if owner == viewer:
             continue
-        theirs = list_assets(owner, workspace)
+        theirs = list_assets(owner)
         theirs_by_id = _by_id(theirs)
         for asset in theirs:
             if _is_hidden_from(asset, theirs_by_id, viewer, viewer_role):
                 continue
-            access, caps = _share_access(asset, theirs_by_id, viewer, workspace)
+            access, caps = _share_access(asset, theirs_by_id, viewer)
             if access is None:
                 continue
             if not include_archived and _is_archived(asset):
@@ -1066,7 +1023,6 @@ def asset_links_contact(asset: dict, template: dict | None, contact_id: str) -> 
 
 def list_assets_for_contact(
     viewer: str,
-    workspace: str,
     contact_id: str,
     is_admin: bool = False,
     pool_edit: tuple | list = (),
@@ -1076,9 +1032,7 @@ def list_assets_for_contact(
     template field. Compact records for the contact References section."""
     results: list[dict] = []
     visible = attach_templates(
-        list_visible(
-            viewer, workspace, is_admin=is_admin, pool_edit=pool_edit, viewer_role=viewer_role
-        )
+        list_visible(viewer, is_admin=is_admin, pool_edit=pool_edit, viewer_role=viewer_role)
     )
     for a in visible:
         tmpl = a.get("_template") or {}
@@ -1097,7 +1051,6 @@ def list_assets_for_contact(
 
 def find_asset(
     viewer: str,
-    workspace: str,
     asset_id: str,
     is_admin: bool = False,
     pool_edit: tuple | list = (),
@@ -1105,15 +1058,14 @@ def find_asset(
 ) -> dict | None:
     """Locate an asset across own → pool → sharing owners, with viewer permissions.
 
-    Returns {store, store_workspace, asset, relation, can_edit, can_manage,
+    Returns {store, asset, relation, can_edit, can_manage,
     can_delete, can_contribute} — can_contribute is the caps dict for a
     contribute-level viewer, else None. None result = doesn't exist / hidden.
     """
-    own = get_asset(viewer, asset_id, workspace)
+    own = get_asset(viewer, asset_id)
     if own is not None:
         return {
             "store": viewer,
-            "store_workspace": workspace,
             "asset": own,
             "relation": "own",
             "can_edit": True,
@@ -1122,7 +1074,7 @@ def find_asset(
             "can_contribute": None,
         }
 
-    pool_user = POOL_USERS[workspace]
+    pool_user = POOL_USER
     pool_assets = list_assets(pool_user)
     pool_by_id = _by_id(pool_assets)
     pool_asset = pool_by_id.get(asset_id)
@@ -1131,15 +1083,12 @@ def find_asset(
             return None
         # By-name contributor entry downgrades a (non-admin) pool_edit manager
         # to contribute on this asset — see list_visible for the rationale.
-        named = (
-            None if is_admin else _contributor_caps(pool_asset, viewer, workspace, named_only=True)
-        )
+        named = None if is_admin else _contributor_caps(pool_asset, viewer, named_only=True)
         can_edit = (is_admin or POOL_LABEL[pool_user] in (pool_edit or [])) and (
             is_admin or named is None
         )
         return {
             "store": pool_user,
-            "store_workspace": "personal",
             "asset": pool_asset,
             "relation": "pool",
             "can_edit": can_edit,
@@ -1148,28 +1097,25 @@ def find_asset(
             "can_contribute": (
                 None
                 if can_edit
-                else (
-                    named if named is not None else _contributor_caps(pool_asset, viewer, workspace)
-                )
+                else (named if named is not None else _contributor_caps(pool_asset, viewer))
             ),
         }
 
-    for owner in assets_index.sharers_for(viewer, workspace):
+    for owner in assets_index.sharers_for(viewer):
         if owner == viewer:
             continue
-        theirs = list_assets(owner, workspace)
+        theirs = list_assets(owner)
         theirs_by_id = _by_id(theirs)
         asset = theirs_by_id.get(asset_id)
         if asset is None:
             continue
         if _is_hidden_from(asset, theirs_by_id, viewer, viewer_role):
             return None
-        access, caps = _share_access(asset, theirs_by_id, viewer, workspace)
+        access, caps = _share_access(asset, theirs_by_id, viewer)
         if access is None:
             return None
         return {
             "store": owner,
-            "store_workspace": workspace,
             "asset": asset,
             "relation": "shared",
             "can_edit": access == "edit",
@@ -1180,11 +1126,11 @@ def find_asset(
     return None
 
 
-def convert_to_pool(owner: str, asset_id: str, workspace: str = "personal", by: str = "") -> dict:
-    """Move an asset subtree (records + attachment dirs) into the workspace pool store."""
-    pool_user = POOL_USERS[workspace]
-    with _assets_locks_for((owner, workspace), (pool_user, "personal")):
-        store = _load(owner, workspace)
+def convert_to_pool(owner: str, asset_id: str, by: str = "") -> dict:
+    """Move an asset subtree (records + attachment dirs) into the household pool store."""
+    pool_user = POOL_USER
+    with _assets_locks_for(owner, pool_user):
+        store = _load(owner)
         if not any(a["id"] == asset_id for a in store["assets"]):
             raise ValueError("Asset not found")
 
@@ -1200,12 +1146,12 @@ def convert_to_pool(owner: str, asset_id: str, workspace: str = "personal", by: 
 
         pool_store = _load(pool_user)
         pool_store["assets"].extend(moving)
-        _save(owner, workspace, store)
-        _save(pool_user, "personal", pool_store)
+        _save(owner, store)
+        _save(pool_user, pool_store)
         # subtree left the owner's store (shares stripped) → refresh their index entry
-        assets_index.reindex_owner(owner, workspace)
+        assets_index.reindex_owner(owner)
 
-        src_base = assets_files_path(owner, workspace)
+        src_base = assets_files_path(owner)
         dst_base = assets_files_path(pool_user)
         for moved_id in ids:
             src = src_base / moved_id
@@ -1216,11 +1162,9 @@ def convert_to_pool(owner: str, asset_id: str, workspace: str = "personal", by: 
         return next(a for a in moving if a["id"] == asset_id)
 
 
-def transfer_ownership(
-    owner: str, asset_id: str, workspace: str = "personal", *, new_owner: str, by: str = ""
-) -> dict:
+def transfer_ownership(owner: str, asset_id: str, new_owner: str, by: str = "") -> dict:
     """Move an asset subtree (records + attachment dirs) to another store — a
-    named user's store in the SAME workspace, or that workspace's pool.
+    named user's store, or the household pool.
 
     Unlike convert_to_pool, share fields are preserved rather than stripped:
     for a named-user destination shared_with/contributors/hidden_from carry over
@@ -1229,8 +1173,8 @@ def transfer_ownership(
     the accept-handshake `accepted` key) since pool assets never read
     shared_with — this keeps the grant functioning instead of silently dying.
     """
-    with _assets_locks_for((owner, workspace), (new_owner, workspace)):
-        store = _load(owner, workspace)
+    with _assets_locks_for(owner, new_owner):
+        store = _load(owner)
         if not any(a["id"] == asset_id for a in store["assets"]):
             raise ValueError("Asset not found")
 
@@ -1238,7 +1182,7 @@ def transfer_ownership(
         moving = [a for a in store["assets"] if a["id"] in ids]
         store["assets"] = [a for a in store["assets"] if a["id"] not in ids]
 
-        dest_is_pool = new_owner in POOL_USERS.values()
+        dest_is_pool = new_owner == POOL_USER
         for asset in moving:
             if dest_is_pool:
                 converted = list(asset.get("contributors") or [])
@@ -1253,17 +1197,17 @@ def transfer_ownership(
                 asset["parent_id"] = None
                 _push_history(asset, by, "transfer_ownership", {"new_owner": [owner, new_owner]})
 
-        dest_store = _load(new_owner, workspace)
+        dest_store = _load(new_owner)
         dest_store["assets"].extend(moving)
-        _save(owner, workspace, store)
-        _save(new_owner, workspace, dest_store)
+        _save(owner, store)
+        _save(new_owner, dest_store)
 
-        assets_index.reindex_owner(owner, workspace)
+        assets_index.reindex_owner(owner)
         if not dest_is_pool:
-            assets_index.reindex_owner(new_owner, workspace)
+            assets_index.reindex_owner(new_owner)
 
-        src_base = assets_files_path(owner, workspace)
-        dst_base = assets_files_path(new_owner, workspace)
+        src_base = assets_files_path(owner)
+        dst_base = assets_files_path(new_owner)
         for moved_id in ids:
             src = src_base / moved_id
             if src.exists():
@@ -1279,11 +1223,11 @@ def strip_user_references(user_name: str) -> None:
     deleted so their name doesn't linger as a dangling reference elsewhere —
     a by-name shared_with entry is dropped entirely (mirrors _respond_shares'
     decline behavior); a group entry just loses them from its accepted[] list."""
-    for store_user, workspace in _all_stores():
+    for store_user in _all_stores():
         if store_user == user_name:
             continue
-        with _assets_lock(store_user, workspace):
-            store = _load(store_user, workspace)
+        with _assets_lock(store_user):
+            store = _load(store_user)
             changed = False
             for asset in store.get("assets", []):
                 kept = []
@@ -1309,7 +1253,7 @@ def strip_user_references(user_name: str) -> None:
                     asset["hidden_from"] = [h for h in hidden if h != user_name]
                     changed = True
             if changed:
-                _save(store_user, workspace, store)
+                _save(store_user, store)
 
 
 # ---------------------------------------------------------------------------
@@ -1331,17 +1275,16 @@ def add_attachment(
     filename: str,
     mime: str,
     content: bytes,
-    workspace: str = "personal",
     by: str = "",
 ) -> dict:
-    with _assets_lock(store_user, workspace):
+    with _assets_lock(store_user):
         ext = ATTACHMENT_TYPES.get(mime)
         if ext is None:
             raise ValueError(f"Unsupported file type {mime!r}")
         if len(content) > MAX_ATTACHMENT_BYTES:
             raise ValueError("File too large (max 10 MB)")
 
-        store = _load(store_user, workspace)
+        store = _load(store_user)
         asset = _by_id(store["assets"]).get(asset_id)
         if asset is None:
             raise ValueError("Asset not found")
@@ -1349,7 +1292,7 @@ def add_attachment(
             raise ValueError(f"Attachment limit reached (max {MAX_ATTACHMENTS} per asset)")
 
         att_id = str(uuid.uuid4())
-        files_dir = assets_files_path(store_user, workspace) / asset_id
+        files_dir = assets_files_path(store_user) / asset_id
         files_dir.mkdir(parents=True, exist_ok=True)
         (files_dir / f"{att_id}.{ext}").write_bytes(content)
 
@@ -1363,31 +1306,27 @@ def add_attachment(
         asset.setdefault("attachments", []).append(attachment)
         asset["updated_at"] = _now_iso(by or store_user)
         _push_history(asset, by, "attachment_add", {"filename": [None, attachment["filename"]]})
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         return attachment
 
 
-def get_attachment(
-    store_user: str, asset_id: str, file_id: str, workspace: str = "personal"
-) -> dict | None:
-    asset = get_asset(store_user, asset_id, workspace)
+def get_attachment(store_user: str, asset_id: str, file_id: str) -> dict | None:
+    asset = get_asset(store_user, asset_id)
     if asset is None:
         return None
     meta = next((f for f in asset.get("attachments") or [] if f["id"] == file_id), None)
     if meta is None:
         return None
     ext = ATTACHMENT_TYPES.get(meta["mime"], "bin")
-    path = assets_files_path(store_user, workspace) / asset_id / f"{file_id}.{ext}"
+    path = assets_files_path(store_user) / asset_id / f"{file_id}.{ext}"
     if not path.exists():
         return None
     return {"path": path, "mime": meta["mime"], "filename": meta["filename"]}
 
 
-def delete_attachment(
-    store_user: str, asset_id: str, file_id: str, workspace: str = "personal", by: str = ""
-) -> bool:
-    with _assets_lock(store_user, workspace):
-        store = _load(store_user, workspace)
+def delete_attachment(store_user: str, asset_id: str, file_id: str, by: str = "") -> bool:
+    with _assets_lock(store_user):
+        store = _load(store_user)
         asset = _by_id(store["assets"]).get(asset_id)
         if asset is None:
             return False
@@ -1398,8 +1337,8 @@ def delete_attachment(
         asset["attachments"] = [f for f in attachments if f["id"] != file_id]
         asset["updated_at"] = _now_iso(by or store_user)
         _push_history(asset, by, "attachment_delete", {"filename": [meta["filename"], None]})
-        _save(store_user, workspace, store)
+        _save(store_user, store)
         ext = ATTACHMENT_TYPES.get(meta["mime"], "bin")
-        path = assets_files_path(store_user, workspace) / asset_id / f"{file_id}.{ext}"
+        path = assets_files_path(store_user) / asset_id / f"{file_id}.{ext}"
         path.unlink(missing_ok=True)
         return True

@@ -5,20 +5,14 @@ get_dashboard_block_catalog additionally feed research_tools/_READ_TOOLS via
 the manifest's read_only_agent_tools), and execute() is what agent_service.py's
 tool executor falls back to for any name its own core match/case doesn't
 handle. Returning None means "not one of mine" so the dispatcher can try the
-next module.
-
-All 10 tools were already workspace-aware inline (the pre-conversion case
-branches all threaded `workspace` through dashboards_service calls) — the
-generic dispatch signature was already widened for this during notes/'s own
-conversion the day before, so no further mechanism change was needed here,
-just the move."""
+next module."""
 
 import uuid
 
 TOOL_SCHEMAS = [
     {
         "name": "list_dashboards",
-        "description": "List dashboards visible to the user (own + workspace pool + shared-to-them), each annotated with access level and, if applicable, its template.",
+        "description": "List dashboards visible to the user (own + household pool + shared-to-them), each annotated with access level and, if applicable, its template.",
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
@@ -42,7 +36,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "create_dashboard",
-        "description": "Create a new dashboard, blank or from a template. pool=true creates a shared household/team dashboard (admin only) instead of a personal one.",
+        "description": "Create a new dashboard, blank or from a template. pool=true creates a shared household dashboard (admin only) instead of a personal one.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -58,7 +52,7 @@ TOOL_SCHEMAS = [
                 },
                 "pool": {
                     "type": "boolean",
-                    "description": "true = shared household/team dashboard (admin only)",
+                    "description": "true = shared household dashboard (admin only)",
                 },
             },
             "required": ["name"],
@@ -298,15 +292,12 @@ def _apply_layout_override(layout: dict, override: dict, *, allow_position: bool
     return result
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_dashboards":
         from services import dashboards_service
 
         return dashboards_service.list_visible_dashboards(
-            user["name"],
-            user.get("feature_role") or "member",
-            user.get("role") == "admin",
-            workspace,
+            user["name"], user.get("feature_role") or "member", user.get("role") == "admin"
         )
 
     if name == "get_dashboard":
@@ -316,7 +307,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role") or "member",
             user.get("role") == "admin",
-            workspace,
             inputs["dashboard_id"],
         )
         if found is None:
@@ -360,15 +350,9 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         if inputs.get("pool") and user.get("role") != "admin":
             return {"error": "Admin access required to create a pool dashboard"}
         is_pool = bool(inputs.get("pool"))
-        store_user = dashboards_service.pool_for(workspace) if is_pool else user["name"]
-        # Pool pseudo-users always store at the "personal" ws_path base
-        # regardless of which workspace they're paired with — same fix as
-        # routers/dashboards.py's create endpoint (2026-08-18); this tool
-        # had the identical bug.
-        store_ws = "personal" if is_pool else workspace
+        store_user = dashboards_service.pool_for() if is_pool else user["name"]
         d = dashboards_service.create_dashboard(
             store_user,
-            store_ws,
             user["name"],
             inputs["name"],
             inputs.get("icon") or "📊",
@@ -385,7 +369,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role") or "member",
             user.get("role") == "admin",
-            workspace,
             inputs["dashboard_id"],
         )
         if found is None:
@@ -414,7 +397,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         }
         updated = dashboards_service.update_dashboard(
             found["store"],
-            found["store_workspace"],
             inputs["dashboard_id"],
             {"blocks": dashboard["blocks"] + [new_block]},
             by=user["name"],
@@ -434,7 +416,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role") or "member",
             user.get("role") == "admin",
-            workspace,
             inputs["dashboard_id"],
         )
         if found is None:
@@ -465,7 +446,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         ]
         updated = dashboards_service.update_dashboard(
             found["store"],
-            found["store_workspace"],
             inputs["dashboard_id"],
             {"blocks": new_blocks},
             by=user["name"],
@@ -484,7 +464,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role") or "member",
             user.get("role") == "admin",
-            workspace,
             inputs["dashboard_id"],
         )
         if found is None:
@@ -502,7 +481,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         new_blocks = [b for b in dashboard["blocks"] if b["id"] != inputs["block_id"]]
         updated = dashboards_service.update_dashboard(
             found["store"],
-            found["store_workspace"],
             inputs["dashboard_id"],
             {"blocks": new_blocks},
             by=user["name"],

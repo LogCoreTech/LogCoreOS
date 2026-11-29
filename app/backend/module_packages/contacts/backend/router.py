@@ -1,6 +1,6 @@
 """Contacts (CRM) module — core: contact CRUD, self-contact/profile,
-pipeline, custom fields, CSV import/export, per-contact photo, and the
-cross-module finance summary. Interactions/deals live in router_deals.py,
+read-only custom field definitions, CSV import/export, per-contact photo, and the
+cross-module finance summary. Interactions live in router_interactions.py,
 access/sharing (including the member/role pickers) in router_sharing.py, and
 the write-focused n8n automation API in router_automation.py —
 module_packages/contacts/manifest.py's `_get_router()` composes all four into
@@ -8,9 +8,9 @@ one router, mirroring module_packages/finance/backend/router.py's own split
 exactly.
 
 Access is resolved server-side via contacts_service.find_contact(); the
-frontend never decides it. contribute = log interactions + create/advance
-deals only (never edit core fields / delete / reshare) — enforced here and in
-router_deals.py.
+frontend never decides it. contribute = log interactions
+only (never edit core fields / delete / reshare) — enforced here and in
+router_interactions.py.
 """
 
 import csv
@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from routers.auth import get_current_user, get_workspace, require_admin, require_module
+from routers.auth import get_current_user, require_admin, require_module
 from services import auth_service, contacts_service
 from services.file_service import contact_photo_path
 from services.rate_limiter import rate_limit
@@ -49,13 +49,12 @@ def _validate_id(value: str, label: str = "ID") -> str:
     return value
 
 
-def _find_or_404(user: dict, workspace: str, contact_id: str):
+def _find_or_404(user: dict, contact_id: str):
     _validate_id(contact_id, "contact ID")
     found = contacts_service.find_contact(
         user["name"],
         user.get("feature_role", "member"),
         user.get("role") == "admin",
-        workspace,
         contact_id,
     )
     if not found:
@@ -71,15 +70,6 @@ def _require_edit(access: str) -> None:
 def _require_contribute(access: str) -> None:
     if access not in ("edit", "contribute"):
         raise HTTPException(status_code=403, detail="You can't add to this contact.")
-
-
-# Every read/write of a contact's OWN data (record, interactions, deals,
-# sharing) must anchor to contacts_service.effective_workspace(store_user,
-# contact, workspace) — its TRUE physical home store — not the raw ambient
-# `workspace`, or business-tab activity on a self-contact/cross_workspace
-# contact would silently fragment into an invisible parallel store. Was a
-# router-local self-contact-only helper called `_effective_ws`; generalized
-# into the service function 2026-08-17 (see contacts_service.py).
 
 
 # Profile fields merged in from the retired Profile module. "Basic" fields are
@@ -143,15 +133,10 @@ class ContactCreate(BaseModel):
     notes: str | None = None
     custom: dict | None = None
     # Defaults True (2026-08-17) — a new contact is visible to the whole
-    # household/team pool by default; "make personal" (pool=false) is the
+    # household pool by default; "make personal" (pool=false) is the
     # explicit opt-out, not the other way around. No longer admin-gated —
-    # any contacts-module user may create directly in their workspace's pool.
+    # any contacts-module user may create directly in the household pool.
     pool: bool = True
-    # Off by default — an ordinary contact stays in the workspace it was
-    # created in (as a pool object or a "make personal" private contact)
-    # unless explicitly flipped on. Self-contacts are always cross_workspace
-    # regardless of what's sent here (forced server-side).
-    cross_workspace: bool | None = None
     # Profile-merge fields — basic (shareable)
     pronouns: str | None = None
     city: str | None = None
@@ -164,7 +149,7 @@ class ContactCreate(BaseModel):
     life_mission: str | None = None
     core_values: list[str] | None = Field(default=None, max_length=30)
     key_constraints: str | None = None
-    priority_order: dict | None = None
+    priority_order: list[str] | dict | None = None
     career_history: list[dict] | None = None
     locations: list[dict] | None = None
     hours: list[dict] | None = None
@@ -204,7 +189,6 @@ class ContactUpdate(BaseModel):
     status: str | None = None
     notes: str | None = None
     custom: dict | None = None
-    cross_workspace: bool | None = None
     pronouns: str | None = None
     city: str | None = None
     state: str | None = None
@@ -216,7 +200,7 @@ class ContactUpdate(BaseModel):
     life_mission: str | None = None
     core_values: list[str] | None = Field(default=None, max_length=30)
     key_constraints: str | None = None
-    priority_order: dict | None = None
+    priority_order: list[str] | dict | None = None
     career_history: list[dict] | None = None
     locations: list[dict] | None = None
     hours: list[dict] | None = None
@@ -247,14 +231,6 @@ class ContactUpdate(BaseModel):
     topics_to_avoid: str | None = None
 
 
-class PipelineUpdate(BaseModel):
-    stages: list[str] = Field(..., max_length=20)
-
-
-class FieldsUpdate(BaseModel):
-    fields: list[dict] = Field(default=[], max_length=40)
-
-
 class BulkConvertRequest(BaseModel):
     contact_ids: list[str] | None = Field(default=None, max_length=2000)
 
@@ -268,14 +244,12 @@ class BulkConvertRequest(BaseModel):
 def list_contacts(
     include_archived: bool = Query(default=False),
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     return contacts_service.list_visible_contacts(
         current_user["name"],
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
-        workspace,
         include_archived,
     )
 
@@ -284,15 +258,12 @@ def list_contacts(
 def create_contact(
     req: ContactCreate,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user = contacts_service.pool_for(workspace) if req.pool else current_user["name"]
+    store_user = contacts_service.pool_for() if req.pool else current_user["name"]
     data = req.model_dump(exclude={"pool"})
     try:
-        contact = contacts_service.create_contact(
-            store_user, workspace, data, created_by=current_user["name"]
-        )
+        contact = contacts_service.create_contact(store_user, data, created_by=current_user["name"])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return contacts_service.annotate(contact, store_user, current_user["name"], "edit")
@@ -302,11 +273,10 @@ def create_contact(
 def convert_contacts_bulk(
     req: BulkConvertRequest,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Convert some or all of the caller's own personal contacts into the
-    active workspace's pool in one call (owner ask, 2026-08-17: "have so
+    household pool in one call (owner ask, 2026-08-17: "have so
     many" personal contacts to move). Self-service, scoped to the caller's
     own store only — every contact found there is already something they
     have edit access to (store_user == viewer), so no separate per-item
@@ -315,18 +285,16 @@ def convert_contacts_bulk(
     dropped rather than acted on. Omitting `contact_ids` converts every
     eligible (non-self) contact in the caller's own store."""
     store_user = current_user["name"]
-    pool_target = contacts_service.pool_for(workspace)
+    pool_target = contacts_service.pool_for()
     eligible_ids = {
-        c["id"]
-        for c in contacts_service.list_contacts(store_user, workspace)
-        if not c.get("self_of")
+        c["id"] for c in contacts_service.list_contacts(store_user) if not c.get("self_of")
     }
     targets = eligible_ids if req.contact_ids is None else (set(req.contact_ids) & eligible_ids)
     converted = 0
     for contact_id in targets:
         try:
             contacts_service.transfer_ownership(
-                store_user, workspace, contact_id, new_owner=pool_target, by=current_user["name"]
+                store_user, contact_id, new_owner=pool_target, by=current_user["name"]
             )
             converted += 1
         except ValueError:
@@ -341,11 +309,9 @@ def list_contacts_available_for_linking(
 ):
     """Household-pool contacts with no self_of set yet — candidates for the
     "link to an existing contact" picker on the create-user form (owner item
-    #4, creation-only). Admin-only, and deliberately workspace-independent
-    (always reads the household pool regardless of the admin's own currently
-    active workspace tab) — account creation is a household-pool concept,
-    not something that should silently go empty just because the admin
-    happens to be on the business tab right now. Deliberately NOT gated on
+    #4, creation-only). Admin-only, and always reads the
+    household pool — account creation is a household-pool concept.
+    Deliberately NOT gated on
     require_module("contacts") either, on top of that — same reasoning as
     GET/PATCH /contacts/me: self-contact linking is account-creation
     infrastructure that must keep working even if Contacts is disabled for
@@ -353,7 +319,7 @@ def list_contacts_available_for_linking(
     self-contact itself always resolves regardless of module state."""
     return [
         {"id": c["id"], "name": c.get("name"), "type": c.get("type")}
-        for c in contacts_service.list_contacts(contacts_service.POOL_HOUSEHOLD, "personal")
+        for c in contacts_service.list_contacts(contacts_service.POOL_HOUSEHOLD)
         if not c.get("self_of") and not c.get("archived")
     ]
 
@@ -366,46 +332,15 @@ def get_fields(
     return contacts_service.get_custom_fields()
 
 
-@router.put("/fields")
-def set_fields(
-    req: FieldsUpdate,
-    current_user: dict = Depends(require_admin),
-    _module: dict = Depends(_require_contacts),
-    _rl: None = Depends(_write_limit),
-):
-    return contacts_service.set_custom_fields(req.fields)
-
-
-@router.get("/pipeline")
-def get_pipeline(
-    current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
-    _rl: None = Depends(_read_limit),
-):
-    return {"stages": contacts_service.get_pipeline(current_user["name"], workspace)}
-
-
-@router.put("/pipeline")
-def set_pipeline(
-    req: PipelineUpdate,
-    current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
-    _rl: None = Depends(_write_limit),
-):
-    return {"stages": contacts_service.set_pipeline(current_user["name"], workspace, req.stages)}
-
-
 @router.get("/export/csv", response_class=PlainTextResponse)
 def export_csv(
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     contacts = contacts_service.list_visible_contacts(
         current_user["name"],
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
-        workspace,
     )
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -450,7 +385,6 @@ def import_csv_preview(
 def import_csv_commit(
     req: CsvCommit,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Simple column-name import: name / email / phone / tags (dedup by name/email)."""
@@ -462,7 +396,7 @@ def import_csv_commit(
         if not name:
             skipped += 1
             continue
-        if contacts_service.find_match(store, workspace, name=name, email=email):
+        if contacts_service.find_match(store, name=name, email=email):
             skipped += 1
             continue
         data = {"name": name, "type": "person"}
@@ -475,7 +409,7 @@ def import_csv_commit(
         if tags:
             data["tags"] = [t.strip() for t in tags.replace(";", ",").split(",") if t.strip()]
         try:
-            contacts_service.create_contact(store, workspace, data, created_by=store)
+            contacts_service.create_contact(store, data, created_by=store)
             created += 1
         except ValueError:
             skipped += 1
@@ -516,7 +450,6 @@ def update_my_contact(
     try:
         updated = contacts_service.update_contact(
             contacts_service.POOL_HOUSEHOLD,
-            "personal",
             contact["id"],
             req.model_dump(exclude_unset=True),
         )
@@ -532,7 +465,6 @@ def link_affiliation(
     contact_id: str,
     other_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     try:
@@ -540,7 +472,6 @@ def link_affiliation(
             current_user["name"],
             current_user.get("feature_role", "member"),
             current_user.get("role") == "admin",
-            workspace,
             contact_id,
             other_id,
         )
@@ -554,7 +485,6 @@ def unlink_affiliation(
     contact_id: str,
     other_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     try:
@@ -562,7 +492,6 @@ def unlink_affiliation(
             current_user["name"],
             current_user.get("feature_role", "member"),
             current_user.get("role") == "admin",
-            workspace,
             contact_id,
             other_id,
         )
@@ -575,10 +504,9 @@ def unlink_affiliation(
 def get_contact(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, contact, access = _find_or_404(current_user, contact_id)
     return contacts_service.annotate(contact, store_user, current_user["name"], access)
 
 
@@ -587,16 +515,13 @@ def update_contact(
     contact_id: str,
     req: ContactUpdate,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, access = _find_or_404(current_user, contact_id)
     _require_edit(access)
-    ws = contacts_service.effective_workspace(store_user, contact, workspace)
     try:
         updated = contacts_service.update_contact(
             store_user,
-            ws,
             contact_id,
             req.model_dump(exclude_unset=True),
             viewer=current_user["name"],
@@ -610,10 +535,9 @@ def update_contact(
 def convert_contact_to_pool(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    """Move a personal contact into the active workspace's pool — mirrors
+    """Move a personal contact into the household pool — mirrors
     Assets' own convert-to-pool action, but self-service (edit access, not
     admin-only): any contacts-module user can already create a contact
     directly into the pool (2026-08-17's pool-default-sharing pass), so
@@ -624,14 +548,14 @@ def convert_contact_to_pool(
     check: they already live in a pool store (POOL_HOUSEHOLD), so the
     is_pool(store_user) guard below catches them the same as any other
     already-pool contact."""
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, access = _find_or_404(current_user, contact_id)
     if contacts_service.is_pool(store_user):
         raise HTTPException(status_code=400, detail="Already a pool contact")
     _require_edit(access)
-    pool_target = contacts_service.pool_for(workspace)
+    pool_target = contacts_service.pool_for()
     try:
         moved = contacts_service.transfer_ownership(
-            store_user, workspace, contact_id, new_owner=pool_target, by=current_user["name"]
+            store_user, contact_id, new_owner=pool_target, by=current_user["name"]
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -646,15 +570,13 @@ def convert_contact_to_pool(
 def archive_contact(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, access = _find_or_404(current_user, contact_id)
     _require_edit(access)
     try:
         contacts_service.set_archived(
             store_user,
-            contacts_service.effective_workspace(store_user, contact, workspace),
             contact_id,
             True,
         )
@@ -667,14 +589,12 @@ def archive_contact(
 def unarchive_contact(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, access = _find_or_404(current_user, contact_id)
     _require_edit(access)
     contacts_service.set_archived(
         store_user,
-        contacts_service.effective_workspace(store_user, contact, workspace),
         contact_id,
         False,
     )
@@ -685,10 +605,9 @@ def unarchive_contact(
 def delete_contact(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, access = _find_or_404(current_user, contact_id)
     if contacts_service.is_pool(store_user):
         if current_user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Only admins delete pool contacts")
@@ -697,7 +616,6 @@ def delete_contact(
     try:
         contacts_service.delete_contact(
             store_user,
-            contacts_service.effective_workspace(store_user, contact, workspace),
             contact_id,
             deleted_by=current_user["name"],
         )
@@ -714,7 +632,6 @@ class BulkDeleteRequest(BaseModel):
 def bulk_delete_contacts(
     req: BulkDeleteRequest,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """UX Polish Batch #4 — same per-item access resolution as the
@@ -731,7 +648,6 @@ def bulk_delete_contacts(
                 current_user["name"],
                 current_user.get("feature_role", "member"),
                 current_user.get("role") == "admin",
-                workspace,
                 contact_id,
             )
             if not found:
@@ -749,7 +665,6 @@ def bulk_delete_contacts(
                 continue
             contacts_service.delete_contact(
                 store_user,
-                contacts_service.effective_workspace(store_user, contact, workspace),
                 contact_id,
                 deleted_by=current_user["name"],
             )
@@ -771,10 +686,9 @@ async def upload_contact_photo(
     contact_id: str,
     file: UploadFile = File(...),
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, access = _find_or_404(current_user, contact_id)
     _require_edit(access)
     ext = _ALLOWED_PHOTO_TYPES.get(file.content_type or "")
     if not ext:
@@ -784,11 +698,10 @@ async def upload_contact_photo(
     data = await file.read()
     if len(data) > _PHOTO_MAX_BYTES:
         raise HTTPException(status_code=400, detail="Image must be under 5 MB")
-    ws = contacts_service.effective_workspace(store_user, contact, workspace)
-    updated = contacts_service.set_contact_photo(store_user, ws, contact_id, ext)
+    updated = contacts_service.set_contact_photo(store_user, contact_id, ext)
     if updated is None:
         raise HTTPException(status_code=404, detail="Contact not found")
-    photo_path = contact_photo_path(store_user, ws, contact_id, ext)
+    photo_path = contact_photo_path(store_user, contact_id, ext)
     photo_path.parent.mkdir(parents=True, exist_ok=True)
     photo_path.write_bytes(data)
     return {"ok": True}
@@ -798,16 +711,14 @@ async def upload_contact_photo(
 def get_contact_photo(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store_user, contact, _access = _find_or_404(current_user, workspace, contact_id)
+    store_user, contact, _access = _find_or_404(current_user, contact_id)
     ext = contact.get("photo_ext")
     if not ext:
         raise HTTPException(status_code=404, detail="No photo uploaded")
     path = contact_photo_path(
         store_user,
-        contacts_service.effective_workspace(store_user, contact, workspace),
         contact_id,
         ext,
     )
@@ -821,14 +732,11 @@ def get_contact_photo(
 def delete_contact_photo(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, contact, access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, access = _find_or_404(current_user, contact_id)
     _require_edit(access)
-    contacts_service.clear_contact_photo(
-        store_user, contacts_service.effective_workspace(store_user, contact, workspace), contact_id
-    )
+    contacts_service.clear_contact_photo(store_user, contact_id)
 
 
 # ---------------------------------------------------------------------------
@@ -840,29 +748,26 @@ def delete_contact_photo(
 def contact_finance(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    """Money references for this contact — payee totals, invoices billing them,
-    and per-deal job profit — drawn ONLY from finance books the viewer can
-    access (personal books stay invisible to others)."""
-    store_user, contact, _access = _find_or_404(current_user, workspace, contact_id)
+    """Money references for this contact — what the viewer has spent at / received
+    from them as a payee — drawn ONLY from finance books the viewer can access
+    (personal books stay invisible to others)."""
+    _find_or_404(current_user, contact_id)
     if "finance" in (current_user.get("disabled_modules") or []):
         return {"available": False}
-    from services import finance_invoice_service, finance_service
+    from services import finance_service
 
     viewer = current_user["name"]
     viewer_role = current_user.get("feature_role", "member")
     is_admin = current_user.get("role") == "admin"
 
     spent, received, tx_count = 0, 0, 0
-    invoices_out: list[dict] = []
-    invoices_total, outstanding = 0, 0
     try:
-        books = finance_service.list_visible_books(viewer, viewer_role, is_admin, workspace)
+        books = finance_service.list_visible_books(viewer, viewer_role, is_admin)
         for b in books:
-            store = finance_service.store_for_annotated(b, viewer, workspace)
-            txs, _total = finance_service.list_transactions(store, workspace, b["id"])
+            store = finance_service.store_for_annotated(b, viewer)
+            txs, _total = finance_service.list_transactions(store, b["id"])
             for t in txs:
                 if t.get("payee_contact_id") == contact_id:
                     tx_count += 1
@@ -870,58 +775,6 @@ def contact_finance(
                         spent += -t["amount_cents"]
                     else:
                         received += t["amount_cents"]
-            # Invoice data follows the see_balances rule (mirrors _require_full_read)
-            if b.get("_access") == "contribute" and not (b.get("_caps") or {}).get("see_balances"):
-                continue
-            client_ids = {
-                c["id"]
-                for c in finance_invoice_service.list_clients(store, workspace, b["id"])
-                if c.get("contact_id") == contact_id
-            }
-            if not client_ids:
-                continue
-            for inv in finance_invoice_service.list_invoices(store, workspace, b["id"]):
-                if inv.get("client_id") not in client_ids:
-                    continue
-                invoices_out.append({**inv, "book_id": b["id"], "book_name": b["name"]})
-                if inv.get("status") != "void":
-                    invoices_total += inv.get("total_cents", 0)
-                    if inv.get("status") == "sent":
-                        outstanding += inv.get("balance_cents", 0)
-    except Exception:
-        pass
-
-    # Per-deal job profit: invoiced/collected from deal-billed invoices,
-    # expenses from the deal's linked assets — all viewer-scoped.
-    deals_out: list[dict] = []
-    try:
-        for deal in contacts_service.list_deals(
-            store_user,
-            contacts_service.effective_workspace(store_user, contact, workspace),
-            contact_id,
-        ):
-            d_invs = finance_invoice_service.list_invoices_for_deal(
-                viewer, viewer_role, is_admin, workspace, deal["id"]
-            )
-            live = [i for i in d_invs if i.get("status") != "void"]
-            expenses = 0
-            for aid in deal.get("linked_asset_ids") or []:
-                for t in finance_service.list_transactions_for_asset(
-                    viewer, viewer_role, is_admin, workspace, aid
-                ):
-                    if t.get("amount_cents", 0) < 0:
-                        expenses += -t["amount_cents"]
-            collected = sum(i.get("paid_cents", 0) for i in live)
-            deals_out.append(
-                {
-                    "deal_id": deal["id"],
-                    "title": deal.get("title", ""),
-                    "invoiced_cents": sum(i.get("total_cents", 0) for i in live),
-                    "collected_cents": collected,
-                    "expenses_cents": expenses,
-                    "net_cents": collected - expenses,
-                }
-            )
     except Exception:
         pass
 
@@ -930,8 +783,4 @@ def contact_finance(
         "spent_cents": spent,
         "received_cents": received,
         "tx_count": tx_count,
-        "invoices_total_cents": invoices_total,
-        "outstanding_cents": outstanding,
-        "invoices": invoices_out,
-        "deals": deals_out,
     }

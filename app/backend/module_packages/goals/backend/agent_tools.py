@@ -104,21 +104,19 @@ TOOL_SCHEMAS = [
 ]
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_goals":
-        return goals_service.list_goals(user["name"], workspace)
+        return goals_service.list_goals(user["name"])
 
     if name == "get_goal":
-        goal = goals_service.get_goal(user["name"], inputs["goal_id"], workspace)
+        goal = goals_service.get_goal(user["name"], inputs["goal_id"])
         if goal is None:
             return {"error": f"Goal {inputs['goal_id']!r} not found"}
-        progress = goals_service.compute_progress(user["name"], goal, workspace, user)
+        progress = goals_service.compute_progress(user["name"], goal, user)
         return {
             "goal": goal,
-            "subgoals": goals_service.get_subgoals(user["name"], inputs["goal_id"], workspace),
-            "linked_tasks": goals_service.get_linked_tasks(
-                user["name"], inputs["goal_id"], workspace
-            ),
+            "subgoals": goals_service.get_subgoals(user["name"], inputs["goal_id"]),
+            "linked_tasks": goals_service.get_linked_tasks(user["name"], inputs["goal_id"]),
             "progress": progress,
         }
 
@@ -126,7 +124,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         payload = {k: v for k, v in inputs.items()}
         payload["created_by"] = user["name"]
         try:
-            return goals_service.create_goal(user["name"], payload, workspace)
+            return goals_service.create_goal(user["name"], payload)
         except ValueError as exc:
             return {"error": str(exc)}
 
@@ -134,7 +132,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         goal_id = inputs["goal_id"]
         updates = {k: v for k, v in inputs.items() if k != "goal_id"}
         try:
-            result = goals_service.update_goal(user["name"], goal_id, updates, workspace)
+            result = goals_service.update_goal(user["name"], goal_id, updates)
         except ValueError as exc:
             return {"error": str(exc)}
         if result is None:
@@ -145,7 +143,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         result = goals_service.delete_goal(
             user["name"],
             inputs["goal_id"],
-            workspace,
             cascade=bool(inputs.get("cascade", False)),
             delete_linked_tasks=bool(inputs.get("delete_linked_tasks", False)),
             deleted_by=user["name"],
@@ -158,7 +155,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         from services import task_service
 
         result = task_service.update_task(
-            user["name"], inputs["task_id"], {"goal_id": inputs["goal_id"]}, workspace
+            user["name"], inputs["task_id"], {"goal_id": inputs["goal_id"]}
         )
         if result is None:
             return {"error": f"Task {inputs['task_id']!r} not found"}
@@ -167,9 +164,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
     if name == "unlink_task_from_goal":
         from services import task_service
 
-        result = task_service.update_task(
-            user["name"], inputs["task_id"], {"goal_id": None}, workspace
-        )
+        result = task_service.update_task(user["name"], inputs["task_id"], {"goal_id": None})
         if result is None:
             return {"error": f"Task {inputs['task_id']!r} not found"}
         return result

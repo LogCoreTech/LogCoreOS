@@ -4,8 +4,7 @@
 existence), pool_edit write gating, bulk-delete per-item reporting, and the
 cross-module tagged-items aggregation endpoint (including a real pool
 end-to-end check, not just trusting the design by inference). Endpoint
-functions called directly with a pre-resolved user dict + plain workspace
-string, matching this suite's established convention
+functions called directly with a pre-resolved user dict matching this suite's established convention
 (test_goals_router.py/test_contacts_router.py)."""
 
 import sys
@@ -44,20 +43,18 @@ def users(brain):
 
 
 def test_create_and_list_personal_home(users):
-    created = create_home(
-        HomeCreate(name="123 Main St", ownership_type="rent"), users["bob"], "personal"
-    )
+    created = create_home(HomeCreate(name="123 Main St", ownership_type="rent"), users["bob"])
     assert created["name"] == "123 Main St"
 
-    listed = list_homes(users["bob"], "personal")
+    listed = list_homes(users["bob"])
     assert any(h["id"] == created["id"] for h in listed)
     # Not visible to Alice — Bob's personal home, not pool
-    assert not any(h["id"] == created["id"] for h in list_homes(users["alice"], "personal"))
+    assert not any(h["id"] == created["id"] for h in list_homes(users["alice"]))
 
 
 def test_get_home_404_when_missing(users):
     with pytest.raises(HTTPException) as exc:
-        get_home("11111111-1111-1111-1111-111111111111", False, users["bob"], "personal")
+        get_home("11111111-1111-1111-1111-111111111111", False, users["bob"])
     assert exc.value.status_code == 404
 
 
@@ -65,73 +62,59 @@ def test_get_home_404_not_leaked_across_users(users):
     """The core IDOR check: a home id that's real, just not in the CALLER's
     own resolved store, 404s exactly like a nonexistent id — no way to
     distinguish "doesn't exist" from "exists but isn't yours"."""
-    bobs_home = create_home(
-        HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"], "personal"
-    )
+    bobs_home = create_home(HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"])
 
     with pytest.raises(HTTPException) as exc:
-        get_home(bobs_home["id"], False, users["alice"], "personal")
+        get_home(bobs_home["id"], False, users["alice"])
     assert exc.value.status_code == 404
 
 
 def test_invalid_id_format_rejected(users):
     with pytest.raises(HTTPException) as exc:
-        get_home("not-a-uuid", False, users["bob"], "personal")
+        get_home("not-a-uuid", False, users["bob"])
     assert exc.value.status_code == 400
 
 
 def test_update_home(users):
-    created = create_home(HomeCreate(name="Old", ownership_type="rent"), users["bob"], "personal")
-    result = update_home(created["id"], HomeUpdate(name="New"), users["bob"], "personal")
+    created = create_home(HomeCreate(name="Old", ownership_type="rent"), users["bob"])
+    result = update_home(created["id"], HomeUpdate(name="New"), users["bob"])
     assert result["name"] == "New"
 
 
 def test_update_home_404_across_users(users):
-    bobs_home = create_home(
-        HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"], "personal"
-    )
+    bobs_home = create_home(HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"])
     with pytest.raises(HTTPException) as exc:
-        update_home(bobs_home["id"], HomeUpdate(name="Hijacked"), users["alice"], "personal")
+        update_home(bobs_home["id"], HomeUpdate(name="Hijacked"), users["alice"])
     assert exc.value.status_code == 404
 
 
 def test_delete_home(users):
-    created = create_home(
-        HomeCreate(name="Doomed", ownership_type="rent"), users["bob"], "personal"
-    )
-    delete_home(created["id"], False, users["bob"], "personal")
+    created = create_home(HomeCreate(name="Doomed", ownership_type="rent"), users["bob"])
+    delete_home(created["id"], False, users["bob"])
     with pytest.raises(HTTPException):
-        get_home(created["id"], False, users["bob"], "personal")
+        get_home(created["id"], False, users["bob"])
 
 
 def test_delete_home_404_across_users(users):
-    bobs_home = create_home(
-        HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"], "personal"
-    )
+    bobs_home = create_home(HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"])
     with pytest.raises(HTTPException) as exc:
-        delete_home(bobs_home["id"], False, users["alice"], "personal")
+        delete_home(bobs_home["id"], False, users["alice"])
     assert exc.value.status_code == 404
     # Confirm it wasn't actually deleted by the failed attempt.
-    assert get_home(bobs_home["id"], False, users["bob"], "personal") is not None
+    assert get_home(bobs_home["id"], False, users["bob"]) is not None
 
 
 def test_member_cannot_create_pool_home_without_grant(users):
     with pytest.raises(HTTPException) as exc:
-        create_home(
-            HomeCreate(name="Shared house", ownership_type="own", pool=True),
-            users["bob"],
-            "personal",
-        )
+        create_home(HomeCreate(name="Shared house", ownership_type="own", pool=True), users["bob"])
     assert exc.value.status_code == 403
 
 
 def test_admin_can_create_pool_home(users):
     created = create_home(
-        HomeCreate(name="Shared house", ownership_type="own", pool=True), users["alice"], "personal"
+        HomeCreate(name="Shared house", ownership_type="own", pool=True), users["alice"]
     )
-    listed = list_homes(
-        users["bob"], "personal"
-    )  # non-admin member should still SEE it (read is open)
+    listed = list_homes(users["bob"])  # non-admin member should still SEE it (read is open)
     assert any(h["id"] == created["id"] for h in listed)
 
 
@@ -140,18 +123,14 @@ def test_member_with_pool_edit_grant_can_create_pool_home(users):
 
     auth_service.update_user(users["bob"]["id"], {"pool_edit": ["household"]})
     bob = auth_service.get_user_by_id(users["bob"]["id"])
-    created = create_home(
-        HomeCreate(name="Shared house 2", ownership_type="own", pool=True), bob, "personal"
-    )
+    created = create_home(HomeCreate(name="Shared house 2", ownership_type="own", pool=True), bob)
     assert created["name"] == "Shared house 2"
 
 
 def test_bulk_delete_reports_per_item_failure(users):
-    created = create_home(HomeCreate(name="Real", ownership_type="rent"), users["bob"], "personal")
+    created = create_home(HomeCreate(name="Real", ownership_type="rent"), users["bob"])
     result = bulk_delete_homes(
-        BulkDeleteRequest(ids=[created["id"], "11111111-1111-1111-1111-111111111111"]),
-        users["bob"],
-        "personal",
+        BulkDeleteRequest(ids=[created["id"], "11111111-1111-1111-1111-111111111111"]), users["bob"]
     )
     assert result["deleted"] == [created["id"]]
     assert len(result["failed"]) == 1
@@ -161,22 +140,18 @@ def test_bulk_delete_reports_per_item_failure(users):
 def test_get_home_items_finds_tagged_task(users):
     from services import task_service
 
-    home = create_home(
-        HomeCreate(name="Tagged house", ownership_type="rent"), users["bob"], "personal"
-    )
+    home = create_home(HomeCreate(name="Tagged house", ownership_type="rent"), users["bob"])
     task_service.add_task(users["bob"]["name"], {"title": "Fix the sink", "tags": [home["tag"]]})
 
-    result = get_home_items(home["id"], False, users["bob"], "personal")
+    result = get_home_items(home["id"], False, users["bob"])
     titles = [item["title"] for item in result["items"]]
     assert "Fix the sink" in titles
 
 
 def test_get_home_items_404_across_users(users):
-    bobs_home = create_home(
-        HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"], "personal"
-    )
+    bobs_home = create_home(HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"])
     with pytest.raises(HTTPException) as exc:
-        get_home_items(bobs_home["id"], False, users["alice"], "personal")
+        get_home_items(bobs_home["id"], False, users["alice"])
     assert exc.value.status_code == 404
 
 
@@ -189,13 +164,11 @@ def test_get_home_items_finds_tagged_pool_task_end_to_end(users):
     from services import task_service
 
     home = create_home(
-        HomeCreate(name="Household home", ownership_type="own", pool=True),
-        users["alice"],
-        "personal",
+        HomeCreate(name="Household home", ownership_type="own", pool=True), users["alice"]
     )
     task_service.add_task("_household", {"title": "Mow the lawn", "tags": [home["tag"]]})
 
-    result = get_home_items(home["id"], True, users["bob"], "personal")
+    result = get_home_items(home["id"], True, users["bob"])
     titles = [item["title"] for item in result["items"]]
     assert "Mow the lawn" in titles
 
@@ -203,47 +176,41 @@ def test_get_home_items_finds_tagged_pool_task_end_to_end(users):
 def test_convert_home_to_pool_moves_it_and_preserves_tag(users):
     """Owner ask, 2026-09-18: a personal home needs a way to become a
     shared household home after the fact, not only at creation time."""
-    home = create_home(
-        HomeCreate(name="Alice's place", ownership_type="rent"), users["alice"], "personal"
-    )
+    home = create_home(HomeCreate(name="Alice's place", ownership_type="rent"), users["alice"])
     original_tag = home["tag"]
 
-    converted = convert_home_to_pool(home["id"], users["alice"], "personal")
+    converted = convert_home_to_pool(home["id"], users["alice"])
 
     assert converted["id"] == home["id"]
     assert converted["tag"] == original_tag
     assert converted["_owner"] == "household"
     # No longer in Alice's own personal store...
     with pytest.raises(HTTPException):
-        get_home(home["id"], False, users["alice"], "personal")
+        get_home(home["id"], False, users["alice"])
     # ...but visible to everyone (Bob included) via the pool.
-    listed = list_homes(users["bob"], "personal")
+    listed = list_homes(users["bob"])
     assert any(h["id"] == home["id"] and h.get("_owner") == "household" for h in listed)
 
 
 def test_convert_home_to_pool_requires_pool_edit(users):
-    home = create_home(
-        HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"], "personal"
-    )
+    home = create_home(HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"])
     with pytest.raises(HTTPException) as exc:
-        convert_home_to_pool(home["id"], users["bob"], "personal")
+        convert_home_to_pool(home["id"], users["bob"])
     assert exc.value.status_code == 403
     # Untouched — still in Bob's own store.
-    assert get_home(home["id"], False, users["bob"], "personal") is not None
+    assert get_home(home["id"], False, users["bob"]) is not None
 
 
 def test_convert_home_to_pool_404_when_missing(users):
     with pytest.raises(HTTPException) as exc:
-        convert_home_to_pool("11111111-1111-1111-1111-111111111111", users["alice"], "personal")
+        convert_home_to_pool("11111111-1111-1111-1111-111111111111", users["alice"])
     assert exc.value.status_code == 404
 
 
 def test_convert_home_to_pool_404_when_belongs_to_another_user(users):
-    bobs_home = create_home(
-        HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"], "personal"
-    )
+    bobs_home = create_home(HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"])
     with pytest.raises(HTTPException) as exc:
-        convert_home_to_pool(bobs_home["id"], users["alice"], "personal")
+        convert_home_to_pool(bobs_home["id"], users["alice"])
     assert exc.value.status_code == 404
 
 
@@ -256,14 +223,12 @@ def test_update_home_after_convert_to_pool_requires_pool_flag(users):
     own default), so a caller must say which store to look in on update
     the same way it must on create; this test locks in that contract."""
     home = create_home(
-        HomeCreate(name="Shared house", ownership_type="own", pool=True), users["alice"], "personal"
+        HomeCreate(name="Shared house", ownership_type="own", pool=True), users["alice"]
     )
 
     with pytest.raises(HTTPException) as exc:
-        update_home(home["id"], HomeUpdate(name="Renamed"), users["alice"], "personal")
+        update_home(home["id"], HomeUpdate(name="Renamed"), users["alice"])
     assert exc.value.status_code == 404
 
-    result = update_home(
-        home["id"], HomeUpdate(name="Renamed", pool=True), users["alice"], "personal"
-    )
+    result = update_home(home["id"], HomeUpdate(name="Renamed", pool=True), users["alice"])
     assert result["name"] == "Renamed"

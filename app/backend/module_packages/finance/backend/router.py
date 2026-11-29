@@ -2,7 +2,7 @@
 
 Every path resolves access through finance_service.find_book() /
 _resolve_book_access() — access is never decided in the frontend.
-Pool books (household/team) are workspace-visible; writes are admin-only
+Pool (household) books are household-visible; writes are admin-only
 until per-book contributors land in the sharing phase.
 """
 
@@ -10,11 +10,11 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from module_packages.finance.backend import reports as finance_reports
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services import finance_service
 from services.rate_limiter import rate_limit
 
@@ -33,13 +33,12 @@ def _validate_id(value: str, label: str = "ID") -> str:
     return value
 
 
-def _find_or_404(user: dict, workspace: str, book_id: str) -> tuple[str, dict, str]:
+def _find_or_404(user: dict, book_id: str) -> tuple[str, dict, str]:
     _validate_id(book_id, "book ID")
     found = finance_service.find_book(
         user["name"],
         user.get("feature_role", "member"),
         user.get("role") == "admin",
-        workspace,
         book_id,
     )
     if not found:
@@ -54,13 +53,16 @@ def _require_edit(access: str) -> None:
         )
 
 
-def _reject_transfer_leg(store_user: str, workspace: str, book_id: str, tx_id: str) -> None:
+def _reject_transfer_leg(store_user: str, book_id: str, tx_id: str) -> None:
     """A Transfer's two legs are edited/deleted together via
     finance_transfers.py, never independently — otherwise the pair can
     desync (amount/date drift) or one side can outlive the other, silently
     excluded from reports forever with nothing to reunite it."""
-    tx = finance_service.get_transaction(store_user, workspace, book_id, tx_id)
-    if tx and tx.get("transfer_pair_id"):
+    tx = finance_service.get_transaction(store_user, book_id, tx_id)
+    # A leg whose other half lived in the removed Business workspace is an
+    # orphan (nothing left to desync from), so it stays freely editable.
+    orphan = tx and tx.get("transfer_peer_workspace") not in (None, "personal")
+    if tx and tx.get("transfer_pair_id") and not orphan:
         raise HTTPException(
             status_code=409,
             detail="This is one side of a transfer — edit or delete it from the Transfer, not the transaction directly.",
@@ -68,7 +70,7 @@ def _reject_transfer_leg(store_user: str, workspace: str, book_id: str, tx_id: s
 
 
 def _caps_for(
-    user: dict, workspace: str, store_user: str, book: dict, account_id: str | None = None
+    user: dict, store_user: str, book: dict, account_id: str | None = None
 ) -> dict | None:
     """Contribute caps for the current viewer (None for read/edit/owner)."""
     return finance_service.resolve_caps(
@@ -78,31 +80,28 @@ def _caps_for(
         store_user,
         book,
         account_id,
-        workspace,
     )
 
 
-def _require_full_read(user: dict, workspace: str, store_user: str, book: dict, access: str):
+def _require_full_read(user: dict, store_user: str, book: dict, access: str):
     """Contribute viewers without the see_balances cap cannot read money
-    summaries (reports, budgets, projections, invoices)."""
+    summaries (reports, budgets, projections)."""
     if access != "contribute":
         return
-    caps = _caps_for(user, workspace, store_user, book)
+    caps = _caps_for(user, store_user, book)
     if not (caps or {}).get("see_balances"):
         raise HTTPException(
             status_code=403, detail="You don't have permission to view balances here."
         )
 
 
-def _require_contribute_own_tx(
-    user: dict, workspace: str, store_user: str, book: dict, tx_id: str, req
-) -> None:
+def _require_contribute_own_tx(user: dict, store_user: str, book: dict, tx_id: str, req) -> None:
     """Contribute-level writes touch only the viewer's own transactions, need the
     edit_own cap, and any amount change must keep an allowed sign."""
-    caps = _caps_for(user, workspace, store_user, book) or {}
+    caps = _caps_for(user, store_user, book) or {}
     if not caps.get("edit_own"):
         raise HTTPException(status_code=403, detail="Your access doesn't allow editing entries.")
-    tx = finance_service.get_transaction(store_user, workspace, book["id"], tx_id)
+    tx = finance_service.get_transaction(store_user, book["id"], tx_id)
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
     if tx.get("created_by") != user["name"]:
@@ -158,7 +157,6 @@ class BookUpdate(BaseModel):
     budget_warn_pct: int | None = Field(default=None, ge=1, le=100)
     archived: bool | None = None
     categories: list[CategoryModel] | None = None
-    tax_categories: list[str] | None = None
 
 
 class AccountCreate(BaseModel):
@@ -193,8 +191,6 @@ class TransactionCreate(BaseModel):
     payee_contact_id: str | None = Field(default=None, max_length=64)
     asset_id: str | None = Field(default=None, max_length=64)
     notes: str = Field(default="", max_length=2000)
-    deductible: bool = False
-    tax_category: str | None = Field(default=None, max_length=60)
     tags: list[str] | None = None
 
 
@@ -207,8 +203,6 @@ class TransactionUpdate(BaseModel):
     payee_contact_id: str | None = Field(default=None, max_length=64)
     asset_id: str | None = Field(default=None, max_length=64)
     notes: str | None = Field(default=None, max_length=2000)
-    deductible: bool | None = None
-    tax_category: str | None = Field(default=None, max_length=60)
     tags: list[str] | None = None
 
 
@@ -220,20 +214,18 @@ class TransactionUpdate(BaseModel):
 @router.get("/prefs")
 def get_prefs(
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    return {"last_book_id": finance_service.get_last_book_id(current_user["name"], workspace)}
+    return {"last_book_id": finance_service.get_last_book_id(current_user["name"])}
 
 
 @router.put("/prefs")
 def set_prefs(
     req: PrefsUpdate,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    finance_service.set_last_book_id(current_user["name"], workspace, req.last_book_id)
+    finance_service.set_last_book_id(current_user["name"], req.last_book_id)
     return {"ok": True}
 
 
@@ -241,7 +233,6 @@ def set_prefs(
 def list_books(
     include_archived: bool = Query(default=False),
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     viewer = current_user["name"]
@@ -249,18 +240,17 @@ def list_books(
         viewer,
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
-        workspace,
         include_archived=include_archived,
     )
     out = []
     for book in books:
-        store_user = finance_service.store_for_annotated(book, viewer, workspace)
+        store_user = finance_service.store_for_annotated(book, viewer)
         if book.get("_access") == "contribute" and not (book.get("_caps") or {}).get(
             "see_balances"
         ):
             out.append(_strip_balances(book))
             continue
-        summary = finance_service.book_summary(store_user, workspace, book)
+        summary = finance_service.book_summary(store_user, book)
         book["balances"] = summary["balances"]
         book["total_cents"] = summary["total_cents"]
         out.append(book)
@@ -271,19 +261,17 @@ def list_books(
 def create_book(
     req: BookCreate,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     if req.pool:
         if current_user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Only admins can create pool books")
-        store_user = finance_service.pool_for(workspace)
+        store_user = finance_service.pool_for()
     else:
         store_user = current_user["name"]
     try:
         book = finance_service.create_book(
             store_user,
-            workspace,
             name=req.name,
             created_by=current_user["name"],
             icon=req.icon,
@@ -299,15 +287,14 @@ def create_book(
 def get_book(
     book_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
-    caps = _caps_for(current_user, workspace, store_user, book) if access == "contribute" else None
+    store_user, book, access = _find_or_404(current_user, book_id)
+    caps = _caps_for(current_user, store_user, book) if access == "contribute" else None
     out = finance_service.annotate(book, store_user, current_user["name"], access, caps)
     if access == "contribute" and not (caps or {}).get("see_balances"):
         return _strip_balances(out)
-    summary = finance_service.book_summary(store_user, workspace, book)
+    summary = finance_service.book_summary(store_user, book)
     out["balances"] = summary["balances"]
     out["total_cents"] = summary["total_cents"]
     return out
@@ -318,16 +305,15 @@ def update_book(
     book_id: str,
     req: BookUpdate,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     updates = req.model_dump(exclude_unset=True)
     if "categories" in updates and updates["categories"] is not None:
         updates["categories"] = [dict(c) for c in updates["categories"]]
     try:
-        result = finance_service.update_book(store_user, workspace, book_id, updates)
+        result = finance_service.update_book(store_user, book_id, updates)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not result:
@@ -339,10 +325,9 @@ def update_book(
 def delete_book(
     book_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     # Hard delete: own books only for their owner; pool books admin-only.
     # (Edit-shared users gain "edit" in the sharing phase but never delete.)
     is_admin = current_user.get("role") == "admin"
@@ -351,12 +336,12 @@ def delete_book(
             raise HTTPException(status_code=403, detail="Only admins can delete pool books")
     elif store_user != current_user["name"]:
         raise HTTPException(status_code=403, detail="Only the owner can delete this book")
-    if finance_service.has_transactions(store_user, workspace, book_id):
+    if finance_service.has_transactions(store_user, book_id):
         raise HTTPException(
             status_code=409,
             detail="Book still has transactions — archive it instead, or delete them first.",
         )
-    finance_service.delete_book(store_user, workspace, book_id, deleted_by=current_user["name"])
+    finance_service.delete_book(store_user, book_id, deleted_by=current_user["name"])
     return {"ok": True}
 
 
@@ -370,13 +355,12 @@ def add_account(
     book_id: str,
     req: AccountCreate,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     try:
-        account = finance_service.add_account(store_user, workspace, book_id, req.model_dump())
+        account = finance_service.add_account(store_user, book_id, req.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not account:
@@ -390,15 +374,14 @@ def update_account(
     account_id: str,
     req: AccountUpdate,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     _validate_id(account_id, "account ID")
     try:
         account = finance_service.update_account(
-            store_user, workspace, book_id, account_id, req.model_dump(exclude_unset=True)
+            store_user, book_id, account_id, req.model_dump(exclude_unset=True)
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -412,19 +395,18 @@ def delete_account(
     book_id: str,
     account_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     _validate_id(account_id, "account ID")
-    if finance_service.account_has_transactions(store_user, workspace, book_id, account_id):
+    if finance_service.account_has_transactions(store_user, book_id, account_id):
         raise HTTPException(
             status_code=409,
             detail="Account still has transactions — archive it instead.",
         )
     if not finance_service.delete_account(
-        store_user, workspace, book_id, account_id, deleted_by=current_user["name"]
+        store_user, book_id, account_id, deleted_by=current_user["name"]
     ):
         raise HTTPException(status_code=404, detail="Account not found")
     return {"ok": True}
@@ -446,19 +428,17 @@ def list_transactions(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     created_by_filter = None
     if access == "contribute":
-        caps = _caps_for(current_user, workspace, store_user, book, account)
+        caps = _caps_for(current_user, store_user, book, account)
         if not (caps or {}).get("see_all_tx"):
             created_by_filter = current_user["name"]  # own entries only
     try:
         items, total = finance_service.list_transactions(
             store_user,
-            workspace,
             book_id,
             date_from=date_from,
             date_to=date_to,
@@ -479,12 +459,11 @@ def add_transaction(
     book_id: str,
     req: TransactionCreate,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     if access == "contribute":
-        caps = _caps_for(current_user, workspace, store_user, book, req.account_id) or {}
+        caps = _caps_for(current_user, store_user, book, req.account_id) or {}
         kind = "income" if req.amount_cents > 0 else "expense"
         if kind not in caps.get("add", []):
             raise HTTPException(
@@ -494,13 +473,13 @@ def add_transaction(
         _require_edit(access)
     try:
         tx = finance_service.add_transaction(
-            store_user, workspace, book, req.model_dump(), created_by=current_user["name"]
+            store_user, book, req.model_dump(), created_by=current_user["name"]
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     from services import finance_planning_service
 
-    finance_planning_service.on_transactions_added(store_user, workspace, book_id, [tx])
+    finance_planning_service.on_transactions_added(store_user, book_id, [tx])
     return tx
 
 
@@ -510,19 +489,18 @@ def update_transaction(
     tx_id: str,
     req: TransactionUpdate,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _validate_id(tx_id, "transaction ID")
-    _reject_transfer_leg(store_user, workspace, book_id, tx_id)
+    _reject_transfer_leg(store_user, book_id, tx_id)
     if access == "contribute":
-        _require_contribute_own_tx(current_user, workspace, store_user, book, tx_id, req)
+        _require_contribute_own_tx(current_user, store_user, book, tx_id, req)
     else:
         _require_edit(access)
     try:
         updates = req.model_dump(exclude_unset=True)
-        result = finance_service.update_transaction(store_user, workspace, book, tx_id, updates)
+        result = finance_service.update_transaction(store_user, book, tx_id, updates)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not result:
@@ -534,9 +512,7 @@ def update_transaction(
         and result.get("payee")
         and result.get("source") in ("simplefin", "csv")
     ):
-        finance_service.learn_rule(
-            store_user, workspace, book_id, result["payee"], result["category"]
-        )
+        finance_service.learn_rule(store_user, book_id, result["payee"], result["category"])
     return result
 
 
@@ -545,18 +521,17 @@ def delete_transaction(
     book_id: str,
     tx_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _validate_id(tx_id, "transaction ID")
-    _reject_transfer_leg(store_user, workspace, book_id, tx_id)
+    _reject_transfer_leg(store_user, book_id, tx_id)
     if access == "contribute":
-        _require_contribute_own_tx(current_user, workspace, store_user, book, tx_id, None)
+        _require_contribute_own_tx(current_user, store_user, book, tx_id, None)
     else:
         _require_edit(access)
     if not finance_service.delete_transaction(
-        store_user, workspace, book_id, tx_id, deleted_by=current_user["name"]
+        store_user, book_id, tx_id, deleted_by=current_user["name"]
     ):
         raise HTTPException(status_code=404, detail="Transaction not found")
     return {"ok": True}
@@ -571,7 +546,6 @@ def bulk_delete_transactions(
     book_id: str,
     req: BulkDeleteRequest,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """UX Polish — same per-transaction access resolution as the single-item
@@ -581,19 +555,19 @@ def bulk_delete_transactions(
     the batch. Reuses finance_service.delete_transaction() per item — that
     function already routes through trash_service.soft_delete() — rather than
     reimplementing deletion here."""
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     deleted: list[str] = []
     failed: list[dict] = []
     for tx_id in req.ids:
         try:
             _validate_id(tx_id, "transaction ID")
-            _reject_transfer_leg(store_user, workspace, book_id, tx_id)
+            _reject_transfer_leg(store_user, book_id, tx_id)
             if access == "contribute":
-                _require_contribute_own_tx(current_user, workspace, store_user, book, tx_id, None)
+                _require_contribute_own_tx(current_user, store_user, book, tx_id, None)
             else:
                 _require_edit(access)
             if not finance_service.delete_transaction(
-                store_user, workspace, book_id, tx_id, deleted_by=current_user["name"]
+                store_user, book_id, tx_id, deleted_by=current_user["name"]
             ):
                 failed.append({"id": tx_id, "error": "Transaction not found"})
                 continue
@@ -614,10 +588,9 @@ async def upload_receipt(
     tx_id: str,
     file: UploadFile = File(...),
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     _validate_id(tx_id, "transaction ID")
     if file.content_type not in finance_service.RECEIPT_TYPES:
@@ -626,7 +599,6 @@ async def upload_receipt(
     try:
         return finance_service.add_receipt(
             store_user,
-            workspace,
             book_id,
             tx_id,
             file.filename or "receipt",
@@ -643,13 +615,12 @@ def download_receipt(
     tx_id: str,
     receipt_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _validate_id(tx_id, "transaction ID")
     _validate_id(receipt_id, "receipt ID")
-    found = finance_service.get_receipt(store_user, workspace, book_id, tx_id, receipt_id)
+    found = finance_service.get_receipt(store_user, book_id, tx_id, receipt_id)
     if not found:
         raise HTTPException(status_code=404, detail="Receipt not found")
     path, mime, filename = found
@@ -662,15 +633,14 @@ def delete_receipt(
     tx_id: str,
     receipt_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, access = _find_or_404(current_user, book_id)
     _require_edit(access)
     _validate_id(tx_id, "transaction ID")
     _validate_id(receipt_id, "receipt ID")
     if not finance_service.delete_receipt(
-        store_user, workspace, book_id, tx_id, receipt_id, deleted_by=current_user["name"]
+        store_user, book_id, tx_id, receipt_id, deleted_by=current_user["name"]
     ):
         raise HTTPException(status_code=404, detail="Receipt not found")
 
@@ -685,72 +655,25 @@ def monthly_report(
     book_id: str,
     month: str = Query(..., min_length=7, max_length=7),
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
-    _require_full_read(current_user, workspace, store_user, book, access)
+    store_user, book, access = _find_or_404(current_user, book_id)
+    _require_full_read(current_user, store_user, book, access)
     try:
-        return finance_reports.monthly_report(store_user, workspace, book, month)
+        return finance_reports.monthly_report(store_user, book, month)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/books/{book_id}/reports/pnl")
-def pnl_report(
-    book_id: str,
-    year: int = Query(..., ge=2000, le=2100),
-    period: Literal["year", "quarter", "month"] = Query(default="year"),
-    quarter: int | None = Query(default=None, ge=1, le=4),
-    month: int | None = Query(default=None, ge=1, le=12),
-    current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
-    _rl: None = Depends(_read_limit),
-):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
-    _require_full_read(current_user, workspace, store_user, book, access)
-    try:
-        return finance_reports.pnl(
-            store_user, workspace, book, year, period=period, quarter=quarter, month=month
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@router.get("/books/{book_id}/reports/tax")
-def tax_report(
-    book_id: str,
-    year: int = Query(..., ge=2000, le=2100),
-    format: Literal["json", "csv"] = Query(default="json"),
-    current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
-    _rl: None = Depends(_read_limit),
-):
-    store_user, book, access = _find_or_404(current_user, workspace, book_id)
-    _require_full_read(current_user, workspace, store_user, book, access)
-    if format == "csv":
-        csv_text = finance_reports.tax_summary_csv(store_user, workspace, book, year)
-        return PlainTextResponse(
-            csv_text,
-            media_type="text/csv",
-            headers={
-                "Content-Disposition": f'attachment; filename="tax_{year}_{book["name"]}.csv"'
-            },
-        )
-    return finance_reports.tax_summary(store_user, workspace, book, year)
 
 
 @router.get("/networth")
 def net_worth(
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     return finance_reports.net_worth(
         current_user["name"],
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
-        workspace,
     )
 
 
@@ -758,7 +681,6 @@ def net_worth(
 def asset_transactions(
     asset_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     """Transactions tagged with this asset, across every book the viewer can see."""
@@ -767,6 +689,5 @@ def asset_transactions(
         current_user["name"],
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
-        workspace,
         asset_id,
     )

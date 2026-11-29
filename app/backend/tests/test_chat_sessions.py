@@ -21,57 +21,49 @@ from services import agent_service, auth_service
 
 def test_upsert_session_creates_then_updates(brain):
     entry = agent_service.upsert_session(
-        "Alice", "personal", "c1", filename="a.md", title="Hi", status="running"
+        "Alice", "c1", filename="a.md", title="Hi", status="running"
     )
     assert entry["chat_id"] == "c1"
-    assert agent_service.get_session("Alice", "personal", "c1")["status"] == "running"
+    assert agent_service.get_session("Alice", "c1")["status"] == "running"
 
-    agent_service.upsert_session("Alice", "personal", "c1", status="idle")
-    updated = agent_service.get_session("Alice", "personal", "c1")
+    agent_service.upsert_session("Alice", "c1", status="idle")
+    updated = agent_service.get_session("Alice", "c1")
     assert updated["status"] == "idle"
     assert updated["filename"] == "a.md"  # untouched fields survive a partial update
 
 
 def test_upsert_session_moves_touched_entry_to_front(brain):
-    agent_service.upsert_session("Alice", "personal", "c1", title="First")
-    agent_service.upsert_session("Alice", "personal", "c2", title="Second")
-    agent_service.upsert_session("Alice", "personal", "c1", title="First", status="idle")
-    ids = [s["chat_id"] for s in agent_service.load_sessions("Alice", "personal")]
+    agent_service.upsert_session("Alice", "c1", title="First")
+    agent_service.upsert_session("Alice", "c2", title="Second")
+    agent_service.upsert_session("Alice", "c1", title="First", status="idle")
+    ids = [s["chat_id"] for s in agent_service.load_sessions("Alice")]
     assert ids == ["c1", "c2"]
 
 
-def test_sessions_are_workspace_scoped(brain):
-    agent_service.upsert_session("Alice", "personal", "c1", title="Personal chat")
-    agent_service.upsert_session("Alice", "business", "c2", title="Business chat")
-    assert [s["chat_id"] for s in agent_service.load_sessions("Alice", "personal")] == ["c1"]
-    assert [s["chat_id"] for s in agent_service.load_sessions("Alice", "business")] == ["c2"]
-    assert agent_service.get_session("Alice", "business", "c1") is None
-
-
 def test_mark_session_read_clears_unread_only_for_that_session(brain):
-    agent_service.upsert_session("Alice", "personal", "c1", title="A", unread=True)
-    agent_service.upsert_session("Alice", "personal", "c2", title="B", unread=True)
-    assert agent_service.mark_session_read("Alice", "personal", "c1") is True
-    sessions = {s["chat_id"]: s["unread"] for s in agent_service.load_sessions("Alice", "personal")}
+    agent_service.upsert_session("Alice", "c1", title="A", unread=True)
+    agent_service.upsert_session("Alice", "c2", title="B", unread=True)
+    assert agent_service.mark_session_read("Alice", "c1") is True
+    sessions = {s["chat_id"]: s["unread"] for s in agent_service.load_sessions("Alice")}
     assert sessions == {"c1": False, "c2": True}
 
 
 def test_mark_session_read_returns_false_for_unknown_chat_id(brain):
-    assert agent_service.mark_session_read("Alice", "personal", "does-not-exist") is False
+    assert agent_service.mark_session_read("Alice", "does-not-exist") is False
 
 
 def test_delete_session_by_filename_removes_matching_entry(brain):
-    agent_service.upsert_session("Alice", "personal", "c1", filename="keep.md", title="Keep")
-    agent_service.upsert_session("Alice", "personal", "c2", filename="gone.md", title="Gone")
-    agent_service.delete_session_by_filename("Alice", "personal", "gone.md")
-    ids = [s["chat_id"] for s in agent_service.load_sessions("Alice", "personal")]
+    agent_service.upsert_session("Alice", "c1", filename="keep.md", title="Keep")
+    agent_service.upsert_session("Alice", "c2", filename="gone.md", title="Gone")
+    agent_service.delete_session_by_filename("Alice", "gone.md")
+    ids = [s["chat_id"] for s in agent_service.load_sessions("Alice")]
     assert ids == ["c1"]
 
 
 def test_sessions_capped(brain):
     for i in range(agent_service._SESSIONS_CAP + 5):
-        agent_service.upsert_session("Alice", "personal", f"c{i}", title=str(i))
-    assert len(agent_service.load_sessions("Alice", "personal")) == agent_service._SESSIONS_CAP
+        agent_service.upsert_session("Alice", f"c{i}", title=str(i))
+    assert len(agent_service.load_sessions("Alice")) == agent_service._SESSIONS_CAP
 
 
 # ---------------------------------------------------------------------------

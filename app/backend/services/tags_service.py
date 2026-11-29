@@ -17,18 +17,18 @@ _TAG_MAX_LEN = 30
 _VOCAB_CAP = 500  # generous ceiling against unbounded growth; not a realistic limit in practice
 
 
-def get_tags(store_user: str, workspace: str = "personal") -> list[str]:
-    return read_json(tags_path(store_user, workspace), default={"tags": []}).get("tags", [])
+def get_tags(store_user: str) -> list[str]:
+    return read_json(tags_path(store_user), default={"tags": []}).get("tags", [])
 
 
-def register_tags(store_user: str, workspace: str, tags: list[str]) -> list[str]:
+def register_tags(store_user: str, tags: list[str]) -> list[str]:
     """Union-add any new tags into the store's vocabulary; returns the full
     updated list. Case-preserving but de-duplicates case-insensitively (the
     first-seen casing wins), same convention TagInput's own `strict` mode
     already uses for canonical-value matching."""
     clean = [t.strip()[:_TAG_MAX_LEN] for t in tags if t and t.strip()]
     if not clean:
-        return get_tags(store_user, workspace)
+        return get_tags(store_user)
 
     def _update(data: dict) -> dict:
         existing = data.get("tags", [])
@@ -40,5 +40,5 @@ def register_tags(store_user: str, workspace: str, tags: list[str]) -> list[str]
         data["tags"] = existing[:_VOCAB_CAP]
         return data
 
-    result = update_json(tags_path(store_user, workspace), _update, default={"tags": []})
+    result = update_json(tags_path(store_user), _update, default={"tags": []})
     return result["tags"]

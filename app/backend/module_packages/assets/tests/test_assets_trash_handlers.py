@@ -46,7 +46,7 @@ def test_restore_reinserts_asset(user_brain):
     delete_asset(USER, asset["id"], deleted_by=USER)
     assert get_asset(USER, asset["id"]) is None
 
-    restored = trash_handlers.restore(USER, "personal", entry)
+    restored = trash_handlers.restore(USER, entry)
     assert restored["id"] == asset["id"]
     assert get_asset(USER, asset["id"]) is not None
 
@@ -56,7 +56,7 @@ def test_restore_conflict_raises_when_id_already_present(user_brain):
     entry = {"payload": asset, "file_ref": None}
 
     with pytest.raises(ValueError):
-        trash_handlers.restore(USER, "personal", entry)
+        trash_handlers.restore(USER, entry)
 
 
 def test_restore_clears_dangling_parent_id_with_warning(user_brain):
@@ -69,16 +69,16 @@ def test_restore_clears_dangling_parent_id_with_warning(user_brain):
     delete_asset(USER, child["id"], deleted_by=USER)
     from services.assets_service import _load, _save
 
-    store = _load(USER, "personal")
+    store = _load(USER)
     store["assets"] = [a for a in store["assets"] if a["id"] != parent["id"]]
-    _save(USER, "personal", store)
+    _save(USER, store)
 
     from services import trash_service
 
-    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []}, "personal")
+    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []})
     entry = next(e for e in entries if e["original_id"] == child["id"])
 
-    restored = trash_handlers.restore(USER, "personal", entry)
+    restored = trash_handlers.restore(USER, entry)
     assert restored["parent_id"] is None
     assert "_warning" in restored
     assert get_asset(USER, child["id"])["parent_id"] is None
@@ -86,7 +86,7 @@ def test_restore_clears_dangling_parent_id_with_warning(user_brain):
 
 def test_restore_moves_attachment_files_back(user_brain):
     asset = create_asset(USER, {"name": "With files"})
-    files_dir = assets_files_path(USER, "personal") / asset["id"]
+    files_dir = assets_files_path(USER) / asset["id"]
     files_dir.mkdir(parents=True)
     (files_dir / "photo.jpg").write_bytes(b"fake image bytes")
 
@@ -95,14 +95,14 @@ def test_restore_moves_attachment_files_back(user_brain):
 
     from services import trash_service
 
-    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []}, "personal")
+    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []})
     entry = next(e for e in entries if e["original_id"] == asset["id"])
     assert entry["file_ref"] is not None
 
-    trash_handlers.restore(USER, "personal", entry)
+    trash_handlers.restore(USER, entry)
     assert files_dir.exists()
     assert (files_dir / "photo.jpg").read_bytes() == b"fake image bytes"
 
 
 def test_access_check_always_true():
-    assert trash_handlers.access_check({"name": USER}, "personal", {}) is True
+    assert trash_handlers.access_check({"name": USER}, {}) is True

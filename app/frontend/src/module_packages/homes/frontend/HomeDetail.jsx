@@ -30,16 +30,16 @@ function yearsSince(dateStr) {
 }
 
 // A pool-scoped task/goal/event doesn't come back from search() with
-// `_module` set to "tasks"/"goals"/"calendar" — household's/team's own
+// `_module` set to "tasks"/"goals"/"calendar" — household's own
 // SearchProviderSpecs cover those (not tasks'/goals'/calendar's own
-// personal-only providers), so `_module` is "household"/"team" instead,
+// personal-only providers), so `_module` is "household" instead,
 // same as any of THEIR OTHER record types would be. `_provider` is the
 // fully namespaced key search_service.py actually assigns per result
-// ("household:events", "tasks:tasks", "team:goals", ...) — every provider
+// ("household:events", "tasks:tasks", "household:goals", ...) — every provider
 // across every module that can hold this record type uses the same
 // suffix ("tasks"/"goals"/"events"/"notes"/"finance") regardless of which
 // module owns it, so the suffix alone is what actually identifies the
-// record type. Real bug found live 2026-09-18: household/team events
+// record type. Real bug found live 2026-09-18: household events
 // showed up in Overview's unfiltered "recent activity" but never in the
 // Events tab, which checked `_module === 'calendar'` only.
 function itemKind(item) {
@@ -100,11 +100,7 @@ function presetRecurrence(key) {
 // Not cross-imported from GoalModal.jsx (which defines/exports its own copy
 // locally too) — Homes keeps its own pieces self-contained, same convention
 // homes/backend/service.py's own docstring already states.
-async function poolTaskApi(workspace) {
-  if (workspace === 'business') {
-    const { team } = await import('../../team/frontend/api')
-    return team
-  }
+async function poolTaskApi() {
   const { shared } = await import('../../household/frontend/api')
   return shared
 }
@@ -125,7 +121,7 @@ function StatChip({ label, value }) {
 }
 
 export default function HomeDetail({
-  home, pool, workspace, onChanged, canEdit, canConvertToPool, poolLabel, onConvertToPool,
+  home, pool, onChanged, canEdit, canConvertToPool, poolLabel, onConvertToPool,
   converting, onDeleteHome,
 }) {
   const [items, setItems] = useState([])
@@ -180,7 +176,7 @@ export default function HomeDetail({
         ownership_type: form.ownership_type,
         [form.ownership_type]: form.ownership_type === 'rent' ? form.rent : form.own,
         // Real bug found live 2026-09-18: without this, a home converted to
-        // the household/team pool 404'd on its very next edit — the update
+        // the household pool 404'd on its very next edit — the update
         // request never said which store to look in, so it defaulted to
         // the caller's own personal store (HomeUpdate.pool defaults False),
         // which no longer has the record after conversion.
@@ -428,7 +424,6 @@ export default function HomeDetail({
       {reminderPreset && (
         <HomeTaskCreateModal
           pool={!!pool}
-          workspace={workspace}
           home={home}
           presetKey={reminderPreset}
           onClose={() => setReminderPreset(null)}
@@ -441,16 +436,16 @@ export default function HomeDetail({
 
 // Mirrors GoalModal.jsx's own PoolAwareTaskCreateModal verbatim — resolves
 // the pool task API client asynchronously (dynamic import) before rendering
-// TaskModal, since a pool home's reminder must be created in the household/
-// team store, not the caller's own personal one.
-function HomeTaskCreateModal({ pool, workspace, home, presetKey, onClose, onSave }) {
+// TaskModal, since a pool home's reminder must be created in the household
+// store, not the caller's own personal one.
+function HomeTaskCreateModal({ pool, home, presetKey, onClose, onSave }) {
   const [saveApi, setSaveApi] = useState(undefined)
   const [ready, setReady] = useState(!pool)
 
   useEffect(() => {
     if (!pool) return
-    poolTaskApi(workspace).then(api => { setSaveApi(() => api); setReady(true) })
-  }, [pool, workspace])
+    poolTaskApi().then(api => { setSaveApi(() => api); setReady(true) })
+  }, [pool])
 
   if (!ready) return null
 

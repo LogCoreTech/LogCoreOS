@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { finance as financeApi } from './api'
-import { contacts as contactsApi } from '../../contacts/frontend/api'
 import { toCents, centsToInput, todayStr } from '../../../components/finance/money'
 import ContactPicker from '../../../components/contacts/ContactPicker'
 import TagInput from '../../../components/TagInput'
@@ -16,7 +14,7 @@ const KIND_LABELS = { expense: '− Expense', income: '+ Income', transfer: '⇄
 // Transfers are create-only here — editing/deleting an existing transfer leg
 // routes to TransferEditModal instead (both legs move together), so `tx` is
 // never a transfer leg by the time it reaches this component.
-export default function TransactionModal({ book, tx, allowedKinds, assets, allBooks, userWorkspaces, workspace, onClose, onSaved, onSavedKeepOpen, onDeleted }) {
+export default function TransactionModal({ book, tx, allowedKinds, assets, allBooks, onClose, onSaved, onSavedKeepOpen, onDeleted }) {
   const editing = !!tx
   const kinds = allowedKinds?.length ? allowedKinds : ['expense', 'income']
   const accounts = (book?.accounts || []).filter(a => !a.archived || (tx && tx.account_id === a.id))
@@ -33,31 +31,20 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
   const [notes, setNotes] = useState(tx?.notes || '')
   const [tags, setTags] = useState(tx?.tags || [])
   const [tagSuggestions, setTagSuggestions] = useState([])
-  const [deductible, setDeductible] = useState(!!tx?.deductible)
-  const [taxCategory, setTaxCategory] = useState(tx?.tax_category || '')
   const [receipts, setReceipts] = useState(tx?.attachments || [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const taxCategories = book?.tax_categories || []
-  const navigate = useNavigate()
-  const [sourceDeal, setSourceDeal] = useState(null) // resolved when the tx carries a deal_id
   const amountRef = useRef(null)
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
 
-  // Transfer-only state — a second workspace's books are fetched lazily,
-  // only once "Transfer" is actually picked, since most transactions never
-  // need it. Own-workspace books are already loaded (allBooks). Declared
-  // here (not down near the other transfer logic) because `snapshot` below
+  // Transfer-only state. Declared here (not down near the other transfer
+  // logic) because `snapshot` below
   // closes over `toBookId`/`toAccountId` — real bug found live 2026-09-20:
   // they used to be declared ~50 lines further down in this same function,
   // so `useState(snapshot)`'s lazy initializer called `snapshot()` on every
   // mount before those two `const`s had executed, throwing "Cannot access
   // 'toBookId' before initialization" (a textbook temporal-dead-zone crash)
   // on every single "Add transaction"/"Edit transaction" open.
-  const otherWorkspace = userWorkspaces?.includes('personal') && userWorkspaces?.includes('business')
-    ? (workspace === 'business' ? 'personal' : 'business')
-    : null
-  const [otherWorkspaceBooks, setOtherWorkspaceBooks] = useState([])
   const [toBookId, setToBookId] = useState('')
   const [toAccountId, setToAccountId] = useState('')
 
@@ -67,7 +54,7 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
   // single `form` object here — each field is its own useState).
   const snapshot = () => JSON.stringify({
     kind, amount, date, accountId, category, payee, payeeContactId, assetId,
-    notes, tags, deductible, taxCategory, toBookId, toAccountId,
+    notes, tags, toBookId, toAccountId,
   })
   const [initialFormJson] = useState(snapshot)
   const hasUnsavedChanges = snapshot() !== initialFormJson
@@ -113,18 +100,7 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
     tagsApi.list(!!book?._owner).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
   }, [book])
 
-  useEffect(() => {
-    if (kind !== 'transfer' || !otherWorkspace || otherWorkspaceBooks.length > 0) return
-    financeApi.listBooksForWorkspace(otherWorkspace)
-      .then(r => setOtherWorkspaceBooks(Array.isArray(r) ? r.filter(b => !b.archived && b._access === 'edit') : []))
-      .catch(() => {})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind])
-
-  const transferBookOptions = [
-    ...(allBooks || []).filter(b => !b.archived && (b._access === 'edit' || !b._access)).map(b => ({ ...b, _ws: workspace })),
-    ...otherWorkspaceBooks.map(b => ({ ...b, _ws: otherWorkspace })),
-  ]
+  const transferBookOptions = (allBooks || []).filter(b => !b.archived && (b._access === 'edit' || !b._access))
   const toBook = transferBookOptions.find(b => b.id === toBookId)
   const toAccounts = (toBook?.accounts || []).filter(a => !a.archived)
   const currencyMismatch = kind === 'transfer' && toBook && book?.currency && toBook.currency !== book.currency
@@ -140,20 +116,11 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toBookId])
 
-  useEffect(() => {
-    if (!tx?.deal_id) return
-    let alive = true
-    contactsApi.getDeal(tx.deal_id)
-      .then(d => { if (alive && d?.id) setSourceDeal(d) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [tx?.deal_id])
-
   const categories = (book?.categories || []).filter(c => c.kind === kind)
   const categoryValid = category === '' || categories.some(c => c.name === category)
 
   // Item #24, 2026-09-04 UX Polish Batch — `keepOpen` retains the shared
-  // context fields (account, category, deductible/tax settings, date) for
+  // context fields (account, category, date) for
   // fast batch entry, clearing only the identifying ones (amount, payee,
   // notes, tags) instead of closing the modal.
   async function submit(e, keepOpen = false) {
@@ -171,10 +138,8 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
       try {
         await financeApi.createTransfer({
           from_book_id: book.id,
-          from_workspace: workspace,
           from_account_id: accountId,
           to_book_id: toBookId,
-          to_workspace: toBook._ws,
           to_account_id: toAccountId,
           amount_cents: cents,
           date,
@@ -199,8 +164,6 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
       payee_contact_id: payeeContactId,
       asset_id: assetId || null,
       notes,
-      deductible,
-      tax_category: deductible && taxCategory ? taxCategory : null,
       tags,
     }
     setBusy(true)
@@ -262,8 +225,6 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
         payee_contact_id: payeeContactId,
         asset_id: assetId || null,
         notes,
-        deductible,
-        tax_category: deductible && taxCategory ? taxCategory : null,
         tags,
       })
       onSaved()
@@ -278,26 +239,6 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
     <div className="modal-overlay">
       <div ref={cardRef} className="modal-card max-w-md w-full p-5">
         <h3 className="font-semibold mb-4">{editing ? 'Edit transaction' : 'Add transaction'}</h3>
-
-        {/* Source chips — where this transaction came from */}
-        {editing && (tx.invoice_id || sourceDeal) && (
-          <div className="text-xs flex gap-2 flex-wrap -mt-2 mb-3">
-            {tx.invoice_id && (
-              <button
-                type="button"
-                onClick={() => { onClose(); navigate(`/finance?book=${book.id}&view=invoices`) }}
-                className="badge bg-charcoal-100 dark:bg-charcoal-700 hover:underline"
-              >🧾 From invoice</button>
-            )}
-            {sourceDeal && (
-              <button
-                type="button"
-                onClick={() => navigate(`/contacts?contact=${sourceDeal._contact_id}`)}
-                className="badge bg-charcoal-100 dark:bg-charcoal-700 hover:underline"
-              >Deal: {sourceDeal.title}</button>
-            )}
-          </div>
-        )}
 
         <form onSubmit={submit} className="space-y-3">
           {/* Expense / Income / Transfer toggle (contribute caps can limit the options) */}
@@ -339,7 +280,7 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
             </select>
           </div>
 
-          {/* Transfer target — a different book (possibly a different workspace)
+          {/* Transfer target — a different book
               or a second account in this same book; picking this book back
               degenerates into an ordinary same-book transfer, no special-casing. */}
           {kind === 'transfer' && (
@@ -350,9 +291,7 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
                   <select className="input" value={toBookId} onChange={e => setToBookId(e.target.value)}>
                     {transferBookOptions.length === 0 && <option value="">No books available</option>}
                     {transferBookOptions.map(b => (
-                      <option key={`${b._ws}:${b.id}`} value={b.id}>
-                        {b.name}{b._ws !== workspace ? ` (${b._ws === 'business' ? 'Business' : 'Personal'})` : ''}
-                      </option>
+                      <option key={b.id} value={b.id}>{b.name}</option>
                     ))}
                   </select>
                 </div>
@@ -416,22 +355,6 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
             <label className="block text-sm font-medium mb-1">Tags</label>
             <TagInput value={tags} onChange={setTags} suggestions={tagSuggestions} placeholder="Add a tag…" />
           </div>
-
-          {/* Tax flags (expenses) */}
-          {kind === 'expense' && (
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 text-sm shrink-0">
-                <input type="checkbox" checked={deductible} onChange={e => setDeductible(e.target.checked)} />
-                Deductible
-              </label>
-              {deductible && (
-                <select className="input flex-1" value={taxCategory} onChange={e => setTaxCategory(e.target.value)}>
-                  <option value="">Tax bucket…</option>
-                  {taxCategories.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              )}
-            </div>
-          )}
 
           {/* Receipts (existing transactions only) */}
           {editing && (

@@ -5,12 +5,11 @@
 import { BASE, get, post, patch, del } from '../../../lib/api'
 
 export const automations = {
-  list:          (scope = 'all') => get(`/automations?scope=${scope}`),
-  importFile:    async (file, name, scope, tags) => {
+  list:          ()    => get('/automations'),
+  importFile:    async (file, name, tags) => {
     const fd = new FormData()
     fd.append('file', file)
     fd.append('name', name || '')
-    fd.append('scope', scope || 'personal')
     fd.append('tags', JSON.stringify(tags || []))
     const res = await fetch(`${BASE}/automations/import`, { method: 'POST', credentials: 'include', body: fd })
     if (res.status === 401) {
@@ -30,8 +29,7 @@ export const automations = {
   n8nStatus:     ()    => get('/automations/n8n/status'),
   saveN8nConfig: (cfg) => post('/automations/n8n/config', cfg),
   syncSecrets:   ()    => post('/automations/n8n/sync-secrets', {}),
-  syncWorkflows: ()    => post('/automations/n8n/sync-workflows', {}),
-  // Automation Inbox (workspace-scoped via X-Workspace header)
+  // Automation Inbox (each user's own)
   inbox:         ()                  => get('/automations/inbox'),
   createInbox:   (data)              => post('/automations/inboxes', data),
   updateInbox:   (id, data)          => patch(`/automations/inboxes/${id}`, data),

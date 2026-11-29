@@ -6,11 +6,11 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from routers.auth import get_current_user, get_workspace
+from routers.auth import get_current_user
 from services.rate_limiter import rate_limit
 
 _brain_write_limit = rate_limit(20, 60)  # 20 writes per minute
-from services.file_service import write_markdown, ws_path
+from services.file_service import user_path, write_markdown
 
 router = APIRouter()
 
@@ -24,14 +24,12 @@ _ALWAYS_SKIP = {
     "Goals",  # managed by goals module, JSON not markdown, not editable here
     "Trash",  # soft-deleted records — this raw viewer/editor would otherwise be a
     # backdoor around the dedicated Trash/restore flow (routers/trash.py)
-    # ws_path()'s "business" base is a literal subfolder of the "personal" base
-    # (brain/USERS/{name}/Business/), not a sibling — so a plain recursive walk
-    # or path resolution against the personal base would otherwise reach straight
-    # into the other workspace's files. Reusing the same skip mechanism blocks
-    # both the listing leak and a path-traversal read/write across the boundary
-    # (a personal-workspace request for "Business/<file>.md" would resolve to
-    # a real file that DOES exist without this, since it's genuinely nested
-    # inside the personal base on disk).
+    # The old Business workspace's folder (brain/USERS/{name}/Business/) is
+    # nested inside the user's root and stays on disk, unread, since the
+    # Business workspace was removed (2026-11-15) — a plain recursive walk or
+    # path resolution would otherwise reach straight into it. Reusing the
+    # same skip mechanism blocks both the listing leak and a path-traversal
+    # read/write. PERMANENT: never remove this guard.
     "Business",
 }
 
@@ -50,7 +48,7 @@ def _skip_dirs(disabled_modules: set[str]) -> set[str]:
     pre-existing exceptions, skipped regardless of any toggle because
     they're structurally different (Tasks/Dashboards/Assets/Contacts/
     Finance/Goals are JSON (+ binary files for Assets/Contacts/Finance),
-    not markdown; Business is a nested workspace root), not
+    not markdown; Business is a leftover nested folder), not
     module-disabled semantics.
     """
     from module_registry import brain_paths_for_disabled
@@ -76,8 +74,8 @@ def _list_md(base: Path, disabled_modules: set[str], rel: str = "") -> list[dict
     return files
 
 
-def _resolve(name: str, workspace: str, rel_path: str, disabled_modules: set[str]) -> Path:
-    """Resolve rel_path inside user's workspace-scoped brain folder; raise on unsafe input."""
+def _resolve(name: str, rel_path: str, disabled_modules: set[str]) -> Path:
+    """Resolve rel_path inside the user's brain folder; raise on unsafe input."""
     # Reject anything that isn't a safe relative .md path
     parts = rel_path.split("/")
     if any(p in ("", ".", "..") for p in parts):
@@ -89,8 +87,8 @@ def _resolve(name: str, workspace: str, rel_path: str, disabled_modules: set[str
     if any(p in _skip_dirs(disabled_modules) for p in parts[:-1]):
         raise HTTPException(status_code=403, detail="That folder is managed by another module")
 
-    base = ws_path(name, workspace).resolve()
-    target = (ws_path(name, workspace) / rel_path).resolve()
+    base = user_path(name).resolve()
+    target = (user_path(name) / rel_path).resolve()
     try:
         target.relative_to(base)
     except ValueError:
@@ -99,24 +97,17 @@ def _resolve(name: str, workspace: str, rel_path: str, disabled_modules: set[str
 
 
 @router.get("/files")
-def list_files(
-    current_user: dict = Depends(get_current_user),
-    workspace: str = Depends(get_workspace),
-):
-    base = ws_path(current_user["name"], workspace)
+def list_files(current_user: dict = Depends(get_current_user)):
+    base = user_path(current_user["name"])
     if not base.exists():
         return []
     return _list_md(base, set(current_user.get("disabled_modules", [])))
 
 
 @router.get("/files/{file_path:path}")
-def get_file(
-    file_path: str,
-    current_user: dict = Depends(get_current_user),
-    workspace: str = Depends(get_workspace),
-):
+def get_file(file_path: str, current_user: dict = Depends(get_current_user)):
     target = _resolve(
-        current_user["name"], workspace, file_path, set(current_user.get("disabled_modules", []))
+        current_user["name"], file_path, set(current_user.get("disabled_modules", []))
     )
     if not target.exists():
         raise HTTPException(status_code=404, detail="File not found")
@@ -132,11 +123,10 @@ def save_file(
     file_path: str,
     req: SaveRequest,
     current_user: dict = Depends(get_current_user),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_brain_write_limit),
 ):
     target = _resolve(
-        current_user["name"], workspace, file_path, set(current_user.get("disabled_modules", []))
+        current_user["name"], file_path, set(current_user.get("disabled_modules", []))
     )
     if not target.exists():
         raise HTTPException(status_code=404, detail="File not found")

@@ -18,20 +18,20 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     return title, subtitle
 
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     task = entry["payload"]
-    if get_task(store_user, task["id"], workspace) is not None:
+    if get_task(store_user, task["id"]) is not None:
         raise ValueError("A task with this ID already exists — it may have already been restored.")
 
     def _add(data: dict) -> dict:
         data.setdefault("tasks", []).append(task)
         return data
 
-    update_json(tasks_path(store_user, workspace), _add, default={"tasks": []})
+    update_json(tasks_path(store_user), _add, default={"tasks": []})
     return task
 
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """list_trash_for_user() only ever reads from the caller's own store or
     an enabled pool's store (see trash_service.py), and task visibility has
     no finer per-item permission than that on either surface today — so

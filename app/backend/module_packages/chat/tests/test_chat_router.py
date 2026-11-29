@@ -21,7 +21,7 @@ from module_packages.chat.backend.router import (
 )
 from services import agent_service, auth_service
 from services.ai_provider import AgentResponse, ToolCall
-from services.file_service import read_markdown, ws_path
+from services.file_service import read_markdown, user_path
 
 
 @pytest.fixture()
@@ -40,12 +40,11 @@ def test_write_chat_archive_produces_expected_markdown(brain):
     auth_service.create_user("bob@example.com", "password123", "Bob")
     _write_chat_archive(
         "Bob",
-        "personal",
         "test.md",
         "My Chat",
         [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello there"}],
     )
-    content = read_markdown(ws_path("Bob", "personal") / "Chats" / "test.md")
+    content = read_markdown(user_path("Bob") / "Chats" / "test.md")
     assert content.startswith("# My Chat")
     assert "**You**: hi" in content
     assert "**AI**: hello there" in content
@@ -53,15 +52,14 @@ def test_write_chat_archive_produces_expected_markdown(brain):
 
 def test_write_chat_archive_overwrites_same_filename(brain):
     auth_service.create_user("carol@example.com", "password123", "Carol")
-    _write_chat_archive("Carol", "personal", "t.md", "T", [{"role": "user", "content": "one"}])
+    _write_chat_archive("Carol", "t.md", "T", [{"role": "user", "content": "one"}])
     _write_chat_archive(
         "Carol",
-        "personal",
         "t.md",
         "T",
         [{"role": "user", "content": "one"}, {"role": "assistant", "content": "two"}],
     )
-    content = read_markdown(ws_path("Carol", "personal") / "Chats" / "t.md")
+    content = read_markdown(user_path("Carol") / "Chats" / "t.md")
     assert content.count("**You**: one") == 1
     assert "**AI**: two" in content
 
@@ -94,19 +92,19 @@ async def test_chat_creates_a_session_on_first_message(alice, monkeypatch):
     monkeypatch.setattr(agent_service, "agent_completion", _fake_completion("Hello yourself!"))
 
     req = ChatRequest(chat_id="chat-1", message="hi there", mode="auto")
-    result = await chat(req, current_user=alice, workspace="personal")
+    result = await chat(req, current_user=alice)
 
     assert result["response"] == "Hello yourself!"
     assert result["chat_id"] == "chat-1"
 
-    session = agent_service.get_session("Alice", "personal", "chat-1")
+    session = agent_service.get_session("Alice", "chat-1")
     assert session is not None
     assert session["status"] == "idle"
     assert session["title"] == "hi there"
     assert session["unread"] is True
     assert session["last_message_preview"] == "Hello yourself!"
 
-    content = read_markdown(ws_path("Alice", "personal") / "Chats" / session["filename"])
+    content = read_markdown(user_path("Alice") / "Chats" / session["filename"])
     assert "**You**: hi there" in content
     assert "**AI**: Hello yourself!" in content
 
@@ -116,8 +114,8 @@ async def test_chat_second_message_reuses_same_archive_file(alice, monkeypatch):
     monkeypatch.setattr(settings, "anthropic_api_key", "fake-key-for-tests")
     monkeypatch.setattr(agent_service, "agent_completion", _fake_completion("First reply"))
     req1 = ChatRequest(chat_id="chat-2", message="first", mode="auto")
-    await chat(req1, current_user=alice, workspace="personal")
-    filename_after_first = agent_service.get_session("Alice", "personal", "chat-2")["filename"]
+    await chat(req1, current_user=alice)
+    filename_after_first = agent_service.get_session("Alice", "chat-2")["filename"]
 
     monkeypatch.setattr(agent_service, "agent_completion", _fake_completion("Second reply"))
     req2 = ChatRequest(
@@ -129,11 +127,11 @@ async def test_chat_second_message_reuses_same_archive_file(alice, monkeypatch):
             {"role": "assistant", "content": "First reply"},
         ],
     )
-    await chat(req2, current_user=alice, workspace="personal")
-    session = agent_service.get_session("Alice", "personal", "chat-2")
+    await chat(req2, current_user=alice)
+    session = agent_service.get_session("Alice", "chat-2")
 
     assert session["filename"] == filename_after_first  # same file, not a new one
-    content = read_markdown(ws_path("Alice", "personal") / "Chats" / session["filename"])
+    content = read_markdown(user_path("Alice") / "Chats" / session["filename"])
     assert "**You**: first" in content
     assert "**You**: second" in content
     assert "**AI**: Second reply" in content
@@ -150,9 +148,9 @@ async def test_chat_resets_session_status_if_agent_raises(alice, monkeypatch):
 
     req = ChatRequest(chat_id="chat-3", message="hi", mode="auto")
     with pytest.raises(RuntimeError):
-        await chat(req, current_user=alice, workspace="personal")
+        await chat(req, current_user=alice)
 
-    session = agent_service.get_session("Alice", "personal", "chat-3")
+    session = agent_service.get_session("Alice", "chat-3")
     assert session["status"] == "idle"  # never stuck showing "running"
 
 
@@ -173,10 +171,10 @@ async def test_chat_saves_the_user_message_even_if_the_agent_call_raises(alice, 
 
     req = ChatRequest(chat_id="chat-4", message="please remember this", mode="auto")
     with pytest.raises(RuntimeError):
-        await chat(req, current_user=alice, workspace="personal")
+        await chat(req, current_user=alice)
 
-    session = agent_service.get_session("Alice", "personal", "chat-4")
-    content = read_markdown(ws_path("Alice", "personal") / "Chats" / session["filename"])
+    session = agent_service.get_session("Alice", "chat-4")
+    content = read_markdown(user_path("Alice") / "Chats" / session["filename"])
     assert "**You**: please remember this" in content
 
 
@@ -211,11 +209,11 @@ async def test_get_pending_returns_the_live_card_for_a_paused_write(alice, monke
     monkeypatch.setattr(agent_service, "agent_completion", fake)
 
     req = ChatRequest(chat_id="chat-pending-1", message="add a task", mode="approve")
-    result = await chat(req, current_user=alice, workspace="personal")
+    result = await chat(req, current_user=alice)
     assert result["mode"] == "awaiting_approval"
     run_id = result["run_id"]
 
-    session = agent_service.get_session("Alice", "personal", "chat-pending-1")
+    session = agent_service.get_session("Alice", "chat-pending-1")
     assert session["status"] == "awaiting_approval"
 
     pending = get_pending("chat-pending-1", current_user=alice)
@@ -265,7 +263,7 @@ async def test_get_pending_derives_awaiting_answer_for_a_question(alice, monkeyp
     monkeypatch.setattr(agent_service, "agent_completion", fake)
 
     req = ChatRequest(chat_id="chat-pending-2", message="do the thing", mode="auto")
-    result = await chat(req, current_user=alice, workspace="personal")
+    result = await chat(req, current_user=alice)
     assert result["mode"] == "awaiting_answer"
 
     pending = get_pending("chat-pending-2", current_user=alice)
@@ -282,7 +280,7 @@ async def test_get_pending_returns_none_once_resolved(alice, monkeypatch):
 
     monkeypatch.setattr(agent_service, "agent_completion", fake)
     req = ChatRequest(chat_id="chat-pending-3", message="add a task", mode="approve")
-    result = await chat(req, current_user=alice, workspace="personal")
+    result = await chat(req, current_user=alice)
     run_id = result["run_id"]
 
     async def fake_followup(system, messages, tools, **kwargs):
@@ -293,7 +291,7 @@ async def test_get_pending_returns_none_once_resolved(alice, monkeypatch):
         chat_id="chat-pending-3",
         resume=ResumeAction(run_id=run_id, decision="approve"),
     )
-    await chat(resume_req, current_user=alice, workspace="personal")
+    await chat(resume_req, current_user=alice)
 
     assert get_pending("chat-pending-3", current_user=alice) is None
 
@@ -331,7 +329,7 @@ async def test_resume_history_ending_in_user_is_accepted(alice, monkeypatch):
 
     monkeypatch.setattr(agent_service, "agent_completion", fake)
     req = ChatRequest(chat_id="chat-resume-1", message="add a task", mode="approve")
-    result = await chat(req, current_user=alice, workspace="personal")
+    result = await chat(req, current_user=alice)
     run_id = result["run_id"]
 
     async def fake_followup(system, messages, tools, **kwargs):
@@ -345,7 +343,7 @@ async def test_resume_history_ending_in_user_is_accepted(alice, monkeypatch):
         history=[{"role": "user", "content": "add a task"}],
         resume=ResumeAction(run_id=run_id, decision="approve"),
     )
-    resume_result = await chat(resume_req, current_user=alice, workspace="personal")
+    resume_result = await chat(resume_req, current_user=alice)
     assert resume_result["response"] == "Done!"
 
 
@@ -362,7 +360,7 @@ async def test_resume_then_followup_send_does_not_break_history_alternation(alic
 
     monkeypatch.setattr(agent_service, "agent_completion", fake)
     req = ChatRequest(chat_id="chat-resume-2", message="add a task", mode="approve")
-    result = await chat(req, current_user=alice, workspace="personal")
+    result = await chat(req, current_user=alice)
     run_id = result["run_id"]
 
     async def fake_followup(system, messages, tools, **kwargs):
@@ -374,11 +372,11 @@ async def test_resume_then_followup_send_does_not_break_history_alternation(alic
         history=[{"role": "user", "content": "add a task"}],
         resume=ResumeAction(run_id=run_id, decision="approve"),
     )
-    await chat(resume_req, current_user=alice, workspace="personal")
+    await chat(resume_req, current_user=alice)
 
     # The archive must alternate correctly — no two adjacent assistant turns.
-    session = agent_service.get_session("Alice", "personal", "chat-resume-2")
-    content = read_markdown(ws_path("Alice", "personal") / "Chats" / session["filename"])
+    session = agent_service.get_session("Alice", "chat-resume-2")
+    content = read_markdown(user_path("Alice") / "Chats" / session["filename"])
     lines = [l for l in content.split("\n") if l.startswith("**You**:") or l.startswith("**AI**:")]
     assert lines == ["**You**: add a task", "**AI**: Done!"]
 
@@ -398,7 +396,7 @@ async def test_resume_then_followup_send_does_not_break_history_alternation(alic
             {"role": "assistant", "content": "Done!"},
         ],
     )
-    followup_result = await chat(followup_req, current_user=alice, workspace="personal")
+    followup_result = await chat(followup_req, current_user=alice)
     assert followup_result["response"] == "Second reply"
 
 
@@ -424,10 +422,10 @@ async def test_chat_skips_notification_when_user_present(alice, monkeypatch):
 
     agent_service.record_chat_presence("Alice", "chat-present-1")
     req = ChatRequest(chat_id="chat-present-1", message="hi", mode="auto")
-    await chat(req, current_user=alice, workspace="personal")
+    await chat(req, current_user=alice)
 
     assert notified == []
-    session = agent_service.get_session("Alice", "personal", "chat-present-1")
+    session = agent_service.get_session("Alice", "chat-present-1")
     assert session["unread"] is False
 
 
@@ -444,8 +442,8 @@ async def test_chat_sends_notification_when_user_not_present(alice, monkeypatch)
 
     # No presence recorded for this chat_id.
     req = ChatRequest(chat_id="chat-present-2", message="hi", mode="auto")
-    await chat(req, current_user=alice, workspace="personal")
+    await chat(req, current_user=alice)
 
     assert len(notified) == 1
-    session = agent_service.get_session("Alice", "personal", "chat-present-2")
+    session = agent_service.get_session("Alice", "chat-present-2")
     assert session["unread"] is True

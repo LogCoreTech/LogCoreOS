@@ -2,7 +2,7 @@
 
 `list_visible`/`find_asset` need to know which *other* users share assets with a
 viewer without reading every user's asset file on each request. This index maps
-owner → workspace → the set of share targets (user names + `team`/`household`) so
+owner → the set of share targets (user names + `household`) so
 resolution only reads the files of owners who actually share with the viewer.
 
 It is a **disposable derived cache** (same rule as the RAG index in MEMORY.md):
@@ -19,8 +19,8 @@ def _index_path():
     return brain_path() / "_system" / "assets_share_index.json"
 
 
-def _targets_for(owner: str, workspace: str) -> list[str]:
-    assets = read_json(assets_path(owner, workspace), default={"assets": []}).get("assets", [])
+def _targets_for(owner: str) -> list[str]:
+    assets = read_json(assets_path(owner), default={"assets": []}).get("assets", [])
     targets: set[str] = set()
     for a in assets:
         for share in a.get("shared_with") or []:
@@ -35,19 +35,15 @@ def _load() -> dict:
 
 
 def rebuild_share_index() -> dict:
-    """Scan all real users × both workspaces and rebuild the index from scratch."""
+    """Scan all real users and rebuild the index from scratch."""
     from services.auth_service import list_users
 
     owners: dict[str, dict] = {}
     for user in list_users():
         name = user["name"]
-        ws_map = {}
-        for workspace in ("personal", "business"):
-            targets = _targets_for(name, workspace)
-            if targets:
-                ws_map[workspace] = targets
-        if ws_map:
-            owners[name] = ws_map
+        targets = _targets_for(name)
+        if targets:
+            owners[name] = targets
     index = {"version": 1, "owners": owners}
     write_json(_index_path(), index)
     return index
@@ -60,32 +56,26 @@ def _ensure() -> dict:
     return _load()
 
 
-def reindex_owner(owner: str, workspace: str) -> None:
-    """Recompute one owner+workspace entry from their current asset file."""
+def reindex_owner(owner: str) -> None:
+    """Recompute one owner's entry from their current asset file."""
     index = _ensure()
     owners = index.setdefault("owners", {})
-    ws_map = owners.get(owner, {})
-    targets = _targets_for(owner, workspace)
+    targets = _targets_for(owner)
     if targets:
-        ws_map[workspace] = targets
-    else:
-        ws_map.pop(workspace, None)
-    if ws_map:
-        owners[owner] = ws_map
+        owners[owner] = targets
     else:
         owners.pop(owner, None)
     write_json(_index_path(), index)
 
 
-def sharers_for(viewer: str, workspace: str) -> list[str]:
-    """Owners who share at least one asset with `viewer` in this workspace."""
-    group = "team" if workspace == "business" else "household"
+def sharers_for(viewer: str) -> list[str]:
+    """Owners who share at least one asset with `viewer`."""
+    group = "household"
     index = _ensure()
     result = []
-    for owner, ws_map in index.get("owners", {}).items():
+    for owner, targets in index.get("owners", {}).items():
         if owner == viewer:
             continue
-        targets = ws_map.get(workspace, [])
         if viewer in targets or group in targets:
             result.append(owner)
     return result

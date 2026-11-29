@@ -50,7 +50,7 @@ def test_soft_delete_writes_index_before_any_move(user_brain):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
 
-    data = read_json(trash_service._trash_json_path(USER, "personal"))
+    data = read_json(trash_service._trash_json_path(USER))
     assert len(data["entries"]) == 1
     entry = data["entries"][0]
     assert entry["module"] == "tasks"
@@ -65,10 +65,10 @@ def test_list_trash_for_user_excludes_other_users(user_brain):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
 
-    mine = trash_service.list_trash_for_user(_user_dict(USER), "personal")
+    mine = trash_service.list_trash_for_user(_user_dict(USER))
     assert any(e["original_id"] == task["id"] for e in mine)
 
-    other = trash_service.list_trash_for_user(_user_dict("SomeoneElse"), "personal")
+    other = trash_service.list_trash_for_user(_user_dict("SomeoneElse"))
     assert all(e["original_id"] != task["id"] for e in other)
 
 
@@ -77,17 +77,15 @@ def test_restore_round_trip(user_brain):
     task_service.delete_task(USER, task["id"], deleted_by=USER)
     assert task_service.get_task(USER, task["id"]) is None
 
-    entries = trash_service.list_trash_for_user(_user_dict(USER), "personal")
+    entries = trash_service.list_trash_for_user(_user_dict(USER))
     entry_id = next(e["id"] for e in entries if e["original_id"] == task["id"])
 
-    restored = trash_service.restore(
-        store_user=USER, workspace="personal", entry_id=entry_id, actor=USER
-    )
+    restored = trash_service.restore(store_user=USER, entry_id=entry_id, actor=USER)
     assert restored["id"] == task["id"]
     assert task_service.get_task(USER, task["id"]) is not None
 
     # Entry is gone from Trash after a successful restore
-    entries_after = trash_service.list_trash_for_user(_user_dict(USER), "personal")
+    entries_after = trash_service.list_trash_for_user(_user_dict(USER))
     assert all(e["id"] != entry_id for e in entries_after)
 
 
@@ -96,7 +94,7 @@ def test_restore_conflict_raises_value_error(user_brain):
     by hand before the restore) is a real conflict, not a silent overwrite."""
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
-    entries = trash_service.list_trash_for_user(_user_dict(USER), "personal")
+    entries = trash_service.list_trash_for_user(_user_dict(USER))
     entry_id = next(e["id"] for e in entries if e["original_id"] == task["id"])
 
     # Re-insert a task with the same id directly, simulating the conflict
@@ -109,21 +107,19 @@ def test_restore_conflict_raises_value_error(user_brain):
     update_json(tasks_path(USER), _readd, default={"tasks": []})
 
     with pytest.raises(ValueError):
-        trash_service.restore(store_user=USER, workspace="personal", entry_id=entry_id, actor=USER)
+        trash_service.restore(store_user=USER, entry_id=entry_id, actor=USER)
 
 
 def test_purge_one_removes_entry_immediately(user_brain):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
-    entries = trash_service.list_trash_for_user(_user_dict(USER), "personal")
+    entries = trash_service.list_trash_for_user(_user_dict(USER))
     entry_id = next(e["id"] for e in entries if e["original_id"] == task["id"])
 
-    assert trash_service.purge_one(store_user=USER, workspace="personal", entry_id=entry_id) is True
-    assert (
-        trash_service.purge_one(store_user=USER, workspace="personal", entry_id=entry_id) is False
-    )
+    assert trash_service.purge_one(store_user=USER, entry_id=entry_id) is True
+    assert trash_service.purge_one(store_user=USER, entry_id=entry_id) is False
 
-    entries_after = trash_service.list_trash_for_user(_user_dict(USER), "personal")
+    entries_after = trash_service.list_trash_for_user(_user_dict(USER))
     assert all(e["id"] != entry_id for e in entries_after)
 
 
@@ -142,14 +138,12 @@ def test_purge_expired_only_removes_past_entries(user_brain, monkeypatch):
 
     from services.file_service import update_json
 
-    update_json(
-        trash_service._trash_json_path(USER, "personal"), _backdate, default={"entries": []}
-    )
+    update_json(trash_service._trash_json_path(USER), _backdate, default={"entries": []})
 
     results = trash_service.purge_expired()
-    assert results.get(f"{USER}/personal") == 1
+    assert results.get(USER) == 1
 
-    data = read_json(trash_service._trash_json_path(USER, "personal"))
+    data = read_json(trash_service._trash_json_path(USER))
     remaining_ids = {e["original_id"] for e in data["entries"]}
     assert task_a["id"] not in remaining_ids
     assert task_b["id"] in remaining_ids
@@ -158,7 +152,7 @@ def test_purge_expired_only_removes_past_entries(user_brain, monkeypatch):
 def test_restore_module_unavailable_raises_real_error(user_brain, monkeypatch):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
-    entries = trash_service.list_trash_for_user(_user_dict(USER), "personal")
+    entries = trash_service.list_trash_for_user(_user_dict(USER))
     entry_id = next(e["id"] for e in entries if e["original_id"] == task["id"])
 
     # Simulate the module having become unavailable by clearing the dispatch
@@ -166,31 +160,31 @@ def test_restore_module_unavailable_raises_real_error(user_brain, monkeypatch):
     monkeypatch.setattr("module_registry.trash_dispatch", lambda: {})
 
     with pytest.raises(trash_service.TrashModuleUnavailable):
-        trash_service.restore(store_user=USER, workspace="personal", entry_id=entry_id, actor=USER)
+        trash_service.restore(store_user=USER, entry_id=entry_id, actor=USER)
 
 
 def test_allowed_stores_for_excludes_disabled_pool(user_brain):
-    stores = trash_service.allowed_stores_for(_user_dict(USER, role="admin"), "personal")
-    assert (USER, "personal") in stores
-    assert ("_household", "personal") in stores
+    stores = trash_service.allowed_stores_for(_user_dict(USER, role="admin"))
+    assert USER in stores
+    assert "_household" in stores
 
     stores_disabled = trash_service.allowed_stores_for(
-        _user_dict(USER, disabled=["household"], role="admin"), "personal"
+        _user_dict(USER, disabled=["household"], role="admin")
     )
-    assert ("_household", "personal") not in stores_disabled
+    assert "_household" not in stores_disabled
 
 
 def test_allowed_stores_for_excludes_pool_for_non_admin(user_brain):
     """2026-09-05 owner ask: pool trash is an admin-only tab — a non-admin
     only ever sees their own personal store, regardless of module state."""
-    stores = trash_service.allowed_stores_for(_user_dict(USER, role="member"), "personal")
-    assert stores == [(USER, "personal")]
+    stores = trash_service.allowed_stores_for(_user_dict(USER, role="member"))
+    assert stores == [USER]
 
 
 def test_list_trash_for_user_tags_scope(user_brain):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
 
-    admin_entries = trash_service.list_trash_for_user(_user_dict(USER, role="admin"), "personal")
+    admin_entries = trash_service.list_trash_for_user(_user_dict(USER, role="admin"))
     mine = next(e for e in admin_entries if e["original_id"] == task["id"])
     assert mine["scope"] == "personal"

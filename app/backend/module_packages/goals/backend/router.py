@@ -1,26 +1,16 @@
 """Goals: hierarchy CRUD + progress + metric picker. Serves BOTH personal and
-household/team pool goals from this one router (the same "a single owning
+household pool goals from this one router (the same "a single owning
 module serves personal + pool" shape Finance/Contacts/Assets/Notes already
 use — not the older per-pool-router shape Tasks/Calendar predate that split
 by), so pool-goal availability correctly ties to Goals' OWN install state
-rather than needing Household/Team to import a sibling module's service.
+rather than needing Household to import a sibling module's service.
 
 Every non-list endpoint takes an explicit `pool: bool` (default False)
 rather than trying to infer "which store does this id belong to" —
 mirrors the existing precedent on POST /notes/file's own `pool: true` flag.
 Reads require only require_module("goals"); pool WRITES additionally
-require_pool_edit for that workspace's pool, exactly like household's/
-team's own existing task/event endpoints.
-
-IMPORTANT: a pool pseudo-user's OWN storage always lives at workspace=
-"personal" regardless of which real workspace (personal/business) the
-CALLING user is currently in — ws_path() only ever branches on "business"
-for a REAL username (brain/USERS/{name}/Business/); _household/_team have
-no such subfolder, their entire existence already encodes personal-vs-
-business. Confirmed by direct read of team/backend/router.py, which calls
-task_service.list_tasks(_TEAM) with no workspace arg anywhere (defaults to
-"personal"). _store_for() below returns the real (store_user,
-store_workspace) pair to use, not just a store_user."""
+require_pool_edit for the household pool, exactly like household's own
+existing task/event endpoints."""
 
 from typing import Literal
 from uuid import UUID
@@ -29,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from module_packages.goals.backend import service as goals_service
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services.rate_limiter import rate_limit
 
 _require_goals = require_module("goals")
@@ -38,38 +28,36 @@ _write_limit = rate_limit(30, 60)
 router = APIRouter()
 
 
-def _pool_user(workspace: str) -> str:
-    return "_household" if workspace == "personal" else "_team"
+def _pool_user() -> str:
+    return "_household"
 
 
-def _pool_id(workspace: str) -> str:
-    return "household" if workspace == "personal" else "team"
+def _pool_id() -> str:
+    return "household"
 
 
-def _pool_installed(workspace: str) -> bool:
+def _pool_installed() -> bool:
     from services import mod_store_service
 
-    return mod_store_service.is_installed(_pool_id(workspace))
+    return mod_store_service.is_installed(_pool_id())
 
 
-def _require_pool_write(workspace: str, current_user: dict) -> None:
+def _require_pool_write(current_user: dict) -> None:
     """Re-implements require_pool_edit's own check inline — that dependency
     factory is bound to a fixed pool string at router-build time, but here
-    the pool depends on the request's own workspace, resolved at call time."""
+    the pool is resolved at call time."""
     if current_user.get("role") == "admin":
         return
-    if _pool_id(workspace) in (current_user.get("pool_edit") or []):
+    if _pool_id() in (current_user.get("pool_edit") or []):
         return
     raise HTTPException(status_code=403, detail="You don't have permission to make changes here.")
 
 
-def _store_for(pool: bool, workspace: str, current_user: dict) -> tuple[str, str]:
-    """(store_user, store_workspace) — see module docstring for why pool
-    goals always resolve to store_workspace="personal" regardless of the
-    caller's own ambient workspace."""
+def _store_for(pool: bool, current_user: dict) -> str:
+    """The store_user to read/write: the household pool or the caller's own."""
     if pool:
-        return _pool_user(workspace), "personal"
-    return current_user["name"], workspace
+        return _pool_user()
+    return current_user["name"]
 
 
 def _validate_id(goal_id: str) -> str:
@@ -109,41 +97,33 @@ class MetricLog(BaseModel):
     pool: bool = False
 
 
-def _annotate_with_progress(
-    goals: list[dict], store_user: str, store_ws: str, owner_label: str
-) -> list[dict]:
+def _annotate_with_progress(goals: list[dict], store_user: str, owner_label: str) -> list[dict]:
     user = {"name": store_user}
     return [
         {
             **g,
             "_owner": owner_label,
-            "progress": goals_service.compute_progress(store_user, g, store_ws, user, goals),
+            "progress": goals_service.compute_progress(store_user, g, user, goals),
         }
         for g in goals
     ]
 
 
 @router.get("")
-def list_goals(
-    current_user: dict = Depends(_require_goals),
-    workspace: str = Depends(get_workspace),
-):
-    """Caller's own goals + the workspace's pool goals if that pool module
+def list_goals(current_user: dict = Depends(_require_goals)):
+    """Caller's own goals + the household pool's goals if that pool module
     is installed — matches every other pool-visible module's default (Tasks/
     Notes' visible-to-all-members shape, not Dashboards' contributors-gated
     one, per the owner's own confirmed choice for Goals)."""
     own = _annotate_with_progress(
-        goals_service.list_goals(current_user["name"], workspace),
+        goals_service.list_goals(current_user["name"]),
         current_user["name"],
-        workspace,
         current_user["name"],
     )
-    if not _pool_installed(workspace):
+    if not _pool_installed():
         return own
-    pool_user = _pool_user(workspace)
-    pool = _annotate_with_progress(
-        goals_service.list_goals(pool_user, "personal"), pool_user, "personal", pool_user
-    )
+    pool_user = _pool_user()
+    pool = _annotate_with_progress(goals_service.list_goals(pool_user), pool_user, pool_user)
     return own + pool
 
 
@@ -191,42 +171,36 @@ def list_metric_providers(current_user: dict = Depends(_require_goals)):
 def create_goal(
     req: GoalCreate,
     current_user: dict = Depends(_require_goals),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     if req.pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(req.pool, workspace, current_user)
+        _require_pool_write(current_user)
+    store_user = _store_for(req.pool, current_user)
     payload = req.model_dump(exclude={"pool"})
     payload["created_by"] = current_user["name"]
     try:
-        return goals_service.create_goal(store_user, payload, store_ws)
+        return goals_service.create_goal(store_user, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/{goal_id}")
-def get_goal(
-    goal_id: str,
-    pool: bool = False,
-    current_user: dict = Depends(_require_goals),
-    workspace: str = Depends(get_workspace),
-):
+def get_goal(goal_id: str, pool: bool = False, current_user: dict = Depends(_require_goals)):
     _validate_id(goal_id)
-    if pool and not _pool_installed(workspace):
+    if pool and not _pool_installed():
         raise HTTPException(status_code=404, detail="Goal not found")
-    store_user, store_ws = _store_for(pool, workspace, current_user)
-    goal = goals_service.get_goal(store_user, goal_id, store_ws)
+    store_user = _store_for(pool, current_user)
+    goal = goals_service.get_goal(store_user, goal_id)
     if goal is None:
         raise HTTPException(status_code=404, detail="Goal not found")
-    progress = goals_service.compute_progress(store_user, goal, store_ws, current_user)
-    linked_tasks = goals_service.get_linked_tasks(store_user, goal_id, store_ws)
+    progress = goals_service.compute_progress(store_user, goal, current_user)
+    linked_tasks = goals_service.get_linked_tasks(store_user, goal_id)
     for t in linked_tasks:
         if t.get("type") == "recurring":
             t["recurring_rate"] = round(goals_service.recurring_completion_rate(t))
     return {
         "goal": goal,
-        "subgoals": goals_service.get_subgoals(store_user, goal_id, store_ws),
+        "subgoals": goals_service.get_subgoals(store_user, goal_id),
         "linked_tasks": linked_tasks,
         "progress": progress,
         "on_pace": goals_service.on_pace(goal, progress),
@@ -238,16 +212,15 @@ def update_goal(
     goal_id: str,
     req: GoalUpdate,
     current_user: dict = Depends(_require_goals),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_id(goal_id)
     if req.pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(req.pool, workspace, current_user)
+        _require_pool_write(current_user)
+    store_user = _store_for(req.pool, current_user)
     updates = req.model_dump(exclude_unset=True, exclude={"pool"})
     try:
-        result = goals_service.update_goal(store_user, goal_id, updates, store_ws)
+        result = goals_service.update_goal(store_user, goal_id, updates)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if result is None:
@@ -262,7 +235,6 @@ def delete_goal(
     cascade: bool = False,
     delete_linked_tasks: bool = False,
     current_user: dict = Depends(_require_goals),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Query params, not a request body — DELETE-with-body is awkward on the
@@ -271,12 +243,11 @@ def delete_goal(
     more idiomatic REST shape anyway."""
     _validate_id(goal_id)
     if pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(pool, workspace, current_user)
+        _require_pool_write(current_user)
+    store_user = _store_for(pool, current_user)
     result = goals_service.delete_goal(
         store_user,
         goal_id,
-        store_ws,
         cascade=cascade,
         delete_linked_tasks=delete_linked_tasks,
         deleted_by=current_user["name"],
@@ -291,7 +262,6 @@ def log_metric_value(
     goal_id: str,
     req: MetricLog,
     current_user: dict = Depends(_require_goals),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Log a dated value for a manual-metric goal (weight, pages read, ...).
@@ -300,9 +270,9 @@ def log_metric_value(
     shared goal is exactly the kind of write that grant already governs."""
     _validate_id(goal_id)
     if req.pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(req.pool, workspace, current_user)
-    result = goals_service.log_manual_value(store_user, goal_id, req.value, store_ws, req.date)
+        _require_pool_write(current_user)
+    store_user = _store_for(req.pool, current_user)
+    result = goals_service.log_manual_value(store_user, goal_id, req.value, req.date)
     if result is None:
         raise HTTPException(status_code=404, detail="Goal not found")
     return result

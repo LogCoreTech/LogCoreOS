@@ -1,10 +1,10 @@
 """Integration tests for finance's conversion into module_packages/
 (increment — Finance, 2026-08-28) — the last and largest of the three
 biggest remaining modules (Assets, Contacts, Finance, deliberately last),
-and the only one split across SIX router files rather than one. Not
+and the only one split across several router files rather than one. Not
 finance_service.py's own CRUD/access-resolution logic (covered extensively
 by tests/test_finance_service.py/test_finance_sharing.py/
-test_finance_planning.py/test_finance_invoices.py, all stay core): the
+test_finance_planning.py, all stay core): the
 m030 upgrade migration (features.json-existence guard, same idiom as every
 prior conversion's own), a full install/uninstall/reinstall round-trip,
 and the real, pre-existing enforcement gaps this conversion closes — none
@@ -52,7 +52,7 @@ def test_m030_noop_on_fresh_install(brain):
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     from services import finance_service
 
-    finance_service.create_book("dana", "personal", name="Dana's Book", created_by="dana")
+    finance_service.create_book("dana", name="Dana's Book", created_by="dana")
 
     mod_store_service.mark_installed("finance", by="tester")
     assert mod_store_service.is_installed("finance")
@@ -60,17 +60,11 @@ def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     mod_store_service.mark_uninstalled("finance", by="tester")
     assert not mod_store_service.is_installed("finance")
     # data untouched even while "uninstalled"
-    assert (
-        finance_service.list_visible_books("dana", "member", False, "personal")[0]["name"]
-        == "Dana's Book"
-    )
+    assert finance_service.list_visible_books("dana", "member", False)[0]["name"] == "Dana's Book"
 
     mod_store_service.mark_installed("finance", by="tester")
     assert mod_store_service.is_installed("finance")
-    assert (
-        finance_service.list_visible_books("dana", "member", False, "personal")[0]["name"]
-        == "Dana's Book"
-    )
+    assert finance_service.list_visible_books("dana", "member", False)[0]["name"] == "Dana's Book"
 
 
 def test_finance_ai_tools_hidden_when_module_disabled(brain):
@@ -89,9 +83,9 @@ def test_finance_ai_tools_hidden_when_module_disabled(brain):
     disabled_names = {t["name"] for t in agent_service._get_tools(disabled_user)}
 
     assert "list_finance_books" in enabled_names
-    assert "create_invoice" in enabled_names
+    assert "add_finance_transaction" in enabled_names
     assert "list_finance_books" not in disabled_names
-    assert "create_invoice" not in disabled_names
+    assert "add_finance_transaction" not in disabled_names
 
 
 def test_finance_blocks_gated_by_module_state(brain):
@@ -146,11 +140,11 @@ def test_simplefin_admin_endpoints_now_module_gated(brain):
         assert "_module" in params, f"{fn.__name__} is missing the require_module gate"
 
 
-def test_finance_router_assembles_all_six_sub_routers(brain):
-    """The manifest's _get_router() composes 6 separate router files into
-    one — confirms the combined router has all 79 original endpoints
-    (bumped from 78 by the bulk-delete-transactions endpoint added for
-    bulk-select/bulk-delete parity with Tasks/Notes/Assets/Contacts) and
+def test_finance_router_assembles_all_sub_routers(brain):
+    """The manifest's _get_router() composes 5 separate router files into
+    one — confirms the combined router has all 64 endpoints (79 before the
+    2026-11-15 family-only conversion removed the 13 invoicing/AR routes and
+    the P&L and tax reports) and
     keeps each sub-router's own original tag (no new umbrella tag added,
     so the OpenAPI grouping stays byte-identical to before this
     conversion)."""
@@ -161,12 +155,11 @@ def test_finance_router_assembles_all_six_sub_routers(brain):
     for route in router.routes:
         tags.update(route.tags)
 
-    assert len(router.routes) == 79
+    assert len(router.routes) == 64
     assert tags == {
         "finance",
         "finance-banking",
         "finance-planning",
-        "finance-invoicing",
         "finance-sharing",
         "finance-transfers",
     }

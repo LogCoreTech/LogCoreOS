@@ -6,20 +6,20 @@ from pathlib import Path
 from module_registry import ModuleManifest, SearchProviderSpec, search_match, search_snippet
 
 
-def _search_journal(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_journal(query: str, tags: list[str], user: dict) -> list[dict]:
     """Searches entry content (via search_snippet), not just the date —
     dates aren't meaningfully "searchable" text the way a title is."""
     from module_packages.journal.backend import service as journal_service
 
     results = []
     q = query.strip()
-    for entry in journal_service.list_entries(user["name"], workspace):
+    for entry in journal_service.list_entries(user["name"]):
         own_tags = entry.get("tags") or []
         if tags and not search_match("", tags, "", own_tags):
             continue
         snippet = None
         if q:
-            full = journal_service.get_entry(user["name"], entry["date"], workspace)
+            full = journal_service.get_entry(user["name"], entry["date"])
             snippet = search_snippet((full or {}).get("content") or "", q)
             if snippet is None:
                 continue
@@ -61,9 +61,9 @@ def m015_backfill_journal_installed_from_existing_data(brain: Path) -> None:
 
 
 def _ensure_journal_folder(user_name: str) -> None:
-    from services.file_service import ws_path
+    from services.file_service import user_path
 
-    folder = ws_path(user_name, "personal") / "Journal"
+    folder = user_path(user_name) / "Journal"
     folder.mkdir(parents=True, exist_ok=True)
 
 
@@ -128,7 +128,7 @@ MODULE = ModuleManifest(
             "Entries auto-save; use the History button to jump back to a previous day.",
             "Your AI can read journal entries when you ask it to reflect on patterns or summarize a period.",
         ],
-        "tips": ["Journal is personal-workspace only."],
+        "tips": [],
         "modules": ["journal"],
     },
 )

@@ -4,9 +4,7 @@ import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
 import { calendar as calendarApi } from './api'
 import { shared as sharedApi } from '../../household/frontend/api'
-import { team as teamApi } from '../../team/frontend/api'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import { isPackageModule } from '../../../lib/moduleRegistry'
 import TaskModal from '../../../components/TaskModal'
 import EventModal from '../../../components/EventModal'
@@ -31,19 +29,17 @@ function todayStr() {
 
 export default function Calendar() {
   const { user, activeModuleIds } = useAuth()
-  const { workspace } = useWorkspace()
   const isAdmin  = user?.role === 'admin'
-  const isPersonal = workspace === 'personal'
-  const poolApi  = isPersonal ? sharedApi : teamApi
-  const poolEmoji = isPersonal ? '🏠' : '🧑‍🤝‍🧑'
-  const poolLabel = isPersonal ? 'Household' : 'Teams'
-  // Can this user push events into / edit the active workspace's pool?
-  const poolKey = isPersonal ? 'household' : 'team'
+  const poolApi  = sharedApi
+  const poolEmoji = '🏠'
+  const poolLabel = 'Household'
+  // Can this user push events into / edit the household pool?
+  const poolKey = 'household'
   const canEditPool = isAdmin || (user?.poolEdit || []).includes(poolKey)
   // Same stacked installed+active check ModuleRoute/Hosting.jsx already use
-  // for a converted module's own route/admin section — Household and Team
-  // haven't converted yet, so isPackageModule() is false for both today and
-  // this check trivially passes, but it's already correct for when they do
+  // for a converted module's own route/admin section — Household
+  // hasn't converted yet, so isPackageModule() is false today and
+  // this check trivially passes, but it's already correct for when it does
   // (owner request, 2026-08-25: hide the pool toggle entirely rather than
   // show a button that silently does nothing).
   const poolModuleVisible = !user?.disabledModules?.includes(poolKey)
@@ -110,10 +106,10 @@ export default function Calendar() {
     setLoading(false)
   }
 
-  // Reload when the user or workspace changes only; `load` is redefined every
+  // Reload when the user changes only; `load` is redefined every
   // render and isn't memoized, so including it would refetch on every render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load() }, [user?.name, workspace])
+  useEffect(() => { load() }, [user?.name])
 
   function prev() {
     if (month === 0) { setYear(y => y - 1); setMonth(11) }

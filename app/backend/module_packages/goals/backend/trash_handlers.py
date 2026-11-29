@@ -19,20 +19,20 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     return title, "Goals"
 
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     goal = entry["payload"]
-    if _by_id(list_goals(store_user, workspace)).get(goal["id"]) is not None:
+    if _by_id(list_goals(store_user)).get(goal["id"]) is not None:
         raise ValueError("A goal with this ID already exists — it may have already been restored.")
 
     def _add(store: dict) -> dict:
         store.setdefault("goals", []).append(goal)
         return store
 
-    update_json(goals_path(store_user, workspace), _add, default={"goals": []})
+    update_json(goals_path(store_user), _add, default={"goals": []})
     return goal
 
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """list_trash_for_user() only ever reads from the caller's own store or
     an enabled (admin-only) pool's store (see trash_service.py), and goal
     visibility has no finer per-item permission than that — so every entry

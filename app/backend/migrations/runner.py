@@ -172,7 +172,7 @@ def m009_migrate_profiles_to_self_contacts(brain: Path) -> None:
     never touches/deletes the old profile.json/Profile.md files. One user's
     failure never blocks the rest."""
     from services import contacts_service
-    from services.file_service import read_json, ws_path
+    from services.file_service import read_json, user_path
 
     users_dir = brain / "USERS"
     if not users_dir.exists():
@@ -222,8 +222,7 @@ def m009_migrate_profiles_to_self_contacts(brain: Path) -> None:
             if contacts_service.get_self_contact(name) is not None:
                 continue  # already migrated (or lazily created) — never overwrite
 
-            personal = read_json(ws_path(name, "personal") / "profile.json", default={})
-            business = read_json(ws_path(name, "business") / "profile.json", default={})
+            personal = read_json(user_path(name) / "profile.json", default={})
 
             updates: dict = {}
             for src_key, dst_key in field_map.items():
@@ -256,18 +255,13 @@ def m009_migrate_profiles_to_self_contacts(brain: Path) -> None:
                     }
                 ]
 
-            priority_order: dict = {}
             if personal.get("priority_order"):
-                priority_order["personal"] = personal["priority_order"]
-            if business.get("priority_order"):
-                priority_order["business"] = business["priority_order"]
-            if priority_order:
-                updates["priority_order"] = priority_order
+                updates["priority_order"] = personal["priority_order"]
 
             occupation = updates.pop("occupation", None)
             contact = contacts_service.create_self_contact(name, occupation=occupation)
             if updates:
-                contacts_service.update_contact(name, "personal", contact["id"], updates)
+                contacts_service.update_contact(name, contact["id"], updates)
             migrated += 1
         except Exception:
             logger.exception("m009: failed to migrate profile for user %r — skipping", name)
@@ -277,11 +271,12 @@ def m009_migrate_profiles_to_self_contacts(brain: Path) -> None:
 
 
 def m010_seed_home_dashboards(brain: Path) -> None:
-    """Seed one 'Home' dashboard per existing user x workspace they have,
-    replicating today's fixed Dashboard.jsx widgets as blocks, and set it as
-    that user's default_dashboard_id for that workspace. Idempotent per
-    user+workspace (skips if they already have any dashboard there); one
-    user's failure never blocks the rest."""
+    """Seed one 'Home' dashboard per existing user, replicating today's fixed
+    Dashboard.jsx widgets as blocks, and set it as that user's
+    default_dashboard_id. Idempotent per user (skips if they already have any
+    dashboard); one user's failure never blocks the rest. (Originally seeded
+    one per workspace; the Business workspace was removed 2026-11-15, so
+    only the personal Home dashboard is ever created now.)"""
     import uuid
 
     from services import auth_service, dashboards_service
@@ -306,77 +301,49 @@ def m010_seed_home_dashboards(brain: Path) -> None:
     for user in auth_service.list_users():
         name = user["name"]
         record = auth_service.get_user_by_name(name) or {}
-        default_map = dict(record.get("default_dashboard_id") or {})
-        changed_default = False
-        for workspace in record.get("workspaces", ["personal"]):
-            try:
-                if dashboards_service.list_dashboards(name, workspace):
-                    continue  # already has one — never overwrite
+        try:
+            if dashboards_service.list_dashboards(name):
+                continue  # already has one — never overwrite
 
-                blocks = [
-                    {
-                        "id": str(uuid.uuid4()),
-                        "type": "top3_tasks",
-                        "config": {"scope": "viewer"},
-                        "layout": {"lg": _lg(0, 0, 4, 3), "sm": _sm(0)},
-                    },
-                    {
-                        "id": str(uuid.uuid4()),
-                        "type": "due_today",
-                        "config": {"scope": "viewer"},
-                        "layout": {"lg": _lg(4, 0, 4, 3), "sm": _sm(3)},
-                    },
-                    {
-                        "id": str(uuid.uuid4()),
-                        "type": "streaks",
-                        "config": {"scope": "viewer"},
-                        "layout": {"lg": _lg(8, 0, 4, 3), "sm": _sm(6)},
-                    },
-                ]
-                if workspace == "personal":
-                    blocks.append(
-                        {
-                            "id": str(uuid.uuid4()),
-                            "type": "home_assistant_favourites",
-                            "config": {"scope": "viewer"},
-                            "layout": {"lg": _lg(0, 3, 6, 3), "sm": _sm(9)},
-                        }
-                    )
-                else:
-                    blocks.append(
-                        {
-                            "id": str(uuid.uuid4()),
-                            "type": "team_tasks",
-                            "config": {},
-                            "layout": {"lg": _lg(0, 3, 6, 3), "sm": _sm(9)},
-                        }
-                    )
-                blocks.append(
-                    {
-                        "id": str(uuid.uuid4()),
-                        "type": "my_assets_summary",
-                        "config": {"scope": "viewer"},
-                        "layout": {"lg": _lg(6, 3, 6, 3), "sm": _sm(12)},
-                    }
-                )
-
-                dashboard = dashboards_service.create_dashboard(name, workspace, name, "Home", "🏠")
-                dashboards_service.update_dashboard(
-                    name, workspace, dashboard["id"], {"blocks": blocks}, by=name
-                )
-                if workspace not in default_map:
-                    default_map[workspace] = dashboard["id"]
-                    changed_default = True
-                seeded += 1
-            except Exception:
-                logger.exception(
-                    "m010: failed to seed Home dashboard for %r/%r — skipping", name, workspace
-                )
-        if changed_default:
-            try:
-                auth_service.update_user(user["id"], {"default_dashboard_id": default_map})
-            except Exception:
-                logger.exception("m010: failed to set default_dashboard_id for %r", name)
+            blocks = [
+                {
+                    "id": str(uuid.uuid4()),
+                    "type": "top3_tasks",
+                    "config": {"scope": "viewer"},
+                    "layout": {"lg": _lg(0, 0, 4, 3), "sm": _sm(0)},
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "type": "due_today",
+                    "config": {"scope": "viewer"},
+                    "layout": {"lg": _lg(4, 0, 4, 3), "sm": _sm(3)},
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "type": "streaks",
+                    "config": {"scope": "viewer"},
+                    "layout": {"lg": _lg(8, 0, 4, 3), "sm": _sm(6)},
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "type": "home_assistant_favourites",
+                    "config": {"scope": "viewer"},
+                    "layout": {"lg": _lg(0, 3, 6, 3), "sm": _sm(9)},
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "type": "my_assets_summary",
+                    "config": {"scope": "viewer"},
+                    "layout": {"lg": _lg(6, 3, 6, 3), "sm": _sm(12)},
+                },
+            ]
+            dashboard = dashboards_service.create_dashboard(name, name, "Home", "🏠")
+            dashboards_service.update_dashboard(name, dashboard["id"], {"blocks": blocks}, by=name)
+            if not auth_service.personal_value(record.get("default_dashboard_id")):
+                auth_service.update_user(user["id"], {"default_dashboard_id": dashboard["id"]})
+            seeded += 1
+        except Exception:
+            logger.exception("m010: failed to seed Home dashboard for %r — skipping", name)
 
     if seeded:
         logger.info("m010: seeded %d Home dashboard(s)", seeded)
@@ -406,8 +373,8 @@ def m011_rescale_dashboard_grid_units(brain: Path) -> None:
     render as tiny slivers clustered in the top-left corner. Multiply every
     saved block's layout.lg/layout.sm x/y/w/h by 3 (the scale factor) so
     existing dashboards keep their visual position/size. Covers every user
-    store AND both pool stores (_household/_team) via _all_stores() — m010's
-    narrower per-user-workspace loop would miss pool dashboards entirely."""
+    store AND the household pool via _all_stores() — m010's
+    narrower per-user loop would miss pool dashboards entirely."""
     from services import dashboards_service
     from services.file_service import brain_path as _brain_path
 
@@ -420,9 +387,9 @@ def m011_rescale_dashboard_grid_units(brain: Path) -> None:
         return {k: (v[k] * SCALE if k in ("x", "y", "w", "h") else v[k]) for k in v}
 
     rescaled = 0
-    for store_user, workspace in dashboards_service._all_stores():
+    for store_user in dashboards_service._all_stores():
         try:
-            dashboards = dashboards_service.list_dashboards(store_user, workspace)
+            dashboards = dashboards_service.list_dashboards(store_user)
             for d in dashboards:
                 new_blocks = []
                 changed = False
@@ -437,14 +404,10 @@ def m011_rescale_dashboard_grid_units(brain: Path) -> None:
                         changed = True
                     new_blocks.append({**b, "layout": new_layout})
                 if changed:
-                    dashboards_service.update_dashboard(
-                        store_user, workspace, d["id"], {"blocks": new_blocks}
-                    )
+                    dashboards_service.update_dashboard(store_user, d["id"], {"blocks": new_blocks})
                     rescaled += 1
         except Exception:
-            logger.exception(
-                "m011: failed to rescale dashboards for %r/%r — skipping", store_user, workspace
-            )
+            logger.exception("m011: failed to rescale dashboards for %r — skipping", store_user)
 
     if rescaled:
         logger.info("m011: rescaled %d dashboard(s) to the new grid units", rescaled)
@@ -481,9 +444,9 @@ def m012_rescale_dashboard_mobile_grid_units(brain: Path) -> None:
     MOBILE_COLS = 12
 
     rescaled = 0
-    for store_user, workspace in dashboards_service._all_stores():
+    for store_user in dashboards_service._all_stores():
         try:
-            dashboards = dashboards_service.list_dashboards(store_user, workspace)
+            dashboards = dashboards_service.list_dashboards(store_user)
             for d in dashboards:
                 new_blocks = []
                 changed = False
@@ -498,14 +461,10 @@ def m012_rescale_dashboard_mobile_grid_units(brain: Path) -> None:
                     else:
                         new_blocks.append(b)
                 if changed:
-                    dashboards_service.update_dashboard(
-                        store_user, workspace, d["id"], {"blocks": new_blocks}
-                    )
+                    dashboards_service.update_dashboard(store_user, d["id"], {"blocks": new_blocks})
                     rescaled += 1
         except Exception:
-            logger.exception(
-                "m012: failed to rescale mobile layout for %r/%r — skipping", store_user, workspace
-            )
+            logger.exception("m012: failed to rescale mobile layout for %r — skipping", store_user)
 
     if rescaled:
         logger.info("m012: normalized mobile grid units for %d dashboard(s)", rescaled)
@@ -515,8 +474,8 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
     """Self-contacts move from each user's own personal store into the shared
     _household pool (2026-08-17) — "always on household" and "survives
     account deletion" both become free once storage itself lives there, and
-    every user's contact becomes reachable from both workspaces the same way
-    any other forced-cross_workspace pool record is. Idempotent per-user
+    every user's contact becomes reachable from the pool.
+    Idempotent per-user
     (skipped if already found via the now-household-scanning
     get_self_contact()); relocates the contact record, its own interactions/
     deals entries, and its photo file. Hand-rolled, NOT transfer_ownership()
@@ -528,11 +487,17 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
     from services import contacts_service
     from services.file_service import brain_path as _brain_path
     from services.file_service import (
-        contact_deals_path,
         contact_interactions_path,
         contact_photo_path,
         contacts_path,
+        user_path,
     )
+
+    def contact_deals_path(user_name: str):
+        # The deals pipeline was removed 2026-11-15; this inlines the old path
+        # helper so an old instance's leftover deals.json still travels with its
+        # self-contact when this (long-ago) migration runs on it.
+        return user_path(user_name) / "Contacts" / "deals.json"
 
     if brain != _brain_path():
         return
@@ -550,7 +515,7 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
             if contacts_service.get_self_contact(name) is not None:
                 continue  # already in the household pool — nothing to do
 
-            own_path = contacts_path(name, "personal")
+            own_path = contacts_path(name)
             own_data = read_json(own_path, default={"contacts": []})
             own_list = own_data.get("contacts", [])
             idx = next((i for i, c in enumerate(own_list) if c.get("self_of") == name), None)
@@ -558,7 +523,6 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
                 continue  # never completed setup / never had one — nothing to migrate
 
             contact = own_list.pop(idx)
-            contact["cross_workspace"] = True
             converted_contributors = list(contact.get("contributors") or [])
             for share in contact.get("shared_with") or []:
                 converted_contributors.append(
@@ -568,7 +532,7 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
             contact["shared_with"] = []
             write_json(own_path, {"contacts": own_list})
 
-            household_path = contacts_path(contacts_service.POOL_HOUSEHOLD, "personal")
+            household_path = contacts_path(contacts_service.POOL_HOUSEHOLD)
             household_data = read_json(household_path, default={"contacts": []})
             household_list = household_data.get("contacts", [])
             household_list.append(contact)
@@ -578,7 +542,7 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
                 (contact_interactions_path, "interactions"),
                 (contact_deals_path, "deals"),
             ):
-                src_path = path_fn(name, "personal")
+                src_path = path_fn(name)
                 src_data = read_json(src_path, default={key: []})
                 src_items = src_data.get(key, [])
                 moving = [x for x in src_items if x.get("contact_id") == contact["id"]]
@@ -586,16 +550,16 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
                     continue
                 remaining = [x for x in src_items if x.get("contact_id") != contact["id"]]
                 write_json(src_path, {key: remaining})
-                dest_path = path_fn(contacts_service.POOL_HOUSEHOLD, "personal")
+                dest_path = path_fn(contacts_service.POOL_HOUSEHOLD)
                 dest_data = read_json(dest_path, default={key: []})
                 write_json(dest_path, {key: dest_data.get(key, []) + moving})
 
             ext = contact.get("photo_ext")
             if ext:
-                src_photo = contact_photo_path(name, "personal", contact["id"], ext)
+                src_photo = contact_photo_path(name, contact["id"], ext)
                 if src_photo.exists():
                     dest_photo = contact_photo_path(
-                        contacts_service.POOL_HOUSEHOLD, "personal", contact["id"], ext
+                        contacts_service.POOL_HOUSEHOLD, contact["id"], ext
                     )
                     dest_photo.parent.mkdir(parents=True, exist_ok=True)
                     src_photo.replace(dest_photo)
@@ -629,8 +593,8 @@ def m014_core_values_to_list(brain: Path) -> None:
     if brain != _brain_path():
         return
 
-    def _convert(owner: str, workspace: str) -> int:
-        path = contacts_path(owner, workspace)
+    def _convert(owner: str) -> int:
+        path = contacts_path(owner)
         data = read_json(path, default=None)
         if data is None:
             return 0
@@ -651,25 +615,19 @@ def m014_core_values_to_list(brain: Path) -> None:
         return 1 if changed else 0
 
     users_dir = brain / "USERS"
-    stores = [
-        (contacts_service.POOL_HOUSEHOLD, "personal"),
-        (contacts_service.POOL_TEAM, "business"),
-    ]
+    stores = [contacts_service.POOL_HOUSEHOLD]
     if users_dir.exists():
         for user_dir in users_dir.iterdir():
             if not user_dir.is_dir() or user_dir.name.startswith("_"):
                 continue
-            stores.append((user_dir.name, "personal"))
-            stores.append((user_dir.name, "business"))
+            stores.append(user_dir.name)
 
     converted = 0
-    for owner, workspace in stores:
+    for owner in stores:
         try:
-            converted += _convert(owner, workspace)
+            converted += _convert(owner)
         except Exception:
-            logger.exception(
-                "m014: failed to convert core_values for %r/%r — skipping", owner, workspace
-            )
+            logger.exception("m014: failed to convert core_values for %r — skipping", owner)
 
     if converted:
         logger.info("m014: converted core_values to a list in %d contact store(s)", converted)
@@ -694,6 +652,246 @@ def m015_remove_ntfy_fields(brain: Path) -> None:
         write_json(auth_file, data)
 
 
+# ── Family-only conversion (2026-11-15, docs/FAMILY-CONVERSION-PLAN.md) ─────────
+# m034-m036 tidy what the removed Business workspace / Team pool left in the
+# instance-wide files. NONE of them reads, writes or deletes anything under
+# USERS/{name}/Business/ or USERS/_team/ — those stay on disk, untouched
+# (tests/test_family_only_migrations.py hashes them before and after).
+
+_REMOVED_MODULE_IDS = {"team", "field_ops", "automations_business"}
+_REMOVED_BLOCK_TYPES = {"team_tasks", "team_goals", "linked_deals"}
+
+
+def m034_family_only_settings(brain: Path) -> None:
+    """Flatten the per-workspace settings left in auth.json/features.json and
+    drop what no longer exists: the `enabled_workspaces`/`allow_open_registration`
+    instance settings, each user's `workspaces` list, per-workspace
+    `disabled_modules`/`shortcuts`/`default_dashboard_id` dicts (only the
+    personal half survives), the `team` pool-edit grant, the features.json
+    `profile` choice, and the removed Team module's ids in role maps,
+    users' disabled_modules and the Mod Store install list."""
+    auth_file = brain / "_system" / "auth.json"
+    if auth_file.exists():
+        data = read_json(auth_file, default={"users": []})
+        changed = False
+        settings = data.get("settings")
+        if isinstance(settings, dict):
+            for key in ("enabled_workspaces", "allow_open_registration"):
+                if key in settings:
+                    del settings[key]
+                    changed = True
+        for user in data.get("users", []):
+            if "workspaces" in user:
+                del user["workspaces"]
+                changed = True
+            dm = user.get("disabled_modules")
+            if isinstance(dm, dict):
+                dm = list(dm.get("personal") or [])
+                changed = True
+            if isinstance(dm, list):
+                kept = [m for m in dm if m not in _REMOVED_MODULE_IDS]
+                if kept != user.get("disabled_modules"):
+                    user["disabled_modules"] = kept
+                    changed = True
+            for key in ("shortcuts", "default_dashboard_id"):
+                if isinstance(user.get(key), dict):
+                    flat = user[key].get("personal")
+                    if flat is not None:
+                        user[key] = flat
+                    else:
+                        del user[key]
+                    changed = True
+            pool_edit = user.get("pool_edit")
+            if isinstance(pool_edit, list) and "team" in pool_edit:
+                user["pool_edit"] = [p for p in pool_edit if p != "team"]
+                changed = True
+        if changed:
+            write_json(auth_file, data)
+
+    features_file = brain / "_system" / "features.json"
+    if features_file.exists():
+        data = read_json(features_file, default={})
+        changed = data.pop("profile", None) is not None
+        for role_map in (data.get("roles") or {}).values():
+            if isinstance(role_map, dict):
+                for module_id in _REMOVED_MODULE_IDS & set(role_map):
+                    del role_map[module_id]
+                    changed = True
+        if changed:
+            write_json(features_file, data)
+
+    if brain == brain_path():
+        from services import mod_store_service
+
+        for module_id in ("team", "field_ops"):
+            if mod_store_service.is_installed(module_id):
+                mod_store_service.mark_uninstalled(module_id, by="family-only conversion")
+
+
+def m035_family_only_cleanup(brain: Path) -> None:
+    """Remove the saved references to features that no longer exist, so
+    nothing breaks on the first save afterwards:
+    - dashboards (every real user + the household pool) and dashboard
+      templates lose their team_tasks/team_goals/linked_deals blocks — an
+      unknown block type makes a dashboard unsaveable;
+    - integration (lead-intake) API keys are revoked, and MCP keys are
+      rewritten to the single grant set (a key whose grants were
+      Business-only is revoked);
+    - bank-account mappings that fed a Business/Team book are switched off;
+    - paused AI turns from the Business workspace are dropped."""
+    if brain != brain_path():
+        return
+    from services import auth_service
+    from services.file_service import (
+        dashboard_templates_path,
+        dashboards_path,
+        global_dashboard_templates_path,
+        simplefin_path,
+        user_path,
+    )
+
+    names = [u["name"] for u in auth_service.list_users()]
+
+    def _strip(blocks):
+        return [b for b in blocks or [] if b.get("type") not in _REMOVED_BLOCK_TYPES]
+
+    for store in names + ["_household"]:
+        try:
+            path = dashboards_path(store)
+            data = read_json(path, default=None)
+            if data:
+                changed = False
+                for d in data.get("dashboards", []):
+                    kept = _strip(d.get("blocks"))
+                    if len(kept) != len(d.get("blocks") or []):
+                        d["blocks"] = kept
+                        changed = True
+                if changed:
+                    write_json(path, data)
+        except Exception:
+            logger.exception("m035: failed to clean dashboards for %r — skipping", store)
+    for path in [dashboard_templates_path(n) for n in names] + [global_dashboard_templates_path()]:
+        try:
+            data = read_json(path, default=None)
+            if data:
+                changed = False
+                for t in data.get("templates", []):
+                    kept = _strip(t.get("blocks"))
+                    if len(kept) != len(t.get("blocks") or []):
+                        t["blocks"] = kept
+                        changed = True
+                if changed:
+                    write_json(path, data)
+        except Exception:
+            logger.exception("m035: failed to clean dashboard templates at %s — skipping", path)
+
+    keys_file = brain / "_system" / "api_keys.json"
+    if keys_file.exists():
+        from datetime import datetime, timezone
+
+        from services import api_key_service
+
+        data = read_json(keys_file, default={"keys": [], "requests": []})
+        now = datetime.now(timezone.utc).isoformat()
+        changed = False
+        for key in data.get("keys", []):
+            if key.get("revoked_at"):
+                continue
+            if key.get("kind") != "mcp":  # integration (lead-intake) keys
+                key["revoked_at"] = now
+                changed = True
+                continue
+            grants = api_key_service.grants_of(key)
+            if not grants:
+                key["revoked_at"] = now
+            if key.get("grants") != (grants or None) or any(
+                legacy in key for legacy in ("workspace", "access", "tool_overrides")
+            ):
+                key["grants"] = grants
+                for legacy in ("workspace", "access", "tool_overrides"):
+                    key.pop(legacy, None)
+            proposed = key.get("proposed_grants")
+            if proposed is not None:
+                flat = api_key_service.grants_of({"grants": proposed})
+                key["proposed_grants"] = flat or None
+            changed = True
+        if changed:
+            write_json(keys_file, data)
+
+    for name in names:
+        try:
+            path = simplefin_path(name)
+            data = read_json(path, default=None)
+            if data and data.get("account_map"):
+                changed = False
+                for entry in data["account_map"]:
+                    target = entry.get("target") or {}
+                    if (
+                        target.get("workspace", "personal") != "personal"
+                        or target.get("store") == "team"
+                    ) and entry.get("enabled", True):
+                        entry["enabled"] = False
+                        changed = True
+                if changed:
+                    write_json(path, data)
+            turns_path = user_path(name) / "agent" / "pending_turns.json"
+            turns = read_json(turns_path, default=None)
+            if turns and turns.get("pending"):
+                kept = [t for t in turns["pending"] if t.get("workspace", "personal") == "personal"]
+                if len(kept) != len(turns["pending"]):
+                    turns["pending"] = kept
+                    write_json(turns_path, turns)
+        except Exception:
+            logger.exception("m035: failed to clean bank mapping/pending turns for %r", name)
+
+
+def m036_family_only_notice(brain: Path) -> None:
+    """One-time heads-up, with no data touched: anyone whose old Business/
+    folder holds real data (and admins, if the old shared _team pool does) is
+    told that data is no longer shown and how to download a copy
+    (Settings → Account)."""
+    if brain != brain_path():
+        return
+    from services import auth_service
+    from services.legacy_data import has_real_data
+    from services.suggestions_service import notify_user
+
+    users_dir = brain / "USERS"
+    if not users_dir.exists():
+        return
+    users = auth_service.list_users()
+    for user in users:
+        try:
+            if has_real_data(users_dir / user["name"] / "Business"):
+                notify_user(
+                    user["name"],
+                    "Your old Business data is no longer shown",
+                    "LogCore is now a home and family app. Your old Business workspace data is "
+                    "still stored safely, but it isn't shown any more. Download a copy from "
+                    "Settings → Account → Export.",
+                    source="system",
+                    url="/settings/account",
+                )
+        except Exception:
+            logger.exception("m036: failed to notify %r", user.get("name"))
+    if has_real_data(users_dir / "_team"):
+        for user in users:
+            if user.get("role") != "admin":
+                continue
+            try:
+                notify_user(
+                    user["name"],
+                    "The old shared Team data is no longer shown",
+                    "LogCore is now a home and family app. The old shared Team data is still "
+                    "stored safely, but it isn't shown any more. Download a copy from "
+                    "Settings → Account → Export old Team data.",
+                    source="system",
+                    url="/settings/account",
+                )
+            except Exception:
+                logger.exception("m036: failed to notify admin %r", user.get("name"))
+
+
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m001_task_type_field", m001_task_type_field),
     ("m002_task_notes_field", m002_task_notes_field),
@@ -710,6 +908,9 @@ MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m013_move_self_contacts_to_household_pool", m013_move_self_contacts_to_household_pool),
     ("m014_core_values_to_list", m014_core_values_to_list),
     ("m015_remove_ntfy_fields", m015_remove_ntfy_fields),
+    ("m034_family_only_settings", m034_family_only_settings),
+    ("m035_family_only_cleanup", m035_family_only_cleanup),
+    ("m036_family_only_notice", m036_family_only_notice),
 ]
 
 # ── Runner ─────────────────────────────────────────────────────────────────────

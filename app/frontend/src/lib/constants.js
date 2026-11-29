@@ -37,7 +37,7 @@ const CORE_MODULES = []
 export const ALL_MODULES = [
   ...CORE_MODULES,
   ...MODULE_PACKAGES.map(m => ({
-    id: m.id, to: m.to, icon: m.icon, label: m.label, navLabel: m.navLabel, workspace: m.workspace,
+    id: m.id, to: m.to, icon: m.icon, label: m.label, navLabel: m.navLabel,
   })),
 ]
 
@@ -59,9 +59,9 @@ export const QUICK_CREATE_ACTIONS = [
   { module: 'finance',  label: 'New Transaction' },
 ]
 
-// Read shortcuts from the server-side user object for a specific workspace.
-export function getShortcutsForUser(user, workspace = 'personal') {
-  const saved = user?.shortcuts?.[workspace]
+// Read the pinned shortcuts from the server-side user object.
+export function getShortcutsForUser(user) {
+  const saved = Array.isArray(user?.shortcuts) ? user.shortcuts : user?.shortcuts?.personal
   if (Array.isArray(saved) && saved.length > 0) {
     const knownIds = new Set(ALL_MODULES.map(m => m.id))
     const valid = saved.filter(id => knownIds.has(id))
@@ -76,7 +76,7 @@ const PRIORITY_WEIGHTS = { High: 3, Medium: 2, Low: 1 }
 // in the user's own category-priority order) × priority_weight + urgency_bonus.
 // Ported here (rather than relying solely on the backend's own GET
 // /tasks/scored, which is pending/non-goal/own-tasks only) so Tasks.jsx can
-// score every task it shows — including household/team assigned tasks and
+// score every task it shows — including household assigned tasks and
 // done/overdue ones — uniformly. Keep in sync with the Python original if the
 // weights ever change; docs/PROJECT.md documents the same formula.
 export function scoreTask(task, categoryOrder, todayStr) {

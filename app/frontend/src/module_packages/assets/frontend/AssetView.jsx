@@ -9,7 +9,7 @@ import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
 
-const OWNER_CHIP = { team: '🧑‍🤝‍🧑 Team', household: '🏠 Household' }
+const OWNER_CHIP = { household: '🏠 Household' }
 
 function fmtWhen(iso) {
   try {
@@ -60,7 +60,7 @@ export default function AssetView({
   useScrollLock(mutePopup)
 
   const isForeign = !!asset._owner
-  const isPool = asset._owner === 'team' || asset._owner === 'household'
+  const isPool = asset._owner === 'household'
   const isContribute = asset._access === 'contribute'
   const caps = asset._caps || {}
   const capFields = caps.fields || []
@@ -111,7 +111,6 @@ export default function AssetView({
   const dirty = Object.keys(draft).length > 0
 
   function shareLabel(target) {
-    if (target === 'team') return 'Team'
     if (target === 'household') return 'Household'
     return target
   }

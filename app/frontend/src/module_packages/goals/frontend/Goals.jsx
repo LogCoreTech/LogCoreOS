@@ -5,7 +5,6 @@ import TrashLink from '../../../components/TrashLink'
 import { goals as goalsApi } from './api'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
 import { priorities as prioritiesApi } from '../../../lib/api'
-import { useWorkspace } from '../../../lib/workspace'
 import { useAuth } from '../../../lib/auth'
 import { catColor } from '../../../lib/constants'
 import GoalModal, { poolTaskApi } from './GoalModal'
@@ -13,7 +12,6 @@ import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
 
 export default function Goals() {
-  const { workspace } = useWorkspace()
   const { user, activeModuleIds } = useAuth()
   const [goals, setGoals] = useState([])
   const [categories, setCategories] = useState([])
@@ -30,12 +28,12 @@ export default function Goals() {
   const [loading, setLoading] = useState(true)
 
   // Ownership is the tab axis: "ME" = everything you personally own, any
-  // depth; the pool tab (labeled per workspace) = your household/team's
+  // depth; the pool tab = your household's
   // goals. Hidden entirely when that pool module isn't installed/enabled
   // for you — a member without pool_edit still sees it (read-only, same as
   // pool tasks/notes today), it only disappears when the module itself is off.
-  const poolId = workspace === 'business' ? 'team' : 'household'
-  const poolLabel = workspace === 'business' ? 'Team' : 'Household'
+  const poolId = 'household'
+  const poolLabel = 'Household'
   const poolAvailable = activeModuleIds?.includes(poolId) && !user?.disabledModules?.includes(poolId)
 
   async function load() {
@@ -49,19 +47,19 @@ export default function Goals() {
     }
   }
 
-  useEffect(() => { load() }, [workspace])
+  useEffect(() => { load() }, [])
   useEffect(() => { if (!poolAvailable && tab === 'pool') setTab('me') }, [poolAvailable, tab])
 
   // Linked tasks shown inline in the hierarchy (owner ask, 2026-08-30:
   // "goals... work similar to assets with the condense and expand
   // buttons... with linked tasks also visible with it") — fetched once per
-  // tab/workspace and grouped by goal_id client-side, the same "fetch
+  // tab and grouped by goal_id client-side, the same "fetch
   // everything, group locally" shape Assets' own tree already uses for its
   // parent/child grouping, rather than a new backend endpoint.
   useEffect(() => {
     let cancelled = false
     async function loadTasks() {
-      const api = tab === 'pool' ? await poolTaskApi(workspace) : tasksApi
+      const api = tab === 'pool' ? await poolTaskApi() : tasksApi
       const all = await api.list().catch(() => [])
       if (cancelled) return
       const map = {}
@@ -73,7 +71,7 @@ export default function Goals() {
     }
     loadTasks()
     return () => { cancelled = true }
-  }, [tab, workspace])
+  }, [tab])
 
   function toggle(id) {
     setExpanded(prev => {
@@ -263,7 +261,6 @@ export default function Goals() {
         <GoalModal
           goalId={openGoalId}
           pool={showCreate ? tab === 'pool' : openGoalPool}
-          workspace={workspace}
           categories={categories}
           onClose={() => { setOpenGoalId(null); setShowCreate(false) }}
           onChanged={load}

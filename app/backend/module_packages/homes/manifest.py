@@ -10,8 +10,8 @@ its 2026-08-24 same-day rename to "home_assistant"; reusing it here would
 read as a confusable leftover. "household" is a separate, unrelated concept
 (the family/pool grouping), not houses-as-property.
 
-Pool (household/team) homes are served from THIS module's own router, not
-household's/team's — the same "a single owning module serves personal +
+Pool (household) homes are served from THIS module's own router, not
+household's — the same "a single owning module serves personal +
 pool" shape Goals/Finance/Contacts/Assets/Notes already use, tying pool-home
 availability to Homes' OWN install state. Access model deliberately mirrors
 Goals' simpler tier (explicit `pool: bool` + pool_edit-or-admin check, no
@@ -35,7 +35,7 @@ def _get_router():
     return router
 
 
-def _search_homes(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_homes(query: str, tags: list[str], user: dict) -> list[dict]:
     """Makes a home findable by name/address via the app-wide search bar
     itself — the reverse direction of Homes' own aggregation (which finds
     OTHER modules' records tagged with a home's tag). Deliberately v1-
@@ -53,15 +53,13 @@ def _search_homes(query: str, tags: list[str], user: dict, workspace: str) -> li
     Pool visibility mirrors router.py's own `_pool_user`/`_pool_installed`
     logic, duplicated (not imported) — every module's manifest.py keeps this
     kind of tiny pool-mapping check local to itself rather than sharing it
-    across files, same as household's/team's own search functions do."""
+    across files, same as household's own search functions do."""
     from module_packages.homes.backend import service as homes_service
     from services import mod_store_service
 
-    pool_id = "household" if workspace == "personal" else "team"
-    homes = homes_service.list_homes(user["name"], workspace)
-    if mod_store_service.is_installed(pool_id):
-        pool_user = "_household" if workspace == "personal" else "_team"
-        homes = homes + homes_service.list_homes(pool_user, "personal")
+    homes = homes_service.list_homes(user["name"])
+    if mod_store_service.is_installed("household"):
+        homes = homes + homes_service.list_homes("_household")
 
     results = []
     for h in homes:
@@ -87,7 +85,7 @@ def m033_install_homes(brain: Path) -> None:
     Goals' own migration shape without re-deciding whether that fit), which
     silently turned Homes on everywhere the moment it shipped — found and
     corrected 2026-09-20. Now matches the OTHER, more common pattern
-    instead: Assets'/Contacts'/Finance's/Household's/Team's own backfill
+    instead: Assets'/Contacts'/Finance's/Household's own backfill
     migrations, which only auto-install for an instance that already
     existed (has `_system/features.json`) and leave a genuinely fresh
     instance to opt in via Mod Store. Same existence-guard idiom as
@@ -143,7 +141,7 @@ MODULE = ModuleManifest(
             "Create a home and pick Rent or Own — each has its own relevant fields (lease dates and rent for a rental, purchase details and mortgage payment for one you own).",
             "Every home gets its own tag the moment you create it, shown on its Overview tab — apply that tag to a task, note, event, transaction, asset, or contact anywhere else in the app and it shows up here automatically.",
             "Link a landlord or lender straight to an existing Contact so their info stays in one place.",
-            "If you're in a household or team, an admin (or anyone granted pool management) can create a home that everyone shares instead of one just for themselves.",
+            "If you share a household, an admin (or anyone granted pool management) can create a home that everyone shares instead of one just for themselves.",
             "Deleting a home moves it to Trash like everything else — restorable for 30 days. Tagged items elsewhere are never touched by deleting the home itself.",
         ],
         "tips": [

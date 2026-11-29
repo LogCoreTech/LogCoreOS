@@ -2,9 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import HelpButton from '../../../components/HelpButton'
 import { useSearchParams } from 'react-router-dom'
 import { automations as api } from './api'
-import { auth as authApi } from '../../../lib/api'
-import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import TagInput from '../../../components/TagInput'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
@@ -30,7 +27,7 @@ const STATUS_LABEL = {
 }
 
 // ── Inbox item row ─────────────────────────────────────────────────────────────
-function InboxItemRow({ item, canAct, canManage, onStatus, onDelete }) {
+function InboxItemRow({ item, onStatus, onDelete }) {
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -59,9 +56,7 @@ function InboxItemRow({ item, canAct, canManage, onStatus, onDelete }) {
           {item.url && /^https?:\/\//i.test(item.url) && (
             <a href={item.url} target="_blank" rel="noopener noreferrer" className="btn-ghost text-xs px-1.5 py-0.5" title="Open source link">↗</a>
           )}
-          {canManage && (
-            <button onClick={() => onDelete(item.id)} className="text-charcoal-300 hover:text-red-500 text-xs px-1" title="Delete item" aria-label="Delete item">✕</button>
-          )}
+          <button onClick={() => onDelete(item.id)} className="text-charcoal-300 hover:text-red-500 text-xs px-1" title="Delete item" aria-label="Delete item">✕</button>
         </div>
       </div>
 
@@ -82,36 +77,31 @@ function InboxItemRow({ item, canAct, canManage, onStatus, onDelete }) {
         <p className="text-xs text-charcoal-400 italic">Note: {item.note}</p>
       )}
 
-      {canAct && (
-        <div className="flex gap-1 flex-wrap">
-          {ITEM_ACTIONS.map(a => (
-            <button
-              key={a.id}
-              onClick={() => act(a.id)}
-              disabled={busy || item.status === a.id}
-              className={`text-[11px] px-2 py-1 rounded-md font-medium transition-colors disabled:opacity-40 ${
-                item.status === a.id
-                  ? 'bg-orange-500 text-white'
-                  : 'bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-200 dark:hover:bg-charcoal-700'
-              }`}
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex gap-1 flex-wrap">
+        {ITEM_ACTIONS.map(a => (
+          <button
+            key={a.id}
+            onClick={() => act(a.id)}
+            disabled={busy || item.status === a.id}
+            className={`text-[11px] px-2 py-1 rounded-md font-medium transition-colors disabled:opacity-40 ${
+              item.status === a.id
+                ? 'bg-orange-500 text-white'
+                : 'bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-200 dark:hover:bg-charcoal-700'
+            }`}
+          >
+            {a.label}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
 
 // ── Inbox settings modal (create/edit) ─────────────────────────────────────────
-function InboxSettingsModal({ inbox, isBusiness, workflowKeySuggestions, onClose, onSaved }) {
+function InboxSettingsModal({ inbox, workflowKeySuggestions, onClose, onSaved }) {
   const editing = !!inbox
   const [name, setName] = useState(inbox?.name || '')
-  const [notify, setNotify] = useState(inbox?.notify || [])
-  const [reviewers, setReviewers] = useState(inbox?.reviewers || [])
   const [workflows, setWorkflows] = useState(inbox?.workflows || [])
-  const [members, setMembers] = useState([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
@@ -121,17 +111,12 @@ function InboxSettingsModal({ inbox, isBusiness, workflowKeySuggestions, onClose
   useFocusTrap(cardRef)
   useScrollLock()
 
-  useEffect(() => {
-    if (!isBusiness) return
-    authApi.users().then(list => setMembers((Array.isArray(list) ? list : []).map(u => u.name))).catch(() => {})
-  }, [isBusiness])
-
   async function submit(e) {
     e.preventDefault()
     setSaving(true)
     setError('')
     try {
-      const payload = { name, notify, reviewers, workflows }
+      const payload = { name, workflows }
       if (editing) await api.updateInbox(inbox.id, payload)
       else await api.createInbox(payload)
       onSaved()
@@ -170,14 +155,12 @@ function InboxSettingsModal({ inbox, isBusiness, workflowKeySuggestions, onClose
           <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
         </div>
         <p className="text-xs text-charcoal-400 mb-4">
-          {isBusiness
-            ? '🧑‍🤝‍🧑 Business inbox — shared with the team.'
-            : 'Personal inbox — only you. Switch to the business workspace for a team inbox.'}
+          Your inbox — only you can see it.
         </p>
         <form onSubmit={submit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium mb-1">Name</label>
-            <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Land Leads" className="input" autoFocus={!editing} />
+            <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Price alerts" className="input" autoFocus={!editing} />
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">
@@ -187,26 +170,10 @@ function InboxSettingsModal({ inbox, isBusiness, workflowKeySuggestions, onClose
               value={workflows}
               onChange={setWorkflows}
               suggestions={workflowKeySuggestions}
-              placeholder="e.g. land-lead-search"
+              placeholder="e.g. price-watch"
             />
             <p className="text-[10px] text-charcoal-400 mt-1">Items posted with these workflow_key values land in this inbox. Unmatched keys go to “General”.</p>
           </div>
-          {isBusiness && (
-            <>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Notify <span className="text-charcoal-400 font-normal">(pinged on new items)</span>
-                </label>
-                <TagInput value={notify} onChange={setNotify} suggestions={members} strict placeholder="Pick members…" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Reviewers <span className="text-charcoal-400 font-normal">(can act on items — admins always can)</span>
-                </label>
-                <TagInput value={reviewers} onChange={setReviewers} suggestions={members} strict placeholder="Pick members…" />
-              </div>
-            </>
-          )}
           {error && <p className="text-sm text-red-500">{error}</p>}
           <div className="flex gap-2">
             {editing && (
@@ -313,10 +280,9 @@ function LogsModal({ workflow, onClose }) {
 }
 
 // ── Import Modal ───────────────────────────────────────────────────────────────
-function ImportModal({ defaultScope, isAdmin, onClose, onImported }) {
+function ImportModal({ onClose, onImported }) {
   const [file, setFile]     = useState(null)
   const [name, setName]     = useState('')
-  const [scope, setScope]   = useState(defaultScope || 'personal')
   const [tags, setTags]     = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError]   = useState('')
@@ -333,7 +299,7 @@ function ImportModal({ defaultScope, isAdmin, onClose, onImported }) {
     setError('')
     try {
       const tagList = tags.split(',').map(t => t.trim()).filter(Boolean)
-      const record = await api.importFile(file, name, scope, tagList)
+      const record = await api.importFile(file, name, tagList)
       onImported(record)
       onClose()
     } catch (err) {
@@ -374,34 +340,13 @@ function ImportModal({ defaultScope, isAdmin, onClose, onImported }) {
               className="input"
             />
           </div>
-          {isAdmin && (
-            <div>
-              <label className="block text-sm font-medium mb-1">Scope</label>
-              <div className="flex gap-2">
-                {['personal', 'business'].map(s => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setScope(s)}
-                    className={`flex-1 py-1.5 rounded-lg border text-sm font-medium transition-colors capitalize ${
-                      scope === s
-                        ? 'border-orange-500 bg-orange-50 dark:bg-orange-900/20 text-orange-600'
-                        : 'border-charcoal-200 dark:border-charcoal-700'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           <div>
             <label className="block text-sm font-medium mb-1">Tags (optional, comma-separated)</label>
             <input
               type="text"
               value={tags}
               onChange={e => setTags(e.target.value)}
-              placeholder="e.g. slack, daily, crm"
+              placeholder="e.g. slack, daily, chores"
               className="input"
             />
           </div>
@@ -416,7 +361,7 @@ function ImportModal({ defaultScope, isAdmin, onClose, onImported }) {
 }
 
 // ── Workflow Card ──────────────────────────────────────────────────────────────
-function WorkflowCard({ workflow, isAdmin, onDelete, onRun, onToggleActive }) {
+function WorkflowCard({ workflow, onDelete, onRun, onToggleActive }) {
   const [logsOpen, setLogsOpen]     = useState(false)
   const [running, setRunning]       = useState(false)
   const [toggling, setToggling]     = useState(false)
@@ -425,9 +370,6 @@ function WorkflowCard({ workflow, isAdmin, onDelete, onRun, onToggleActive }) {
   const [active, setActive]         = useState(workflow.active ?? false)
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
   const toast = useToast()
-
-  const canDelete   = isAdmin || workflow.scope === 'personal'
-  const canActivate = isAdmin || workflow.scope === 'personal'
 
   async function handleRun() {
     setRunning(true)
@@ -490,16 +432,14 @@ function WorkflowCard({ workflow, isAdmin, onDelete, onRun, onToggleActive }) {
             </div>
             <p className="text-xs text-charcoal-400 mt-0.5">Last run: {fmt(workflow.last_run)}</p>
           </div>
-          {canDelete && (
-            <button
-              onClick={handleDelete}
-              disabled={deleting}
-              aria-label="Delete workflow"
-              className="text-charcoal-300 hover:text-red-500 transition-colors shrink-0 text-xs disabled:opacity-30"
-            >
-              {deleting ? '…' : '✕'}
-            </button>
-          )}
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            aria-label="Delete workflow"
+            className="text-charcoal-300 hover:text-red-500 transition-colors shrink-0 text-xs disabled:opacity-30"
+          >
+            {deleting ? '…' : '✕'}
+          </button>
         </div>
 
         {workflow.tags?.length > 0 && (
@@ -523,15 +463,13 @@ function WorkflowCard({ workflow, isAdmin, onDelete, onRun, onToggleActive }) {
           >
             {running ? 'Running…' : '▶ Run'}
           </button>
-          {canActivate && (
-            <button
-              onClick={handleToggleActive}
-              disabled={toggling}
-              className="btn-ghost text-xs px-3 py-1.5 disabled:opacity-50"
-            >
-              {toggling ? '…' : active ? 'Deactivate' : 'Activate'}
-            </button>
-          )}
+          <button
+            onClick={handleToggleActive}
+            disabled={toggling}
+            className="btn-ghost text-xs px-3 py-1.5 disabled:opacity-50"
+          >
+            {toggling ? '…' : active ? 'Deactivate' : 'Activate'}
+          </button>
           <button
             onClick={() => setLogsOpen(true)}
             className="btn-ghost text-xs px-3 py-1.5"
@@ -559,17 +497,12 @@ function WorkflowCard({ workflow, isAdmin, onDelete, onRun, onToggleActive }) {
 
 // ── Main Page ──────────────────────────────────────────────────────────────────
 export default function Automations() {
-  const { user }                  = useAuth()
-  const { workspace }             = useWorkspace()
-  const isAdmin                   = user?.role === 'admin'
-  const scope                     = workspace === 'business' ? 'business' : 'personal'
-
   const [workflows, setWorkflows] = useState([])
   const [loading, setLoading]     = useState(true)
   const [error, setError]         = useState('')
   const [importing, setImporting] = useState(false)
 
-  // Inbox state — workspace-scoped server-side via the X-Workspace header
+  // Inbox state — each user's own inbox
   const [view, setView]           = useState('workflows') // 'workflows' | 'inbox'
   const [inboxes, setInboxes]     = useState([])
   const [items, setItems]         = useState([])
@@ -583,7 +516,7 @@ export default function Automations() {
     setLoading(true)
     setError('')
     try {
-      const data = await api.list('all')
+      const data = await api.list()
       setWorkflows(data)
     } catch (err) {
       setError(err.message)
@@ -603,7 +536,7 @@ export default function Automations() {
   }
 
   useEffect(() => { load() }, [])
-  useEffect(() => { loadInbox() }, [workspace])
+  useEffect(() => { loadInbox() }, [])
 
   // Deep link from notifications: /automations?view=inbox&inbox=<id>
   useEffect(() => {
@@ -666,9 +599,8 @@ export default function Automations() {
   // refreshes — once there's data on screen, a background reload no longer
   // blanks it.
   const initialLoading = loading && workflows.length === 0
-  const visible = workflows.filter(w => w.scope === scope)
+  const visible = workflows
   const newCount = items.filter(i => i.status === 'new').length
-  const canManageInboxes = scope !== 'business' || isAdmin
   const shownItems = items
     .filter(i => !activeInbox || i.inbox_id === activeInbox)
     .filter(i =>
@@ -682,11 +614,6 @@ export default function Automations() {
   // inbox is manageable without first selecting a chip
   const settingsTarget = activeInbox ? inboxById[activeInbox] : (inboxes.length === 1 ? inboxes[0] : null)
 
-  function canActOn(item) {
-    const box = inboxById[item.inbox_id]
-    return box ? !!box._can_act : isAdmin || scope !== 'business'
-  }
-
   return (
     <div className="max-w-2xl mx-auto space-y-5">
       <div className="flex items-center justify-between gap-6">
@@ -695,11 +622,11 @@ export default function Automations() {
           <button onClick={() => setImporting(true)} className="btn-primary text-sm px-4 py-1.5 rounded-full shrink-0">
             + Import Workflow
           </button>
-        ) : canManageInboxes ? (
+        ) : (
           <button onClick={() => setInboxModal({ creating: true })} className="btn-primary text-sm px-4 py-1.5 rounded-full shrink-0">
             + New Inbox
           </button>
-        ) : null}
+        )}
       </div>
 
       {/* View tabs */}
@@ -738,14 +665,8 @@ export default function Automations() {
       {view === 'workflows' && !initialLoading && !error && visible.length === 0 && (
         <div className="text-center py-12 text-charcoal-400">
           <p className="text-4xl mb-3">⚡</p>
-          <p className="text-sm font-medium">No {scope} workflows yet</p>
-          <p className="text-xs mt-1">
-            {scope === 'personal'
-              ? 'Import an n8n workflow JSON to get started.'
-              : isAdmin
-                ? 'Import a workflow and set scope to Business.'
-                : 'No business workflows have been set up yet.'}
-          </p>
+          <p className="text-sm font-medium">No workflows yet</p>
+          <p className="text-xs mt-1">Import an n8n workflow JSON to get started.</p>
         </div>
       )}
 
@@ -755,7 +676,6 @@ export default function Automations() {
             <WorkflowCard
               key={wf.id}
               workflow={wf}
-              isAdmin={isAdmin}
               onDelete={handleDelete}
               onRun={handleRun}
               onToggleActive={handleToggleActive}
@@ -805,7 +725,7 @@ export default function Automations() {
               <option value="reviewed">Reviewed</option>
               <option value="all">All</option>
             </select>
-            {canManageInboxes && settingsTarget && (
+            {settingsTarget && (
               <button onClick={() => setInboxModal({ inbox: settingsTarget })} className="btn-ghost text-xs px-2 py-1">
                 ⚙ Settings
               </button>
@@ -826,7 +746,7 @@ export default function Automations() {
                 <p className="text-xs mt-1 max-w-sm mx-auto">
                   Workflows post reviewable items here via{' '}
                   <code className="text-[10px]">POST /api/v1/automations/inbox/items</code> with the
-                  automation token (Admin → n8n). Items are deduped by external_id.
+                  automation token (Admin → Hosting → n8n). Items are deduped by external_id.
                 </p>
               )}
             </div>
@@ -836,8 +756,6 @@ export default function Automations() {
                 <InboxItemRow
                   key={item.id}
                   item={item}
-                  canAct={canActOn(item)}
-                  canManage={canManageInboxes}
                   onStatus={handleItemStatus}
                   onDelete={handleItemDelete}
                 />
@@ -849,8 +767,6 @@ export default function Automations() {
 
       {importing && (
         <ImportModal
-          defaultScope={scope}
-          isAdmin={isAdmin}
           onClose={() => setImporting(false)}
           onImported={handleImported}
         />
@@ -859,7 +775,6 @@ export default function Automations() {
       {inboxModal && (
         <InboxSettingsModal
           inbox={inboxModal.inbox || null}
-          isBusiness={scope === 'business'}
           workflowKeySuggestions={workflowKeySuggestions}
           onClose={() => setInboxModal(null)}
           onSaved={loadInbox}

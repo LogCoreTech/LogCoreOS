@@ -33,8 +33,10 @@ opinionated defaults built for a household. Rationale and the conversation it ca
 - business Finance features (invoicing, AR, tax);
 - the Contacts deals pipeline;
 - lead intake and instance integration keys;
-- the n8n Automations module and the planned native "LogCore Workflows" engine;
-- generic feature roles, replaced by family roles (proposed: Parent / Kid / Guest).
+- the **business portions** of the n8n integration (business workflows, the `_team` inbox, lead-style targets) and the planned native "LogCore Workflows" engine; n8n itself stays as an opt-in family tool (2026-11-15 correction);
+- lead intake, instance integration keys and the shared-token Automation API's business targets (MCP keys stay).
+
+**Decided 2026-11-15 (planning interview):** roles stay as they are (admin / member / guest and custom feature roles; no Parent/Kid relabel); open registration fixed off; the Contact custom-fields editor is removed; the `workspace` concept is removed from the code entirely. Plan: `docs/FAMILY-CONVERSION-PLAN.md`.
 
 **Staying and becoming the focus:** tasks and chores, the family calendar, Household, Journal,
 Notes, Goals, household budgeting, Contacts (as family contacts), the house itself (Homes, Assets,
@@ -188,16 +190,16 @@ The App currently provides:
 
 **Phase 3 (partial — shipped early):**
 
-- n8n Automation integration (renamed from "Automations," 2026-08-25) — personal and business workflow cards, import/run/logs via n8n REST API; business workflows auto-synced from `automations_stubs/` on startup
+- n8n Automation integration (renamed from "Automations," 2026-08-25) — each user's own workflow cards, import/run/logs via n8n REST API (opt-in since 2026-11-15; the business workflow auto-sync was removed)
 - Home Assistant — entity tiles, scene control, HA automation management, per-user starred favourites on dashboard widget; admin config panel (renamed from "Smart Home," 2026-08-24)
-- Team module — business-workspace shared task + event pool (`_team`), structurally separate from Household (`_household`); no data can cross between the two
+- Team module — business-workspace shared task + event pool (`_team`), structurally separate from Household (`_household`) — **removed 2026-11-15** (its old data stays on disk, unread)
 - Assets module — template-driven nestable object tracking (subdivisions → parcels, vehicles, equipment): admin-curated typed field templates, subtree sharing + per-user hide, pool conversion (survives account deletion), archive-first lifecycle, change history, attachments, task linking, AI tools, and a token-authenticated n8n automation API
-- Finance module — books/accounts/transactions, SimpleFIN bank sync + CSV, budgets/recurring/projection/deviation alerts, invoicing/AR/tax/receipts, asset-style sharing with caps (both workspaces)
-- Contacts (CRM) module — rich contacts + admin custom fields, interaction timeline, customizable deals pipeline (kanban+list), follow-up reminders, asset-style sharing, Contact-linked payees + invoice clients, write-focused n8n automation API + agent tools (both workspaces)
+- Finance module — books/accounts/transactions, SimpleFIN bank sync + CSV, budgets/recurring/projection/deviation alerts, receipts, asset-style sharing with caps (the invoicing/AR/P&L/tax layer was removed 2026-11-15)
+- Contacts (CRM) module — rich contacts + admin custom fields, interaction timeline, follow-up reminders, asset-style sharing, Contact-linked payees, write-focused n8n automation API + agent tools (the deals pipeline was removed 2026-11-15)
 
 **Phase 4 (partial — shipped early):**
 
-- Workspace switching — personal / business dual-workspace support; per-workspace data paths, module visibility, and feature role defaults; workspace toggle pill in sidebar for dual-access users; admin UI for granting and per-workspace module control
+- Workspace switching — personal / business dual-workspace support — **removed 2026-11-15** (family-only conversion; the code no longer has the concept)
 
 **Complete — Mod Store / universal module system (2026-08-24 through 2026-08-28):**
 
@@ -570,12 +572,13 @@ Natural language command interface active. Examples that work now:
 
 ## Phase 3: LogCore Workflows (Automation)
 
-> **Dropped 2026-11-09** with the family-only direction (see Part 1 → Direction change). The n8n
-> integration is being removed, and the native engine below won't be built in LogCoreOS. Family
-> routines stay with the built-in scheduler, reminders and suggestions.
+> **Partly dropped 2026-11-09, corrected 2026-11-15** (see Part 1 → Direction change). The native
+> "LogCore Workflows" engine below won't be built in LogCoreOS. The n8n integration **stays**, opt-in
+> and personal/household only; its business parts (business workflow sync, the `_team` inbox) are
+> removed. Family routines otherwise use the built-in scheduler, reminders and suggestions.
 
 **Shipped early:**
-- ✅ n8n integration — personal and business workflow management with auto-sync for business stubs
+- ✅ n8n integration — workflow management (the business sync was removed and n8n became opt-in on 2026-11-15)
 
 **Remaining:**
 
@@ -595,7 +598,7 @@ The built-in scheduler handles all system jobs. LogCore Workflows handles everyt
 
 **Shipped early:**
 - ✅ Home Assistant smart home integration (entity control, scenes, HA automations, per-user favourites)
-- ✅ Workspace switching — personal / business dual-workspace with isolated data paths, per-workspace modules, and admin-controlled access
+- ✅ Workspace switching — personal / business dual-workspace (removed 2026-11-15)
 
 **Remaining:**
 
@@ -620,13 +623,12 @@ The AI organizes everything into the Brain.
 > below are being removed (see Part 1 → Direction change); family dashboard, shopping lists, chores
 > with assignments and family permissions stay on the roadmap.
 
-Build on the existing multi-user and workspace foundation. Foundation already shipped:
+Build on the existing multi-user foundation. Foundation already shipped:
 
 - ✅ Shared calendar (household events visible to all members, admin-only write)
 - ✅ Shared tasks (household task pool, any member can create/complete, created_by attribution)
 - ✅ Household module tab architecture (Calendar + Tasks tabs; extensible for future tabs)
-- ✅ Team module (business team task + event pool, structurally isolated from Household)
-- ✅ Per-workspace module visibility control (admin sets which modules are active per workspace per user)
+- ✅ Per-user module visibility control (admin sets which modules are active per user)
 
 Remaining:
 
@@ -634,8 +636,7 @@ Remaining:
 - Family dashboard
 - Shared shopping lists
 - Chore management with assignments
-- Business-specific features (project tracking, ~~client management~~ → shipped as the Finance invoicing + **Contacts (CRM)** modules, etc.)
-- Household/Team automation via LogCore Workflows
+- ~~Business-specific features~~ — dropped 2026-11-09 (family only)
 
 ---
 
@@ -658,7 +659,7 @@ Create:
 
 - Plugin system
 - Public Brain specification
-- Developer API — *partly pulled forward 2026-10-25*: admin-managed Integrations & MCP keys (instance-owned integration keys; per-user MCP keys the user accepts, with per-module/per-tool access), an API-key lead-intake endpoint, and an MCP server exposing the agent tool registry (`docs/API.md` → API keys, Contacts lead intake, `## MCP`). A general REST-with-API-keys surface for every module is still future work.
+- Developer API — *partly pulled forward 2026-10-25*: admin-managed MCP keys (per-user keys the user accepts, with per-module/per-tool access) and an MCP server exposing the agent tool registry (`docs/API.md` → MCP); the instance-owned integration keys and the lead-intake endpoint it first shipped with were removed 2026-11-15. A general REST-with-API-keys surface for every module is still future work.
 - Community marketplace
 
 ---

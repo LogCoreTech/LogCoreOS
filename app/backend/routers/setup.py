@@ -3,7 +3,6 @@
 import re
 import shutil
 from pathlib import Path
-from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -43,7 +42,6 @@ class SetupRequest(BaseModel):
     custom_categories: list[str] = Field(default=[], max_length=10)
     role: str = Field(default="", max_length=100)
     timezone: str = Field(default="America/Chicago", max_length=50)
-    profile: Literal["personal", "business"] = "personal"
 
     @field_validator("priority_order", "custom_categories", mode="before")
     @classmethod
@@ -53,18 +51,8 @@ class SetupRequest(BaseModel):
 
 @router.get("/status")
 def setup_status(current_user: dict = Depends(get_current_user), _rl: None = Depends(_setup_limit)):
-    """Returns whether the user's Brain folder has been created.
-
-    show_profile_type is True only before the first user completes setup (i.e. before
-    features.json exists). All subsequent users skip that question — their profile choice
-    would be ignored anyway since init_features() is a no-op once the file exists.
-    """
-    features_chosen = (brain_path() / "_system" / "features.json").exists()
-    return {
-        "setup_complete": user_path(current_user["name"]).exists(),
-        "show_profile_type": not features_chosen,
-        "enabled_workspaces": auth_service.enabled_workspaces(),
-    }
+    """Returns whether the user's Brain folder has been created."""
+    return {"setup_complete": user_path(current_user["name"]).exists()}
 
 
 @router.post("")
@@ -114,8 +102,7 @@ def setup_user(req: SetupRequest, current_user: dict = Depends(get_current_user)
         _sanitize(c, "category")
 
     # Create the user's self-contact — their Contact record IS their profile
-    # now (Profile.md/profile.json are retired). priority_order is the one
-    # field kept workspace-keyed inside the record. Physically stored in the
+    # now (Profile.md/profile.json are retired). Physically stored in the
     # household pool, not this user's own store (2026-08-17) — must target
     # POOL_HOUSEHOLD here too, or this update silently finds nothing.
     from services import contacts_service
@@ -123,9 +110,8 @@ def setup_user(req: SetupRequest, current_user: dict = Depends(get_current_user)
     contact = contacts_service.create_self_contact(name, occupation=safe_role or None)
     contacts_service.update_contact(
         contacts_service.POOL_HOUSEHOLD,
-        "personal",
         contact["id"],
-        {"priority_order": {"personal": req.priority_order}},
+        {"priority_order": req.priority_order},
     )
 
     # Replace placeholders in memory files (atomic writes)
@@ -146,15 +132,8 @@ def setup_user(req: SetupRequest, current_user: dict = Depends(get_current_user)
         )
         write_markdown(users_md, users_content)
 
-    # First-user setup only (features.json not yet created): the chosen profile decides
-    # which workspace this instance starts with — the other is disabled instance-wide.
-    # Admins can re-enable it anytime from Admin → Workspaces.
-    first_user_setup = not (brain_path() / "_system" / "features.json").exists()
-
-    # Initialise feature flags with chosen profile (no-op if features.json already exists)
-    init_features(req.profile)
-
-    if first_user_setup:
-        auth_service.update_system_settings({"enabled_workspaces": [req.profile]})
+    # Initialise feature flags (no-op if features.json already exists). Older
+    # clients may still send a `profile` field; it is ignored.
+    init_features()
 
     return {"ok": True, "message": f"Brain folder created for {name}"}

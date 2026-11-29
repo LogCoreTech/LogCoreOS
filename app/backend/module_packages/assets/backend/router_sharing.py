@@ -2,7 +2,7 @@
 
 Personal-asset shares are per-user REQUESTS (accept/decline via the bell,
 resolved through /shares/respond); pool assets take contributor grants
-instead (already workspace-visible, no handshake) — same shape as Finance's
+instead (already household-visible, no handshake) — same shape as Finance's
 own router_sharing.py. Split out of module_packages/assets/backend/router.py
 — see that file's docstring for the full split rationale and why route
 order matters. GET `/members`/`/roles` and POST `/shares/respond` are static
@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from module_packages.assets.backend.router import _find_or_404, _is_admin, _validate_asset_id
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services import assets_service
 from services.rate_limiter import rate_limit
 
@@ -127,17 +127,14 @@ def respond_share(
 def leave_asset(
     asset_id: str,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """A share recipient removes themselves from an asset shared with them."""
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if found["relation"] != "shared":
         raise HTTPException(status_code=400, detail="You can only leave assets shared with you")
-    assets_service.leave_asset_share(
-        current_user["name"], found["store"], asset_id, found["store_workspace"]
-    )
+    assets_service.leave_asset_share(current_user["name"], found["store"], asset_id)
 
 
 @router.put("/{asset_id}/access")
@@ -145,11 +142,10 @@ def update_access(
     asset_id: str,
     req: AccessUpdate,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if not found["can_manage"]:
         raise HTTPException(
             status_code=403, detail="Only the owner or a pool manager can change access"
@@ -158,7 +154,7 @@ def update_access(
     if found["relation"] == "pool" and shared is not None:
         raise HTTPException(
             status_code=400,
-            detail="Pool assets are workspace-visible — use hidden_from instead of shares",
+            detail="Pool assets are household-visible — use hidden_from instead of shares",
         )
     if found["relation"] != "pool" and req.contributors is not None:
         raise HTTPException(
@@ -169,7 +165,6 @@ def update_access(
         result = assets_service.update_access(
             found["store"],
             asset_id,
-            workspace=found["store_workspace"],
             shared_with=(
                 [s.model_dump(exclude_none=True) for s in shared] if shared is not None else None
             ),
@@ -180,7 +175,6 @@ def update_access(
                 else None
             ),
             by=current_user["name"],
-            asset_workspace=workspace,
             cascade=req.cascade,
         )
     except ValueError as exc:
@@ -209,21 +203,15 @@ def add_comment(
     asset_id: str,
     req: CommentCreate,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if not _can_comment(found):
         raise HTTPException(status_code=403, detail="You don't have comment access on this asset")
     try:
         comment = assets_service.add_comment(
-            found["store"],
-            asset_id,
-            req.text,
-            workspace=found["store_workspace"],
-            by=current_user["name"],
-            asset_workspace=workspace,
+            found["store"], asset_id, req.text, by=current_user["name"]
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -237,7 +225,6 @@ def delete_comment(
     asset_id: str,
     comment_id: str,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Comments are an audit-style log — only an admin can remove one. Owners
@@ -245,10 +232,8 @@ def delete_comment(
     _validate_asset_id(asset_id)
     if not _is_admin(current_user):
         raise HTTPException(status_code=403, detail="Only an admin can delete comments")
-    found = _find_or_404(current_user, workspace, asset_id)
-    if not assets_service.delete_comment(
-        found["store"], asset_id, comment_id, workspace=found["store_workspace"]
-    ):
+    found = _find_or_404(current_user, asset_id)
+    if not assets_service.delete_comment(found["store"], asset_id, comment_id):
         raise HTTPException(status_code=404, detail="Comment not found")
 
 
@@ -257,20 +242,18 @@ def set_comments_visibility(
     asset_id: str,
     req: CommentsVisibility,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Edit-level toggle (set from the edit page): turn comments off (or back
     on) for ALL users on this asset. Data is kept; posting is blocked while off."""
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if not found["can_edit"]:
         raise HTTPException(status_code=403, detail="Only an edit-level user can change this")
     result = assets_service.set_comments_hidden(
         found["store"],
         asset_id,
         req.hidden,
-        workspace=found["store_workspace"],
         by=current_user["name"],
     )
     if result is None:
@@ -279,17 +262,11 @@ def set_comments_visibility(
 
 
 @router.get("/{asset_id}/mute")
-def get_comment_mute(
-    asset_id: str,
-    current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
-):
+def get_comment_mute(asset_id: str, current_user: dict = Depends(_require_assets)):
     """Viewer's own comment-notification state for this asset (+subtree)."""
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
-    return assets_service.comment_mute_state(
-        current_user["name"], found["store"], asset_id, workspace=found["store_workspace"]
-    )
+    found = _find_or_404(current_user, asset_id)
+    return assets_service.comment_mute_state(current_user["name"], found["store"], asset_id)
 
 
 @router.put("/{asset_id}/mute")
@@ -297,14 +274,11 @@ def set_comment_mute(
     asset_id: str,
     req: MuteUpdate,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Per-user opt in/out of comment notifications for this asset and
     everything inside it (mute is stored on this node; delivery walks ancestors)."""
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     assets_service.set_comment_mute(current_user["name"], asset_id, req.muted)
-    return assets_service.comment_mute_state(
-        current_user["name"], found["store"], asset_id, workspace=found["store_workspace"]
-    )
+    return assets_service.comment_mute_state(current_user["name"], found["store"], asset_id)

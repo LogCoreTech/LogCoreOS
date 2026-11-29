@@ -1,6 +1,6 @@
 """Derived share-routing cache for Notes (mirrors contacts_index.py).
 
-Maps owner → workspace → share-target tokens (read from each store's
+Maps owner → share-target tokens (read from each store's
 Notes/_shares.json sidecar) so list_visible_notes only scans stores that could
 contain something shared with the viewer. Rebuildable; warmed at startup.
 """
@@ -25,15 +25,10 @@ def _collect_targets(shares: dict) -> list[str]:
     return sorted(tokens)
 
 
-def _scan_owner(owner: str) -> dict:
+def _scan_owner(owner: str) -> list[str]:
     from services import notes_service
 
-    out = {}
-    for workspace in ("personal", "business"):
-        tokens = _collect_targets(notes_service.load_shares(owner, workspace))
-        if tokens:
-            out[workspace] = tokens
-    return out
+    return _collect_targets(notes_service.load_shares(owner))
 
 
 def reindex_owner(owner: str) -> None:
@@ -60,15 +55,13 @@ def rebuild_share_index() -> None:
     write_json(_index_path(), {"owners": owners})
 
 
-def sharers_for(viewer: str, viewer_role: str, workspace: str) -> list[str]:
+def sharers_for(viewer: str, viewer_role: str) -> list[str]:
     data = read_json(_index_path(), default={"owners": {}})
     wanted = {viewer, "household", f"role:{viewer_role}"}
-    if workspace == "business":
-        wanted.add("team")
     out = []
-    for owner, ws_map in (data.get("owners") or {}).items():
+    for owner, tokens in (data.get("owners") or {}).items():
         if owner == viewer:
             continue
-        if set(ws_map.get(workspace) or []) & wanted:
+        if set(tokens or []) & wanted:
             out.append(owner)
     return sorted(out)

@@ -49,7 +49,7 @@ def test_restore_reinserts_task(user_brain):
     task_service.delete_task(USER, task["id"], deleted_by=USER)
     assert task_service.get_task(USER, task["id"]) is None
 
-    restored = trash_handlers.restore(USER, "personal", entry)
+    restored = trash_handlers.restore(USER, entry)
     assert restored["id"] == task["id"]
     assert task_service.get_task(USER, task["id"]) is not None
 
@@ -59,8 +59,8 @@ def test_restore_conflict_raises_when_id_already_present(user_brain):
     entry = {"payload": task}
 
     with pytest.raises(ValueError):
-        trash_handlers.restore(USER, "personal", entry)
+        trash_handlers.restore(USER, entry)
 
 
 def test_access_check_always_true():
-    assert trash_handlers.access_check({"name": USER}, "personal", {}) is True
+    assert trash_handlers.access_check({"name": USER}, {}) is True

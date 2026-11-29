@@ -116,8 +116,9 @@ def test_m017_renames_per_user_disabled_modules_list(brain):
 
 
 def test_m017_renames_per_user_disabled_modules_workspace_dict(brain):
-    """Same as the flat-list case, but for the workspace-keyed dict form of
-    disabled_modules (per get_effective_disabled()'s documented shapes)."""
+    """Same as the flat-list case, but for the old {personal, business} dict
+    form of disabled_modules. The full chain runs, so m017 renames the id and
+    m034 then flattens the dict to its personal list."""
     write_json(
         brain / "_system" / "auth.json",
         {
@@ -135,7 +136,7 @@ def test_m017_renames_per_user_disabled_modules_workspace_dict(brain):
     run_pending(brain)
 
     data = read_json(brain / "_system" / "auth.json")
-    assert data["users"][0]["disabled_modules"] == {"personal": ["home_assistant"], "business": []}
+    assert data["users"][0]["disabled_modules"] == ["home_assistant"]
 
 
 def test_m017_renames_real_brain_folder(brain):

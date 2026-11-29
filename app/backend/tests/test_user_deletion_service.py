@@ -23,8 +23,6 @@ def users(brain):
     alice = auth_service.create_user("alice@example.com", "password123", "Alice", role="admin")
     bob = auth_service.create_user("bob@example.com", "password123", "Bob")
     carol = auth_service.create_user("carol@example.com", "password123", "Carol")
-    for u in (alice, bob, carol):
-        auth_service.update_user(u["id"], {"workspaces": ["personal", "business"]})
     yield {
         "alice": auth_service.get_user_by_id(alice["id"]),
         "bob": auth_service.get_user_by_id(bob["id"]),
@@ -59,14 +57,12 @@ def test_assets_transfer_preserves_shares_for_user_destination(users, widget):
         "Alice", child["id"], "plat.pdf", "application/pdf", b"%PDF", by="Alice"
     )
 
-    moved = assets_svc.transfer_ownership(
-        "Alice", root["id"], "personal", new_owner="Bob", by="Alice"
-    )
+    moved = assets_svc.transfer_ownership("Alice", root["id"], new_owner="Bob", by="Alice")
 
     assert moved["parent_id"] is None
     assert moved["shared_with"][0]["target"] == "Carol"
-    assert assets_svc.list_assets("Alice", "personal") == []
-    bob_ids = {a["id"] for a in assets_svc.list_assets("Bob", "personal")}
+    assert assets_svc.list_assets("Alice") == []
+    bob_ids = {a["id"] for a in assets_svc.list_assets("Bob")}
     assert {root["id"], child["id"]} <= bob_ids
     assert (assets_files_path("Bob") / child["id"]).exists()
     assert not (assets_files_path("Alice") / child["id"]).exists()
@@ -79,9 +75,7 @@ def test_assets_transfer_to_pool_converts_shared_with_to_contributors(users, wid
     assets_svc.update_access(
         "Alice", root["id"], shared_with=[{"target": "Carol", "access": "edit"}], by="Alice"
     )
-    moved = assets_svc.transfer_ownership(
-        "Alice", root["id"], "personal", new_owner="_household", by="Alice"
-    )
+    moved = assets_svc.transfer_ownership("Alice", root["id"], new_owner="_household", by="Alice")
     assert moved["shared_with"] == []
     assert any(c["target"] == "Carol" and c["access"] == "edit" for c in moved["contributors"])
 
@@ -92,39 +86,34 @@ def test_assets_transfer_to_pool_converts_shared_with_to_contributors(users, wid
 
 
 def test_finance_transfer_moves_directory_and_preserves_shares(users):
-    book = finance_svc.create_book("Alice", "personal", name="Family", created_by="Alice")
+    book = finance_svc.create_book("Alice", name="Family", created_by="Alice")
     finance_svc.update_access(
-        "Alice", "personal", book["id"], shared_with=[{"target": "Carol", "access": "read"}]
+        "Alice", book["id"], shared_with=[{"target": "Carol", "access": "read"}]
     )
     account = finance_svc.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "opening_balance_cents": 100_00}
+        "Alice", book["id"], {"name": "Checking", "opening_balance_cents": 100_00}
     )
     finance_svc.add_transaction(
         "Alice",
-        "personal",
         book,
         {"date": "2026-07-01", "amount_cents": -500, "account_id": account["id"]},
         created_by="Alice",
     )
 
-    moved = finance_svc.transfer_ownership(
-        "Alice", "personal", book["id"], new_owner="Bob", by="Alice"
-    )
+    moved = finance_svc.transfer_ownership("Alice", book["id"], new_owner="Bob", by="Alice")
     assert moved["shared_with"][0]["target"] == "Carol"
-    assert finance_svc.get_book("Alice", "personal", book["id"]) is None
-    assert finance_svc.get_book("Bob", "personal", book["id"]) is not None
-    _txs, total = finance_svc.list_transactions("Bob", "personal", book["id"])
+    assert finance_svc.get_book("Alice", book["id"]) is None
+    assert finance_svc.get_book("Bob", book["id"]) is not None
+    _txs, total = finance_svc.list_transactions("Bob", book["id"])
     assert total == 1
 
 
 def test_finance_transfer_to_pool_converts_shares(users):
-    book = finance_svc.create_book("Alice", "personal", name="Family", created_by="Alice")
+    book = finance_svc.create_book("Alice", name="Family", created_by="Alice")
     finance_svc.update_access(
-        "Alice", "personal", book["id"], shared_with=[{"target": "Carol", "access": "read"}]
+        "Alice", book["id"], shared_with=[{"target": "Carol", "access": "read"}]
     )
-    moved = finance_svc.transfer_ownership(
-        "Alice", "personal", book["id"], new_owner="_household", by="Alice"
-    )
+    moved = finance_svc.transfer_ownership("Alice", book["id"], new_owner="_household", by="Alice")
     assert moved["shared_with"] == []
     assert any(c["target"] == "Carol" for c in moved["contributors"])
 
@@ -134,21 +123,17 @@ def test_finance_transfer_to_pool_converts_shares(users):
 # ---------------------------------------------------------------------------
 
 
-def test_contacts_transfer_moves_interactions_and_deals(users):
-    contact = crm.create_contact("Alice", "personal", {"name": "Acme"}, created_by="Alice")
-    crm.update_access(
-        "Alice", "personal", contact["id"], shared_with=[{"target": "Carol", "access": "read"}]
-    )
-    crm.add_interaction("Alice", "personal", contact["id"], {"summary": "call"}, "Alice")
-    crm.add_deal("Alice", "personal", contact["id"], {"title": "Big deal"}, "Alice")
+def test_contacts_transfer_moves_interactions(users):
+    contact = crm.create_contact("Alice", {"name": "Acme"}, created_by="Alice")
+    crm.update_access("Alice", contact["id"], shared_with=[{"target": "Carol", "access": "read"}])
+    crm.add_interaction("Alice", contact["id"], {"summary": "call"}, "Alice")
 
-    moved = crm.transfer_ownership("Alice", "personal", contact["id"], new_owner="Bob", by="Alice")
+    moved = crm.transfer_ownership("Alice", contact["id"], new_owner="Bob", by="Alice")
     assert moved["shared_with"][0]["target"] == "Carol"
-    assert crm.get_contact("Alice", "personal", contact["id"]) is None
-    assert crm.get_contact("Bob", "personal", contact["id"]) is not None
-    assert len(crm.list_interactions("Bob", "personal", contact["id"])) == 1
-    assert len(crm.list_deals("Bob", "personal", contact["id"])) == 1
-    assert crm.list_interactions("Alice", "personal", contact["id"]) == []
+    assert crm.get_contact("Alice", contact["id"]) is None
+    assert crm.get_contact("Bob", contact["id"]) is not None
+    assert len(crm.list_interactions("Bob", contact["id"])) == 1
+    assert crm.list_interactions("Alice", contact["id"]) == []
 
 
 def test_self_contact_excluded_from_eligible_even_when_shared(users):
@@ -163,11 +148,10 @@ def test_self_contact_excluded_from_eligible_even_when_shared(users):
     self_contact = crm.create_self_contact("Alice")
     crm.update_access(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_contact["id"],
         contributors=[{"target": "Carol", "access": "read"}],
     )
-    eligible = uds._contacts_eligible("Alice", ["personal", "business"])
+    eligible = uds._contacts_eligible("Alice")
     assert all(i["item_id"] != self_contact["id"] for i in eligible)
 
 
@@ -179,17 +163,14 @@ def test_execute_releases_self_contact_instead_of_deleting_it(users, widget):
     choice, no other decision surface involved)."""
     alice = users["alice"]
     self_contact = crm.create_self_contact("Alice")
-    crm.add_interaction(
-        crm.POOL_HOUSEHOLD, "personal", self_contact["id"], {"summary": "chat"}, "Alice"
-    )
+    crm.add_interaction(crm.POOL_HOUSEHOLD, self_contact["id"], {"summary": "chat"}, "Alice")
 
     uds.execute(alice, [], executed_by="Admin")
 
-    released = crm.get_contact(crm.POOL_HOUSEHOLD, "personal", self_contact["id"])
+    released = crm.get_contact(crm.POOL_HOUSEHOLD, self_contact["id"])
     assert released is not None
     assert released.get("self_of") is None
-    assert released["cross_workspace"] is True  # least-surprise: stays visible from both pools
-    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, "personal", self_contact["id"])) == 1
+    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, self_contact["id"])) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -198,39 +179,33 @@ def test_execute_releases_self_contact_instead_of_deleting_it(users, widget):
 
 
 def test_notes_transfer_moves_nested_shares(users):
-    notes_svc.create_folder("Alice", "Projects", "personal")
-    notes_svc.create_note("Alice", "Projects/readme", "hi", "personal")
-    notes_svc.create_note("Alice", "Projects/Secret/plan", "shh", "personal")
+    notes_svc.create_folder("Alice", "Projects")
+    notes_svc.create_note("Alice", "Projects/readme", "hi")
+    notes_svc.create_note("Alice", "Projects/Secret/plan", "shh")
     notes_svc.update_access(
-        "Alice", "personal", "Projects", shared_with=[{"target": "Carol", "access": "read"}]
+        "Alice", "Projects", shared_with=[{"target": "Carol", "access": "read"}]
     )
     notes_svc.update_access(
-        "Alice", "personal", "Projects/Secret", shared_with=[{"target": "Carol", "access": "edit"}]
+        "Alice", "Projects/Secret", shared_with=[{"target": "Carol", "access": "edit"}]
     )
 
-    notes_svc.transfer_ownership(
-        "Alice", "personal", "Projects", "folder", new_owner="Bob", by="Alice"
-    )
+    notes_svc.transfer_ownership("Alice", "Projects", "folder", new_owner="Bob", by="Alice")
 
-    assert notes_svc.get_note("Alice", "Projects/readme", "personal") is None
-    assert notes_svc.get_note("Bob", "Projects/readme", "personal")["content"] == "hi"
-    assert notes_svc.get_note("Bob", "Projects/Secret/plan", "personal")["content"] == "shh"
+    assert notes_svc.get_note("Alice", "Projects/readme") is None
+    assert notes_svc.get_note("Bob", "Projects/readme")["content"] == "hi"
+    assert notes_svc.get_note("Bob", "Projects/Secret/plan")["content"] == "shh"
 
-    bob_shares = notes_svc.load_shares("Bob", "personal")
+    bob_shares = notes_svc.load_shares("Bob")
     assert bob_shares["Projects"]["shared_with"][0]["target"] == "Carol"
     assert bob_shares["Projects/Secret"]["shared_with"][0]["access"] == "edit"
-    assert notes_svc.load_shares("Alice", "personal") == {}
+    assert notes_svc.load_shares("Alice") == {}
 
 
 def test_notes_transfer_to_pool_converts_shares(users):
-    notes_svc.create_note("Alice", "Ideas", "stuff", "personal")
-    notes_svc.update_access(
-        "Alice", "personal", "Ideas", shared_with=[{"target": "Carol", "access": "read"}]
-    )
-    notes_svc.transfer_ownership(
-        "Alice", "personal", "Ideas", "note", new_owner="_household", by="Alice"
-    )
-    pool_shares = notes_svc.load_shares("_household", "personal")
+    notes_svc.create_note("Alice", "Ideas", "stuff")
+    notes_svc.update_access("Alice", "Ideas", shared_with=[{"target": "Carol", "access": "read"}])
+    notes_svc.transfer_ownership("Alice", "Ideas", "note", new_owner="_household", by="Alice")
+    pool_shares = notes_svc.load_shares("_household")
     assert pool_shares["Ideas"]["shared_with"] == []
     assert any(c["target"] == "Carol" for c in pool_shares["Ideas"]["contributors"])
 
@@ -281,7 +256,6 @@ def test_execute_rejects_missing_target_user_id(users, widget):
     decisions = [
         {
             "module": "assets",
-            "workspace": "personal",
             "item_id": shared["id"],
             "action": "transfer_user",
             "target_user_id": None,
@@ -290,26 +264,6 @@ def test_execute_rejects_missing_target_user_id(users, widget):
     with pytest.raises(ValueError, match="Missing target user"):
         uds.execute(alice, decisions, executed_by="Admin")
     assert auth_service.get_user_by_id(alice["id"]) is not None
-
-
-def test_transfer_user_rejects_workspace_mismatch(users):
-    alice, carol = users["alice"], users["carol"]
-    auth_service.update_user(carol["id"], {"workspaces": ["personal"]})
-    book = finance_svc.create_book("Alice", "business", name="LLC", created_by="Alice")
-    finance_svc.update_access(
-        "Alice", "business", book["id"], shared_with=[{"target": "Bob", "access": "read"}]
-    )
-    decisions = [
-        {
-            "module": "finance",
-            "workspace": "business",
-            "item_id": book["id"],
-            "action": "transfer_user",
-            "target_user_id": carol["id"],
-        }
-    ]
-    with pytest.raises(ValueError, match="workspace"):
-        uds.execute(alice, decisions, executed_by="Admin")
 
 
 # ---------------------------------------------------------------------------
@@ -331,14 +285,12 @@ def test_execute_transfer_full_flow_batches_one_notification(users, widget):
     decisions = [
         {
             "module": "assets",
-            "workspace": "personal",
             "item_id": a1["id"],
             "action": "transfer_user",
             "target_user_id": bob["id"],
         },
         {
             "module": "assets",
-            "workspace": "personal",
             "item_id": a2["id"],
             "action": "transfer_user",
             "target_user_id": bob["id"],
@@ -346,9 +298,9 @@ def test_execute_transfer_full_flow_batches_one_notification(users, widget):
     ]
     uds.execute(alice, decisions, executed_by="Admin")
 
-    bob_ids = {a["id"] for a in assets_svc.list_assets("Bob", "personal")}
+    bob_ids = {a["id"] for a in assets_svc.list_assets("Bob")}
     assert {a1["id"], a2["id"]} <= bob_ids
-    moved = assets_svc.get_asset("Bob", a1["id"], "personal")
+    moved = assets_svc.get_asset("Bob", a1["id"])
     assert moved["shared_with"][0]["target"] == "Carol"
 
     from services import suggestions_service
@@ -378,7 +330,6 @@ def test_execute_deletes_item_when_decision_is_delete(users, widget):
     decisions = [
         {
             "module": "assets",
-            "workspace": "personal",
             "item_id": root["id"],
             "action": "delete",
             "target_user_id": None,
@@ -415,27 +366,26 @@ def test_execute_strips_departing_user_references_everywhere(users, widget):
         moved["id"],
         contributors=[{"target": "Alice", "caps": {"fields": [], "add": ["comments"]}}],
         by="Bob",
-        asset_workspace="personal",
     )
 
-    contact = crm.create_contact("Carol", "personal", {"name": "Acme"}, created_by="Carol")
+    contact = crm.create_contact("Carol", {"name": "Acme"}, created_by="Carol")
     crm.update_access(
-        "Carol", "personal", contact["id"], shared_with=[{"target": "household", "access": "read"}]
+        "Carol", contact["id"], shared_with=[{"target": "household", "access": "read"}]
     )
-    crm.respond_share("Alice", "Carol", "personal", contact["id"], True)
+    crm.respond_share("Alice", "Carol", contact["id"], True)
 
     uds.execute(alice, [], executed_by="Admin")
 
-    b1 = assets_svc.get_asset("Bob", shared_asset["id"], "personal")
+    b1 = assets_svc.get_asset("Bob", shared_asset["id"])
     assert all(s.get("target") != "Alice" for s in b1["shared_with"])
 
-    b2 = assets_svc.get_asset("Bob", hidden_asset["id"], "personal")
+    b2 = assets_svc.get_asset("Bob", hidden_asset["id"])
     assert "Alice" not in b2["hidden_from"]
 
-    pool_item = assets_svc.get_asset("_household", moved["id"], "personal")
+    pool_item = assets_svc.get_asset("_household", moved["id"])
     assert all(c.get("target") != "Alice" for c in pool_item["contributors"])
 
-    updated_contact = crm.get_contact("Carol", "personal", contact["id"])
+    updated_contact = crm.get_contact("Carol", contact["id"])
     entry = updated_contact["shared_with"][0]
     assert entry["target"] == "household"
     assert "Alice" not in entry["accepted"]
@@ -458,7 +408,6 @@ def test_execute_failure_midway_leaves_account_intact(users, widget, monkeypatch
     decisions = [
         {
             "module": "assets",
-            "workspace": "personal",
             "item_id": shared["id"],
             "action": "transfer_user",
             "target_user_id": bob["id"],

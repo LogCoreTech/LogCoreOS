@@ -4,8 +4,6 @@ import { search as searchApi, tags as tagsApi } from '../lib/api'
 import { ALL_MODULES, QUICK_CREATE_ACTIONS } from '../lib/constants'
 import { deepLinkUrl, quickCreateUrl } from '../lib/deepLinks'
 import { useAuth } from '../lib/auth'
-import { useWorkspace } from '../lib/workspace'
-import { useToast } from '../lib/toast'
 import TagInput from './TagInput'
 import useEscapeToClose from '../lib/useEscapeToClose'
 import useFocusTrap from '../lib/useFocusTrap'
@@ -19,14 +17,10 @@ import useScrollLock from '../lib/useScrollLock'
 // for an empty query with no tags, so there's nothing to debounce/fetch until
 // the caller has actually typed or picked a tag.
 //
-// 2026-09-04 UX Polish Batch item #10 (fast-follow): cross-workspace search
-// (only offered when the user actually has more than one workspace) and a
-// per-provider "show more" link once a group's real total (provider_totals)
-// exceeds what's shown. Clicking a cross-workspace result auto-switches the
-// active workspace (with a toast confirming it) before navigating — the
-// destination page's own existing access check is the real permission
-// check, same as any other navigation in this app; this never adds a
-// second, separate one.
+// A per-provider "show more" link appears once a group's real total
+// (provider_totals) exceeds what's shown. Clicking a result navigates — the
+// destination page's own existing access check is the real permission check,
+// same as any other navigation in this app; this never adds a second one.
 export default function GlobalSearch({ onClose }) {
   const [query, setQuery] = useState('')
   const [selectedTags, setSelectedTags] = useState([])
@@ -34,14 +28,10 @@ export default function GlobalSearch({ onClose }) {
   const [results, setResults] = useState([])
   const [providerTotals, setProviderTotals] = useState({})
   const [loading, setLoading] = useState(false)
-  const [crossWorkspace, setCrossWorkspace] = useState(false)
   const [showMoreLoading, setShowMoreLoading] = useState(null) // provider key currently fetching
   const navigate = useNavigate()
   const debounceRef = useRef(null)
   const { user } = useAuth()
-  const { workspace, switchWorkspace } = useWorkspace()
-  const toast = useToast()
-  const hasMultipleWorkspaces = (user?.workspaces || []).length > 1
   const cardRef = useRef(null)
 
   useEscapeToClose(onClose)
@@ -69,7 +59,7 @@ export default function GlobalSearch({ onClose }) {
     }
     setLoading(true)
     debounceRef.current = setTimeout(() => {
-      searchApi.query(query.trim(), selectedTags, { crossWorkspace })
+      searchApi.query(query.trim(), selectedTags)
         .then(r => {
           setResults(r.results || [])
           setProviderTotals(r.provider_totals || {})
@@ -81,7 +71,7 @@ export default function GlobalSearch({ onClose }) {
         .finally(() => setLoading(false))
     }, 250)
     return () => clearTimeout(debounceRef.current)
-  }, [query, selectedTags, crossWorkspace])
+  }, [query, selectedTags])
 
   const grouped = useMemo(() => {
     const byModule = new Map()
@@ -112,7 +102,7 @@ export default function GlobalSearch({ onClose }) {
 
   function showMore(providerKey) {
     setShowMoreLoading(providerKey)
-    searchApi.query(query.trim(), selectedTags, { crossWorkspace, provider: providerKey })
+    searchApi.query(query.trim(), selectedTags, { provider: providerKey })
       .then(r => {
         const rest = (r.results || [])
         setResults(prev => [...prev.filter(item => item._provider !== providerKey), ...rest])
@@ -138,10 +128,6 @@ export default function GlobalSearch({ onClose }) {
 
   function openResult(r) {
     onClose()
-    if (r._workspace !== workspace) {
-      switchWorkspace(r._workspace)
-      toast.success(`Switched to ${r._workspace === 'business' ? 'Business' : 'Personal'} workspace`)
-    }
     navigate(deepLinkUrl(r._module, r.record_id))
   }
 
@@ -170,17 +156,6 @@ export default function GlobalSearch({ onClose }) {
             placeholder="Filter by tag…"
           />
         </div>
-        {hasMultipleWorkspaces && (
-          <label className="flex items-center gap-1.5 text-xs text-charcoal-500 dark:text-charcoal-400 mb-3 cursor-pointer">
-            <input
-              type="checkbox"
-              className="accent-orange-500"
-              checked={crossWorkspace}
-              onChange={e => setCrossWorkspace(e.target.checked)}
-            />
-            Also search my other workspace
-          </label>
-        )}
         <div className="space-y-3 max-h-[50vh] overflow-y-auto">
           {!hasQuery && (
             <>
@@ -218,17 +193,12 @@ export default function GlobalSearch({ onClose }) {
               <div className="space-y-1">
                 {g.items.map(r => (
                   <button
-                    key={`${r._workspace}-${r.record_id}`}
+                    key={`${r._module}-${r.record_id}`}
                     onClick={() => openResult(r)}
                     className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-800"
                   >
                     <span className="text-sm flex items-center gap-1.5 truncate">
                       {r.title}
-                      {crossWorkspace && r._workspace !== workspace && (
-                        <span className="shrink-0 text-[10px] px-1 py-0.5 rounded bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-500 dark:text-charcoal-400 normal-case">
-                          {r._workspace === 'business' ? 'Business' : 'Personal'}
-                        </span>
-                      )}
                     </span>
                     {r.snippet && (
                       <span className="text-xs text-charcoal-400 block truncate">{r.snippet}</span>

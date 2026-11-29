@@ -111,29 +111,3 @@ def test_invalid_cache_key_falls_back_to_plaintext_instead_of_crashing(
     raw = il._cache_file().read_text()
     assert json.loads(raw)["secrets"] == {"SECRET_KEY": "abc123"}
     assert il._load_cache() == {"SECRET_KEY": "abc123"}
-
-
-def test_n8n_sync_business_workflows_reads_credentials_through_encrypted_cache(
-    infisical_brain, monkeypatch, caplog
-):
-    """n8n_service.py bypassed infisical_loader entirely before this change,
-    reading infisical_cache.json off disk directly — which would silently
-    break (get back {}) once the cache is encrypted. Confirms the switch to
-    infisical_loader.read_cache() actually resolves real credentials, by
-    checking the function does NOT take its 'credentials absent' early-return
-    branch (which it would if read_cache() came back empty)."""
-    monkeypatch.setenv("INFISICAL_CACHE_KEY", Fernet.generate_key().decode())
-    il._write_cache({"WORKFLOWS_BASE_URL": "https://workflows.example.com", "WORKFLOWS_TOKEN": "t"})
-
-    import services.n8n_service as n8n
-
-    # Short-circuit before any real file/network I/O by forcing "no stubs
-    # found" — a distinct early-return branch from the credentials check.
-    monkeypatch.setattr(n8n, "STUBS_DIR", infisical_brain / "no_stubs_here")
-
-    with caplog.at_level("DEBUG", logger="logcore.n8n"):
-        result = n8n.sync_business_workflows()
-
-    assert not any("absent from Infisical cache" in r.message for r in caplog.records)
-    assert any("No workflow stubs found" in r.message for r in caplog.records)
-    assert result == {"created": 0, "updated": 0, "deleted": 0, "skipped": 0, "errors": []}

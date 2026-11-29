@@ -5,14 +5,14 @@ in its sharing file too, not its core router).
 
 Personal contact shares are per-user REQUESTS (accept/decline via the bell,
 exactly like assets/finance); pool contacts take contributor grants instead
-(already workspace-visible, no handshake). All access resolution stays
+(already household-visible, no handshake). All access resolution stays
 server-side in contacts_service — these endpoints only mutate audience."""
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from module_packages.contacts.backend.router import _find_or_404
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services import auth_service, contacts_service
 from services.rate_limiter import rate_limit
 
@@ -47,7 +47,7 @@ def _require_owner_or_pool_admin(current_user: dict, store_user: str) -> None:
         raise HTTPException(status_code=403, detail="Only the owner can change sharing")
 
 
-def _notify_share_requests(owner: str, workspace: str, contact: dict, users: list[str]) -> None:
+def _notify_share_requests(owner: str, contact: dict, users: list[str]) -> None:
     try:
         from services.suggestions_service import notify_user
 
@@ -60,7 +60,6 @@ def _notify_share_requests(owner: str, workspace: str, contact: dict, users: lis
                 action={
                     "type": "contacts_share",
                     "owner": owner,
-                    "workspace": workspace,
                     "contact_id": contact["id"],
                 },
                 url="/contacts",
@@ -74,16 +73,13 @@ def update_contact_access(
     contact_id: str,
     req: AccessRequest,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, contact, _access = _find_or_404(current_user, workspace, contact_id)
+    store_user, contact, _access = _find_or_404(current_user, contact_id)
     _require_owner_or_pool_admin(current_user, store_user)
-    ws = contacts_service.effective_workspace(store_user, contact, workspace)
     try:
         record, to_notify = contacts_service.update_access(
             store_user,
-            ws,
             contact_id,
             shared_with=(
                 [e.model_dump() for e in req.shared_with] if req.shared_with is not None else None
@@ -95,7 +91,7 @@ def update_contact_access(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    _notify_share_requests(store_user, ws, contact, to_notify)
+    _notify_share_requests(store_user, contact, to_notify)
     return contacts_service.annotate(record, store_user, current_user["name"], "edit")
 
 
@@ -116,7 +112,6 @@ def respond_share(
     contacts_service.respond_share(
         current_user["name"],
         action.get("owner", ""),
-        action.get("workspace", "personal"),
         action.get("contact_id", ""),
         req.accept,
     )
@@ -127,15 +122,12 @@ def respond_share(
 def leave_contact(
     contact_id: str,
     current_user: dict = Depends(_require_contacts),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, _contact, _access = _find_or_404(current_user, workspace, contact_id)
+    store_user, _contact, _access = _find_or_404(current_user, contact_id)
     if store_user == current_user["name"] or contacts_service.is_pool(store_user):
         raise HTTPException(status_code=400, detail="You can only leave a contact shared with you")
-    contacts_service.respond_share(
-        current_user["name"], store_user, workspace, contact_id, accept=False
-    )
+    contacts_service.respond_share(current_user["name"], store_user, contact_id, accept=False)
     return {"ok": True}
 
 

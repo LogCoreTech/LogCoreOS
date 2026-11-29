@@ -1,4 +1,4 @@
-"""Home Assistant block — favourites, personal workspace only. Reuses
+"""Home Assistant block — favourites. Reuses
 ha_service as-is; no new backend aggregation."""
 
 from services import ha_service
@@ -12,8 +12,6 @@ from services.dashboard_blocks.registry import (
 
 
 def resolve_home_assistant_favourites(ctx: BlockRenderCtx) -> BlockRenderResult:
-    if ctx.workspace != "personal":
-        return BlockRenderResult(ok=False, locked_reason="not_found")
     target = scoped_target(ctx)
     if target is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
@@ -36,7 +34,6 @@ register(
         label="Home Assistant Favourites",
         category="live_aggregate",
         resolver=resolve_home_assistant_favourites,
-        workspace="personal",
         scope_configurable=True,
         module="home_assistant",
     )

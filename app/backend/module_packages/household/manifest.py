@@ -25,11 +25,11 @@ def _get_router():
     return router
 
 
-def _search_household_tasks(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_household_tasks(query: str, tags: list[str], user: dict) -> list[dict]:
     from services import task_service
 
     results = []
-    for t in task_service.list_tasks("_household", "personal"):
+    for t in task_service.list_tasks("_household"):
         own_tags = t.get("tags") or []
         haystack = " ".join(filter(None, [t.get("title"), t.get("notes"), t.get("category")]))
         if search_match(query, tags, haystack, own_tags):
@@ -44,11 +44,11 @@ def _search_household_tasks(query: str, tags: list[str], user: dict, workspace: 
     return results
 
 
-def _search_household_goals(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_household_goals(query: str, tags: list[str], user: dict) -> list[dict]:
     from module_packages.goals.backend import service as goals_service
 
     results = []
-    for g in goals_service.list_goals("_household", "personal"):
+    for g in goals_service.list_goals("_household"):
         own_tags = g.get("tags") or []
         haystack = " ".join(filter(None, [g.get("title"), g.get("notes"), g.get("category")]))
         if search_match(query, tags, haystack, own_tags):
@@ -63,11 +63,11 @@ def _search_household_goals(query: str, tags: list[str], user: dict, workspace: 
     return results
 
 
-def _search_household_events(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_household_events(query: str, tags: list[str], user: dict) -> list[dict]:
     from services import events_service
 
     results = []
-    for e in events_service.list_events("_household", "personal"):
+    for e in events_service.list_events("_household"):
         own_tags = e.get("tags") or []
         haystack = " ".join(filter(None, [e.get("title"), e.get("notes")]))
         if search_match(query, tags, haystack, own_tags):
@@ -105,9 +105,9 @@ def m022_backfill_household_installed_from_existing_data(brain: Path) -> None:
 
 
 def m023_rename_pool_tasks_block_type(brain: Path) -> None:
-    """Carry-forward for the block type split pool_tasks -> household_tasks
-    (personal-workspace dashboards) / team_tasks (business-workspace
-    dashboards) — without this, any dashboard that already had the old
+    """Carry-forward for the block type rename pool_tasks -> household_tasks
+    (the old business-workspace split to team_tasks was dropped with the
+    Business workspace, 2026-11-15) — without this, any dashboard that already had the old
     block added would break the moment this code deploys: the old type
     string stops matching anything BLOCK_REGISTRY/dashboard_blocks
     REGISTRY know about, and the block renders as unresolvable. Runs once
@@ -136,7 +136,7 @@ def m023_rename_pool_tasks_block_type(brain: Path) -> None:
         return  # test/alternate brain root — these path helpers always read the live one
 
     OLD = "pool_tasks"
-    NEW_BY_WORKSPACE = {"personal": "household_tasks", "business": "team_tasks"}
+    NEW_TYPE = "household_tasks"
 
     def _rename(blocks, new_type):
         changed = False
@@ -148,14 +148,10 @@ def m023_rename_pool_tasks_block_type(brain: Path) -> None:
             out.append(b)
         return out, changed
 
-    # Every real user + pool dashboard, both workspaces — the new type is
-    # picked per-dashboard by that dashboard's OWN workspace, not a flat
-    # rename, since the same old type meant different things in each.
-    for store_user, workspace in dashboards_service._all_stores():
-        new_type = NEW_BY_WORKSPACE.get(workspace)
-        if new_type is None:
-            continue
-        path = dashboards_path(store_user, workspace)
+    # Every real user + the household pool's dashboards.
+    for store_user in dashboards_service._all_stores():
+        new_type = NEW_TYPE
+        path = dashboards_path(store_user)
         data = read_json(path, default={"dashboards": []})
         file_changed = False
         for d in data.get("dashboards", []):
@@ -255,9 +251,7 @@ MODULE = ModuleManifest(
             'Adding, editing, deleting, or assigning items requires pool-management rights — an admin grants "Can manage" per user.',
             "Assign a task to a member and it shows up on their personal Tasks and Calendar with a 🏠 badge.",
         ],
-        "tips": [
-            "Household is personal-workspace only and completely separate from the business Team pool — data never crosses between them.",
-        ],
+        "tips": [],
         "modules": ["household"],
     },
 )

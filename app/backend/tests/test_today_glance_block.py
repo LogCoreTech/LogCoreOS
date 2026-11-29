@@ -10,12 +10,11 @@ from services.dashboard_blocks._today_glance import resolve_today_glance
 from services.dashboard_blocks.registry import REGISTRY, BlockRenderCtx
 
 
-def _ctx(viewer="Alice", config=None, workspace="personal", is_admin=False, owner="Alice"):
+def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
     return BlockRenderCtx(
         viewer=viewer,
         viewer_role="member",
         is_admin=is_admin,
-        workspace=workspace,
         config=config or {},
         dashboard_owner=owner,
     )

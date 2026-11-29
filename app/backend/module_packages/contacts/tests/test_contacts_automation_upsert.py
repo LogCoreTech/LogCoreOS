@@ -27,7 +27,7 @@ def _upsert(**kw):
 
 
 def _only_contact():
-    contacts = crm.list_contacts("Owner", "personal")
+    contacts = crm.list_contacts("Owner")
     assert len(contacts) == 1
     return contacts[0]
 
@@ -86,7 +86,7 @@ def test_no_match_creates_new_contact(brain):
     _upsert(name="Dana Smith", phones=["501-555-0100"])
     created = _upsert(name="Lee Jones", phones=["501-555-0111"])
     assert created["created"] is True
-    assert len(crm.list_contacts("Owner", "personal")) == 2
+    assert len(crm.list_contacts("Owner")) == 2
 
 
 def test_lookup_by_phone_and_external_id(brain):
@@ -98,17 +98,17 @@ def test_lookup_by_phone_and_external_id(brain):
 
 
 def test_find_match_prefers_stronger_signal_across_store(brain):
-    by_name = crm.create_contact("Owner", "personal", {"name": "Pat"}, created_by="t")
+    by_name = crm.create_contact("Owner", {"name": "Pat"}, created_by="t")
     by_email = crm.create_contact(
-        "Owner", "personal", {"name": "Patricia", "emails": ["pat@example.com"]}, created_by="t"
+        "Owner", {"name": "Patricia", "emails": ["pat@example.com"]}, created_by="t"
     )
-    match = crm.find_match("Owner", "personal", name="Pat", email="pat@example.com")
+    match = crm.find_match("Owner", name="Pat", email="pat@example.com")
     assert match["id"] == by_email["id"] != by_name["id"]
 
 
 def test_short_phone_never_matches(brain):
-    crm.create_contact("Owner", "personal", {"name": "A", "phones": ["911"]}, created_by="t")
-    assert crm.find_match("Owner", "personal", phone="911") is None
+    crm.create_contact("Owner", {"name": "A", "phones": ["911"]}, created_by="t")
+    assert crm.find_match("Owner", phone="911") is None
 
 
 def test_phone_with_country_code_is_not_truncated(brain):
@@ -118,14 +118,19 @@ def test_phone_with_country_code_is_not_truncated(brain):
     assert phones[1] == {"country_code": "44", "number": "2079460958", "extension": ""}
 
 
-def test_team_pool_writes_land_where_the_app_reads_them(brain):
-    created = ra.automation_upsert_contact(ra.AutoContact(user="_team", name="Vendor"), None, None)
-    assert crm.get_contact("_team", "business", created["id"]) is not None
-    assert crm.list_contacts("_team", "personal") == []
+def test_team_pool_is_gone(brain, monkeypatch):
+    from fastapi import HTTPException
+
+    # The team pool is no longer a recognised store: it's treated as a plain
+    # (unknown) user name now, so a real instance answers 404.
+    monkeypatch.setattr(ra, "get_user_by_name", lambda name: None)
+    with pytest.raises(HTTPException) as exc:
+        ra.automation_upsert_contact(ra.AutoContact(user="_team", name="Vendor"), None, None)
+    assert exc.value.status_code == 404
 
 
-def test_household_pool_stays_personal(brain):
+def test_household_pool_is_a_valid_target(brain):
     created = ra.automation_upsert_contact(
         ra.AutoContact(user="_household", name="Plumber"), None, None
     )
-    assert crm.get_contact("_household", "personal", created["id"]) is not None
+    assert crm.get_contact("_household", created["id"]) is not None

@@ -8,7 +8,7 @@ real Mod Store endpoints with journal as the actual target module."""
 from migrations.runner import run_pending
 from module_packages.journal.manifest import MODULE as journal_manifest
 from services import mod_store_service
-from services.file_service import ws_path
+from services.file_service import user_path
 
 
 def test_m015_marks_journal_installed_on_upgrade(brain):
@@ -61,7 +61,7 @@ def test_on_install_ignores_pseudo_users(brain):
 
 def test_on_new_user_creates_journal_folder(brain):
     journal_manifest.on_new_user(brain, "carol")
-    assert ws_path("carol", "personal").joinpath("Journal").is_dir()
+    assert user_path("carol").joinpath("Journal").is_dir()
 
 
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):

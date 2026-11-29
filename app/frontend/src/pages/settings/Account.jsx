@@ -23,6 +23,8 @@ export default function Account() {
   const [tzSaved, setTzSaved] = useState(false)
   const [autoSyncTz, setAutoSyncTz] = useState(() => localStorage.getItem('lc_auto_tz') === 'true')
   const [exporting, setExporting] = useState(false)
+  const [teamExport, setTeamExport] = useState(false) // old Team data is available to download
+  const [exportingTeam, setExportingTeam] = useState(false)
   const [email, setEmail] = useState(user?.email || '')
 
   // Reset Password / Update Email are popups, not default-open fields — the
@@ -114,6 +116,23 @@ export default function Account() {
       setExporting(false)
     }
   }
+
+  async function handleTeamExport() {
+    setExportingTeam(true)
+    try {
+      await userApi.exportTeam()
+    } catch (e) {
+      toast.error(e.message || 'Export failed')
+    } finally {
+      setExportingTeam(false)
+    }
+  }
+
+  // Admins only: offer the old shared Team data for download when there is any.
+  useEffect(() => {
+    if (user?.role !== 'admin') return
+    userApi.teamExportAvailable().then(r => setTeamExport(!!r?.available)).catch(() => {})
+  }, [user?.role])
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
@@ -215,6 +234,24 @@ export default function Account() {
         >
           {exporting ? 'Preparing download…' : '⬇ Export Brain (zip)'}
         </button>
+        <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-2">
+          If you ever used the old Business workspace, its folder is included here — LogCore no
+          longer shows that data, but it stays stored until you remove it.
+        </p>
+        {teamExport && (
+          <>
+            <button
+              onClick={handleTeamExport}
+              disabled={exportingTeam}
+              className="btn-ghost w-full text-left text-sm mt-3"
+            >
+              {exportingTeam ? 'Preparing download…' : '⬇ Export old Team data (zip)'}
+            </button>
+            <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-2">
+              The old shared Team pool&apos;s data — admins only.
+            </p>
+          </>
+        )}
       </div>
 
       {modal === 'password' && (

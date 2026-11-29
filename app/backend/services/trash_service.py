@@ -1,6 +1,6 @@
 """Soft-delete / trash bin — the shared core primitive every module's delete
 path routes through, instead of hard-deleting. Trash entries live in a new
-Trash/ Brain path per store (personal, Business, and the _household/_team
+Trash/ Brain path per store (personal and the _household
 pools), excluded from AI Brain access exactly like Tasks/Dashboards/Assets/
 Contacts/Finance/Goals already are (see agent_service.py's _brain_skip() and
 routers/brain.py's _ALWAYS_SKIP).
@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from services.file_service import read_json, update_json, ws_path
+from services.file_service import read_json, update_json, user_path
 
 logger = logging.getLogger("logcore.trash")
 
@@ -43,18 +43,17 @@ class TrashModuleUnavailable(RuntimeError):
     and return a real, readable error — never a bare 404/500."""
 
 
-def _trash_json_path(store_user: str, workspace: str) -> Path:
-    return ws_path(store_user, workspace) / "Trash" / "trash.json"
+def _trash_json_path(store_user: str) -> Path:
+    return user_path(store_user) / "Trash" / "trash.json"
 
 
-def _trash_files_dir(store_user: str, workspace: str) -> Path:
-    return ws_path(store_user, workspace) / "Trash" / "files"
+def _trash_files_dir(store_user: str) -> Path:
+    return user_path(store_user) / "Trash" / "files"
 
 
 def soft_delete(
     *,
     store_user: str,
-    workspace: str,
     module: str,
     record_type: str,
     original_id: str,
@@ -79,7 +78,6 @@ def soft_delete(
         "original_id": original_id,
         "original_location": original_location or {},
         "store_user": store_user,
-        "workspace": workspace,
         "deleted_at": now.isoformat(),
         "deleted_by": deleted_by or store_user,
         "expires_at": (now + timedelta(days=RETENTION_DAYS)).isoformat(),
@@ -93,14 +91,14 @@ def soft_delete(
         data.setdefault("entries", []).append(entry)
         return data
 
-    update_json(_trash_json_path(store_user, workspace), _append, default={"entries": []})
+    update_json(_trash_json_path(store_user), _append, default={"entries": []})
 
     if move_path is not None and move_path.exists():
-        dest_dir = _trash_files_dir(store_user, workspace) / entry_id
+        dest_dir = _trash_files_dir(store_user) / entry_id
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / move_path.name
         move_path.rename(dest)  # same-filesystem, atomic
-        file_ref = str(dest.relative_to(ws_path(store_user, workspace)))
+        file_ref = str(dest.relative_to(user_path(store_user)))
         entry["file_ref"] = file_ref
 
         def _set_file_ref(data: dict) -> dict:
@@ -109,12 +107,12 @@ def soft_delete(
                     e["file_ref"] = file_ref
             return data
 
-        update_json(_trash_json_path(store_user, workspace), _set_file_ref, default={"entries": []})
+        update_json(_trash_json_path(store_user), _set_file_ref, default={"entries": []})
 
     return entry
 
 
-def restore(*, store_user: str, workspace: str, entry_id: str, actor: str) -> dict:
+def restore(*, store_user: str, entry_id: str, actor: str) -> dict:
     """Look up the entry, dispatch to its owning module's trash_handlers.restore(),
     then remove the trash entry only on success. Raises TrashModuleUnavailable if
     the module can't be resolved today, or ValueError (propagated from the
@@ -122,7 +120,7 @@ def restore(*, store_user: str, workspace: str, entry_id: str, actor: str) -> di
     user-facing failures the router must surface, never swallow."""
     from module_registry import discover_manifests, trash_dispatch
 
-    trash_path = _trash_json_path(store_user, workspace)
+    trash_path = _trash_json_path(store_user)
     data = read_json(trash_path, default={"entries": []})
     entry = next((e for e in data.get("entries", []) if e["id"] == entry_id), None)
     if entry is None:
@@ -138,7 +136,7 @@ def restore(*, store_user: str, workspace: str, entry_id: str, actor: str) -> di
         )
 
     _module_id, handlers = dispatched
-    result = handlers.restore(store_user, workspace, entry)
+    result = handlers.restore(store_user, entry)
 
     def _remove(data: dict) -> dict:
         data["entries"] = [e for e in data.get("entries", []) if e["id"] != entry_id]
@@ -148,10 +146,10 @@ def restore(*, store_user: str, workspace: str, entry_id: str, actor: str) -> di
     return result
 
 
-def purge_one(*, store_user: str, workspace: str, entry_id: str) -> bool:
+def purge_one(*, store_user: str, entry_id: str) -> bool:
     """Permanently delete one trash entry immediately, ahead of the 30-day
     window — the Trash page's own "delete permanently" action."""
-    trash_path = _trash_json_path(store_user, workspace)
+    trash_path = _trash_json_path(store_user)
     removed = {"ok": False}
 
     def _remove(data: dict) -> dict:
@@ -163,31 +161,26 @@ def purge_one(*, store_user: str, workspace: str, entry_id: str) -> bool:
 
     update_json(trash_path, _remove, default={"entries": []})
     if removed["ok"]:
-        file_dir = _trash_files_dir(store_user, workspace) / entry_id
+        file_dir = _trash_files_dir(store_user) / entry_id
         if file_dir.exists():
             shutil.rmtree(file_dir, ignore_errors=True)
     return removed["ok"]
 
 
 def purge_expired() -> dict[str, int]:
-    """Sweep every user's personal + Business Trash, plus the _household/_team
-    pool Trashes, permanently removing any entry past its expires_at — both
+    """Sweep every user's Trash, plus the _household pool Trash, permanently removing any entry past its expires_at — both
     the index entry and, if file_ref is set, its Trash/files/{entry_id}/
     directory. Returns per-store purge counts, logged by the caller the same
     way job_recurring_processor already logs process_all_users()'s result."""
     from services.auth_service import list_users
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    stores: list[tuple[str, str]] = []
-    for u in list_users():
-        stores.append((u["name"], "personal"))
-        stores.append((u["name"], "business"))
-    stores.append(("_household", "personal"))
-    stores.append(("_team", "personal"))
+    stores: list[str] = [u["name"] for u in list_users()]
+    stores.append("_household")
 
     results: dict[str, int] = {}
-    for store_user, workspace in stores:
-        trash_path = _trash_json_path(store_user, workspace)
+    for store_user in stores:
+        trash_path = _trash_json_path(store_user)
         if not trash_path.exists():
             continue
         purged_ids: list[str] = []
@@ -204,18 +197,17 @@ def purge_expired() -> dict[str, int]:
 
         update_json(trash_path, _sweep, default={"entries": []})
         for entry_id in purged_ids:
-            file_dir = _trash_files_dir(store_user, workspace) / entry_id
+            file_dir = _trash_files_dir(store_user) / entry_id
             if file_dir.exists():
                 shutil.rmtree(file_dir, ignore_errors=True)
         if purged_ids:
-            results[f"{store_user}/{workspace}"] = len(purged_ids)
+            results[store_user] = len(purged_ids)
     return results
 
 
-def allowed_stores_for(user: dict, workspace: str) -> list[tuple[str, str]]:
-    """(store_user, store_workspace) pairs `user` may act on in `workspace` —
-    their own store, plus the household/team pool if that module is enabled
-    AND `user` is an admin. Shared by list_trash_for_user() below AND
+def allowed_stores_for(user: dict) -> list[str]:
+    """Stores `user` may act on — their own, plus the household pool if that
+    module is enabled AND `user` is an admin. Shared by list_trash_for_user() below AND
     routers/trash.py's restore/purge/bulk handlers, which MUST check a
     caller-supplied store_user against this before touching that store —
     without this check a caller could pass an arbitrary store_user and
@@ -223,29 +215,28 @@ def allowed_stores_for(user: dict, workspace: str) -> list[tuple[str, str]]:
 
     Pool trash is admin-only by design (2026-09-05, owner ask: "split the
     trash bin into two tabs depending on permissions... admins have a
-    personal and household/team tabs and non admins only see their own
+    personal and household tabs and non admins only see their own
     items") — deliberately gated on role=="admin" alone, not the finer
-    per-pool `pool_edit` grant other household/team mutations use, since
+    per-pool `pool_edit` grant other household mutations use, since
     reviewing/restoring another member's deleted history is a different,
     more sensitive concern than day-to-day pool editing."""
     from services import contacts_service
 
     disabled = set(user.get("disabled_modules", []))
-    stores: list[tuple[str, str]] = [(user["name"], workspace)]
-    pool_module = "household" if workspace == "personal" else "team"
+    stores: list[str] = [user["name"]]
+    pool_module = "household"
     if user.get("role") == "admin" and pool_module not in disabled:
-        stores.append((contacts_service.pool_for(workspace), "personal"))
+        stores.append(contacts_service.pool_for())
     return stores
 
 
-def list_trash_for_user(user: dict, workspace: str) -> list[dict]:
-    """Every trash entry `user` may see in `workspace` — their own store, plus
+def list_trash_for_user(user: dict) -> list[dict]:
+    """Every trash entry `user` may see — their own store, plus
     (admins only — see allowed_stores_for()'s docstring) the household pool
-    (personal workspace) or team pool (business workspace) if that pool
-    module is enabled — filtered per-item through the owning module's own
+    if that pool module is enabled — filtered per-item through the owning module's own
     access_check(), never a flat union. `disabled_modules` is read straight
-    off `user`, already resolved for this request's ambient workspace by
-    get_current_user() (routers/auth.py), the same convention
+    off `user`, already resolved by get_current_user()
+    (routers/auth.py), the same convention
     agent_service.py's _brain_skip() relies on. Each returned entry carries
     a `scope` of "personal" or "pool" (derived from which store it came
     from, not stored in trash.json itself) so the frontend can split Trash
@@ -255,12 +246,12 @@ def list_trash_for_user(user: dict, workspace: str) -> list[dict]:
     from services import contacts_service
 
     dispatch = trash_dispatch()
-    stores = allowed_stores_for(user, workspace)
-    pool_users = {contacts_service.POOL_HOUSEHOLD, contacts_service.POOL_TEAM}
+    stores = allowed_stores_for(user)
+    pool_users = {contacts_service.POOL_HOUSEHOLD}
 
     results: list[dict] = []
-    for store_user, store_ws in stores:
-        data = read_json(_trash_json_path(store_user, store_ws), default={"entries": []})
+    for store_user in stores:
+        data = read_json(_trash_json_path(store_user), default={"entries": []})
         scope = "pool" if store_user in pool_users else "personal"
         for entry in data.get("entries", []):
             dispatched = dispatch.get(entry["record_type"])
@@ -268,13 +259,12 @@ def list_trash_for_user(user: dict, workspace: str) -> list[dict]:
                 continue
             _module_id, handlers = dispatched
             try:
-                if not handlers.access_check(user, workspace, entry):
+                if not handlers.access_check(user, entry):
                     continue
             except Exception:
                 logger.exception(
-                    "trash access_check failed for %s/%s entry %s",
+                    "trash access_check failed for %s entry %s",
                     store_user,
-                    store_ws,
                     entry.get("id"),
                 )
                 continue

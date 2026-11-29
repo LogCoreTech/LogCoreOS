@@ -1,15 +1,9 @@
-"""API keys — Admin → Integrations & MCP (docs/MEMORY.md 2026-10-25). Two kinds,
-both set up only by admins:
+"""API keys — Admin → MCP access (docs/MEMORY.md 2026-10-25, trimmed to MCP-only
+2026-11-15). One kind, set up only by admins:
 
-- **integration** — a machine credential that belongs to the INSTANCE, not to
-  a person (e.g. a website's lead form). Pinned at creation to a shared
-  contacts list (`target`: "_team" or "_household") and limited to its one
-  write-only scope (`leads:create`). The creating admin gets the key once,
-  directly. Survives any one admin's account being deleted or demoted.
 - **mcp** — a credential for ONE user (any role), chosen by the admin, so an AI
-  app can act as that person over MCP with the tools the admin picked, set
-  per workspace (`grants: {workspace: {access, tool_overrides}}`; see
-  services/mcp_service.py). It's an
+  app can act as that person over MCP with the tools the admin picked
+  (`grants: {access, tool_overrides}`; see services/mcp_service.py). It's an
   invitation: the key is created only when that user accepts it (with their
   password), shown once to them alone — the admin never sees it, so an admin
   can't quietly act as someone else. Pending invites expire after 7 days.
@@ -37,17 +31,12 @@ from services.file_service import brain_path, read_json, update_json
 
 KEY_PREFIX = "lcos_"
 
-KIND_INTEGRATION = "integration"
 KIND_MCP = "mcp"
-KINDS = (KIND_INTEGRATION, KIND_MCP)
+KINDS = (KIND_MCP,)
 
 # kind -> the one scope that kind carries. A scope names the routes a key may
 # call (require_api_key); what an MCP key may do inside /mcp is its `access`.
-SCOPE_FOR_KIND = {KIND_INTEGRATION: "leads:create", KIND_MCP: "mcp"}
-
-# Integration keys write into a shared pool — each pool lives at the workspace
-# the app reads it from (contacts_service.pool_for).
-INTEGRATION_TARGETS = {"_team": "business", "_household": "personal"}
+SCOPE_FOR_KIND = {KIND_MCP: "mcp"}
 
 EXPIRY_DAYS = (30, 90, 365)
 INVITE_DAYS = 7
@@ -147,15 +136,6 @@ def _check_expiry(expires_days: int | None) -> None:
         raise ValueError("expires_days must be 30, 90, 365, or empty for no expiry")
 
 
-def usable_workspaces(user: dict) -> list[str]:
-    from services.auth_service import enabled_workspaces
-
-    enabled = enabled_workspaces()
-    if user.get("role") == "admin":  # get_current_user grants admins every one
-        return enabled
-    return [w for w in (user.get("workspaces") or ["personal"]) if w in enabled]
-
-
 def _base_record(creator: dict, kind: str, name: str) -> dict:
     return {
         "id": secrets.token_hex(4),
@@ -183,60 +163,40 @@ def _append_key(record: dict) -> None:
     _mutate(_add)
 
 
-def create_integration_key(
-    creator: dict, name: str, target: str, expires_days: int | None
-) -> tuple[dict, str]:
-    """Returns (metadata, full_key) — the full key is never retrievable again."""
-    _check_expiry(expires_days)
-    if target not in INTEGRATION_TARGETS:
-        raise ValueError("Pick where leads go: the Team or Household contacts")
-    record = _base_record(creator, KIND_INTEGRATION, name)
-    secret = secrets.token_urlsafe(32)
-    record.update(
-        {
-            "target": target,
-            "workspace": INTEGRATION_TARGETS[target],
-            # Follow-up dates are "today + N" in the creating admin's timezone,
-            # snapshotted so the key keeps working if that account goes away.
-            "timezone": creator.get("timezone") or "UTC",
-            "user_id": None,
-            "secret_hash": _hash(secret),
-        }
-    )
-    if expires_days:
-        record["expires_at"] = (_now() + timedelta(days=expires_days)).isoformat()
-    _append_key(record)
-    return _public(record), f"{KEY_PREFIX}{record['id']}_{secret}"
-
-
 def grants_of(record: dict) -> dict:
-    """An MCP key's per-workspace grants: {workspace: {access, tool_overrides}}.
-    Also reads the earlier single-workspace shape (`workspace` + `access` +
-    `tool_overrides`) so a key stored before per-workspace grants still works."""
-    if record.get("grants") is not None:
-        return record["grants"]
-    if record.get("access") is not None or record.get("tool_overrides") is not None:
+    """An MCP key's grant set: {access, tool_overrides} ({} if it has none).
+    Also reads the two older stored shapes — grants keyed by workspace
+    (`{personal: {...}, business: {...}}`) and the single-workspace
+    `access`/`tool_overrides` fields — keeping only what applied to the
+    personal space, since the Business workspace no longer exists."""
+    grants = record.get("grants")
+    if isinstance(grants, dict) and ("access" in grants or "tool_overrides" in grants):
         return {
-            record.get("workspace")
-            or "personal": {
-                "access": record.get("access") or {},
-                "tool_overrides": record.get("tool_overrides") or {},
+            "access": grants.get("access") or {},
+            "tool_overrides": grants.get("tool_overrides") or {},
+        }
+    if isinstance(grants, dict):  # per-workspace shape
+        personal = grants.get("personal") or {}
+        if personal:
+            return {
+                "access": personal.get("access") or {},
+                "tool_overrides": personal.get("tool_overrides") or {},
             }
+        return {}
+    if record.get("access") is not None or record.get("tool_overrides") is not None:
+        if (record.get("workspace") or "personal") != "personal":
+            return {}
+        return {
+            "access": record.get("access") or {},
+            "tool_overrides": record.get("tool_overrides") or {},
         }
     return {}
 
 
-def _grant_pairs(grants: dict) -> set[tuple[str, str]]:
+def _tool_names(grant: dict) -> set[str]:
     from services.mcp_service import granted_tools
 
-    return {(t["workspace"], t["name"]) for t in granted_tools(grants)}
-
-
-def _user_workspaces(user_id: str) -> list[str]:
-    from services.auth_service import get_user_by_id
-
-    user = get_user_by_id(user_id)
-    return usable_workspaces(user) if user else []
+    return {t["name"] for t in granted_tools(grant)}
 
 
 def invite_mcp_key(
@@ -246,13 +206,13 @@ def invite_mcp_key(
     grants: dict,
     expires_days: int | None,
 ) -> dict:
-    """Create a PENDING MCP key for `for_user` with per-workspace `grants`. No
+    """Create a PENDING MCP key for `for_user` with the chosen `grants`. No
     secret exists until they accept — the creating admin never gets one.
     Marks that user's open access requests handled. Returns metadata."""
     from services.mcp_service import validate_grants
 
     _check_expiry(expires_days)
-    clean = validate_grants(grants or {}, usable_workspaces(for_user))
+    clean = validate_grants(grants or {})
     record = _base_record(creator, KIND_MCP, name)
     record.update(
         {
@@ -325,10 +285,10 @@ def update_key(
     name: str | None = None,
     grants: dict | None = None,
 ) -> tuple[dict, bool] | None:
-    """Rename any active/pending key, or change an MCP key's per-workspace
-    tools. Returns (metadata, needs_approval) or None if not found. Narrowing
-    (or editing a still-pending invite) applies at once; WIDENING an accepted
-    key — any new (workspace, tool) pair — is stored as a proposal the user
+    """Rename any active/pending key, or change an MCP key's tools. Returns
+    (metadata, needs_approval) or None if not found. Narrowing (or editing a
+    still-pending invite) applies at once; WIDENING an accepted key — any
+    new tool — is stored as a proposal the user
     must approve; until then the old grants stand."""
     existing = next((k for k in _all() if k["id"] == key_id), None)
     if existing is None:
@@ -342,8 +302,8 @@ def update_key(
             raise ValueError("Only MCP keys have tools to change")
         from services.mcp_service import validate_grants
 
-        new = validate_grants(grants, _user_workspaces(existing["user_id"]))
-        widened = _grant_pairs(new) - _grant_pairs(grants_of(existing))
+        new = validate_grants(grants)
+        widened = _tool_names(new) - _tool_names(grants_of(existing))
         if _status(existing) == "active" and widened:
             changes["proposed_grants"] = new
             needs_approval = True
@@ -403,7 +363,7 @@ def revoke_key(key_id: str, user_id: str | None = None) -> dict | None:
 
 def revoke_all_for_user(user_id: str) -> int:
     """Called when an account is deleted: revokes every MCP key acting as it
-    and closes its requests. Integration keys it merely created stay."""
+    and closes its requests."""
     count = {"n": 0}
 
     def _revoke(data):

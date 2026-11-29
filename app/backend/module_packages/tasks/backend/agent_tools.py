@@ -9,16 +9,11 @@ tasks move here. The 5 household-pool tools (list_shared_tasks,
 add_shared_task, update_shared_task, delete_shared_task,
 complete_shared_task) stay in agent_service.py's core _USER_TOOLS/
 _ADMIN_TOOLS — same reasoning as dashboard_blocks/_pool.py's PoolTasksBlock
-staying core, unowned, until Household/Team's own future conversion: they're
+staying core, unowned, until Household's own future conversion: they're
 conceptually Household's domain, just implemented via task_service against
 the "_household" pseudo-user, same as routers/shared.py itself.
 
-All 9 act in the caller's ACTIVE workspace (the `workspace` the dispatcher
-passes). Until 2026-10-25 they called task_service/priority_service with no
-workspace at all — a leftover from the original inline match/case — so they
-silently defaulted to PERSONAL tasks even from the Business workspace; fixed
-when per-workspace MCP grants made the wrong-list behavior impossible to
-leave in place."""
+All 9 act on the caller's own tasks."""
 
 from services import priority_service, task_service
 
@@ -199,41 +194,35 @@ TOOL_SCHEMAS = [
 ]
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
-    # Every call is scoped to `workspace` (2026-10-25) — these tools used to
-    # ignore it and always act on PERSONAL tasks, so the in-app AI in the
-    # Business workspace (and any per-workspace MCP grant) read and wrote the
-    # wrong list. See the module docstring.
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_tasks":
-        return task_service.list_tasks(user["name"], workspace)
+        return task_service.list_tasks(user["name"])
 
     if name == "add_task":
-        return task_service.add_task(user["name"], inputs, workspace)
+        return task_service.add_task(user["name"], inputs)
 
     if name == "update_task":
         task_id = inputs["task_id"]
         updates = {k: v for k, v in inputs.items() if k != "task_id"}
-        result = task_service.update_task(user["name"], task_id, updates, workspace)
+        result = task_service.update_task(user["name"], task_id, updates)
         if result is None:
             return {"error": f"Task {task_id!r} not found"}
         return result
 
     if name == "delete_task":
-        ok = task_service.delete_task(
-            user["name"], inputs["task_id"], workspace, deleted_by=user["name"]
-        )
+        ok = task_service.delete_task(user["name"], inputs["task_id"], deleted_by=user["name"])
         return {"deleted": ok}
 
     if name == "get_top3_tasks":
-        return priority_service.get_top3(user["name"], workspace)
+        return priority_service.get_top3(user["name"])
 
     if name == "get_scored_tasks":
-        return priority_service.get_all_scored(user["name"], workspace)
+        return priority_service.get_all_scored(user["name"])
 
     if name == "get_task_history":
         limit = int(inputs.get("limit", 20))
         since = inputs.get("since_date")
-        history = task_service.list_history(user["name"], limit=limit, workspace=workspace)
+        history = task_service.list_history(user["name"], limit=limit)
         if since:
             history = [t for t in history if (t.get("completed_at") or "") >= since]
         return history
@@ -241,7 +230,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
     if name == "create_tasks":
         created = []
         for t in inputs.get("tasks", []):
-            created.append(task_service.add_task(user["name"], t, workspace))
+            created.append(task_service.add_task(user["name"], t))
         return created
 
     if name == "get_week_snapshot":
@@ -253,8 +242,8 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         week_start = today - timedelta(days=today.weekday())
         week_end = week_start + timedelta(days=6)
         ws, we, ts = week_start.isoformat(), week_end.isoformat(), today.isoformat()
-        all_tasks = task_service.list_tasks(user["name"], workspace)
-        completed = task_service.list_history(user["name"], limit=50, workspace=workspace)
+        all_tasks = task_service.list_tasks(user["name"])
+        completed = task_service.list_history(user["name"], limit=50)
         return {
             "week_start": ws,
             "week_end": we,

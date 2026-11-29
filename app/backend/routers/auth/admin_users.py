@@ -1,5 +1,5 @@
 """Admin user management — create/list/update-role/delete/deletion-preview/
-deletion-execute/workspaces/pool-edit/workspace-modules endpoints, split out
+deletion-execute/pool-edit endpoints, split out
 of the old routers/auth.py. See routers/auth/__init__.py's docstring for the
 full rationale of this package split."""
 
@@ -15,7 +15,7 @@ from services import audit_log, auth_service, user_deletion_service
 from services.features_service import all_module_ids as _all_module_ids
 from services.file_service import user_path
 
-from .deps import _VALID_WORKSPACES, _admin_limit, _validate_timezone, require_admin
+from .deps import _admin_limit, _validate_timezone, require_admin
 
 router = APIRouter()
 
@@ -103,41 +103,7 @@ def update_user_modules(
     return {"ok": True, "disabled_modules": req.disabled_modules}
 
 
-class WorkspacesRequest(BaseModel):
-    workspaces: list[str]
-
-    @field_validator("workspaces")
-    @classmethod
-    def validate_workspaces(cls, v: list[str]) -> list[str]:
-        invalid = [w for w in v if w not in _VALID_WORKSPACES]
-        if invalid:
-            raise ValueError(f"Unknown workspaces: {invalid}")
-        if not v:
-            raise ValueError("At least one workspace is required")
-        return v
-
-
-@router.patch("/admin/users/{user_id}/workspaces")
-def update_user_workspaces(
-    user_id: str,
-    req: WorkspacesRequest,
-    current_user: dict = Depends(require_admin),
-    _rl: None = Depends(_admin_limit),
-):
-    """Set which workspaces a user can access (admin only)."""
-    disabled = [w for w in req.workspaces if w not in auth_service.enabled_workspaces()]
-    if disabled:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Workspace(s) disabled for this instance: {disabled}",
-        )
-    user = auth_service.update_user(user_id, {"workspaces": req.workspaces})
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return {"ok": True, "workspaces": req.workspaces}
-
-
-_VALID_POOLS = {"household", "team"}
+_VALID_POOLS = {"household"}
 
 
 class PoolEditRequest(BaseModel):
@@ -159,54 +125,11 @@ def update_user_pool_edit(
     current_user: dict = Depends(require_admin),
     _rl: None = Depends(_admin_limit),
 ):
-    """Grant/revoke household & team pool-management rights for a user (admin only)."""
+    """Grant/revoke household pool-management rights for a user (admin only)."""
     user = auth_service.update_user(user_id, {"pool_edit": req.pool_edit})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return {"ok": True, "pool_edit": req.pool_edit}
-
-
-class WorkspaceModulesRequest(BaseModel):
-    workspace: str
-    disabled_modules: list[str]
-
-    @field_validator("workspace")
-    @classmethod
-    def validate_ws(cls, v: str) -> str:
-        if v not in _VALID_WORKSPACES:
-            raise ValueError(f"workspace must be one of: {_VALID_WORKSPACES}")
-        return v
-
-    @field_validator("disabled_modules")
-    @classmethod
-    def validate_mods(cls, v: list[str]) -> list[str]:
-        invalid = [m for m in v if m not in set(_all_module_ids())]
-        if invalid:
-            raise ValueError(f"Unknown module IDs: {invalid}")
-        return v
-
-
-@router.patch("/admin/users/{user_id}/workspace-modules")
-def update_workspace_modules(
-    user_id: str,
-    req: WorkspaceModulesRequest,
-    current_user: dict = Depends(require_admin),
-    _rl: None = Depends(_admin_limit),
-):
-    """Set disabled modules for a specific workspace for a user (admin only)."""
-    if user_id == current_user["id"]:
-        raise HTTPException(
-            status_code=400, detail="Admins cannot restrict their own module access"
-        )
-    target = auth_service.get_user_by_id(user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="User not found")
-    raw = target.get("disabled_modules", {})
-    if isinstance(raw, list):
-        raw = {"personal": raw, "business": raw}
-    raw[req.workspace] = req.disabled_modules
-    auth_service.update_user(user_id, {"disabled_modules": raw})
-    return {"ok": True, "workspace": req.workspace, "disabled_modules": req.disabled_modules}
 
 
 class UserUpdateRequest(BaseModel):
@@ -242,7 +165,6 @@ class CreateUserRequest(BaseModel):
     name: str
     role: Literal["admin", "member", "guest"] = "member"
     feature_role: str = "guest"
-    workspaces: list[str] = ["personal"]
     # Link this new account to an EXISTING household-pool contact instead of
     # lazily auto-creating a fresh self-contact on first /contacts/me visit —
     # creation-only, no other entry point retroactively links one (owner item
@@ -267,9 +189,7 @@ def admin_create_user(
         # Fail-fast pre-check so a bad contact_id never creates an account at
         # all — the authoritative check (same two conditions, race-safe) runs
         # again inside link_self_contact() itself once the account exists.
-        candidate = contacts_service.get_contact(
-            contacts_service.POOL_HOUSEHOLD, "personal", req.contact_id
-        )
+        candidate = contacts_service.get_contact(contacts_service.POOL_HOUSEHOLD, req.contact_id)
         if candidate is None:
             raise HTTPException(status_code=400, detail="Selected contact not found")
         if candidate.get("self_of"):
@@ -304,9 +224,6 @@ def admin_create_user(
     feature_role = (req.feature_role or "").strip().lower()
     if feature_role and feature_role != "guest":
         updates["feature_role"] = feature_role
-    valid_ws = [w for w in req.workspaces if w in ("personal", "business")]
-    if valid_ws:
-        updates["workspaces"] = valid_ws
     if updates:
         auth_service.update_user(user["id"], updates)
     return {k: v for k, v in user.items() if k in {"id", "email", "name", "role", "created_at"}}
@@ -320,7 +237,6 @@ _ADMIN_USER_FIELDS = {
     "created_at",
     "feature_role",
     "disabled_modules",
-    "workspaces",
     "pool_edit",
     "timezone",
     "totp_enabled",
@@ -438,7 +354,6 @@ def admin_delete_user(
 
 class DeletionDecision(BaseModel):
     module: Literal["assets", "finance", "contacts", "notes"]
-    workspace: Literal["personal", "business"]
     item_id: str
     action: Literal["transfer_user", "transfer_pool", "delete"]
     target_user_id: str | None = None

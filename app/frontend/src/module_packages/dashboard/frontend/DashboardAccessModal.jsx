@@ -30,10 +30,10 @@ export default function DashboardAccessModal({ dashboard, isPool, isOwner, onClo
 
   const memberOptions = members.filter(m => m !== user?.name)
   // Pool dashboards' contributors are individual members; personal dashboards can
-  // also target the whole household/team pool or a feature role.
+  // also target the whole household pool or a feature role.
   const targetOptions = isPool
     ? memberOptions
-    : [...memberOptions, 'household', 'team', ...roleNames.map(r => `role:${r}`)]
+    : [...memberOptions, 'household', ...roleNames.map(r => `role:${r}`)]
 
   function addEntry() {
     if (!newTarget) return

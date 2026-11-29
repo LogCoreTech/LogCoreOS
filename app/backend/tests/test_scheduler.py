@@ -97,13 +97,13 @@ def test_every_start_job_trigger_uses_scheduler_timezone(monkeypatch):
     cron_or_interval = [
         (job_id, trig)
         for job_id, trig, _ in registered
-        if hasattr(trig, "timezone")  # excludes the 5 boot-time "date" triggers
+        if hasattr(trig, "timezone")  # excludes the 4 boot-time "date" triggers
     ]
     assert cron_or_interval, "expected at least one cron/interval job to be registered"
     for job_id, trig in cron_or_interval:
         assert trig.timezone == scheduler.timezone, f"job {job_id!r} has the wrong timezone"
 
-    # The 5 boot-relative "date" jobs must anchor on a timezone-AWARE now, not naive
+    # The 4 boot-relative "date" jobs must anchor on a timezone-AWARE now, not naive
     # datetime.now() — a naive value built from a container whose system clock reads
     # UTC wall-clock numbers gets mislabeled as scheduler.timezone by APScheduler's own
     # string-alias trigger construction (not converted), producing a run_date hours in
@@ -112,7 +112,6 @@ def test_every_start_job_trigger_uses_scheduler_timezone(monkeypatch):
     date_jobs = [(job_id, run_date) for job_id, trig, run_date in registered if trig == "date"]
     boot_job_ids = {
         "recurring_boot",
-        "workflow_sync_boot",
         "simplefin_boot",
         "n8n_reconcile_boot",
         "whats_new_boot",

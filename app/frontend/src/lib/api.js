@@ -4,12 +4,8 @@
 // instead of hardcoding '/api/v1' a second time.
 export const BASE = '/api/v1'
 
-function getWorkspace() {
-  return localStorage.getItem('lc_ws') || 'personal'
-}
-
 function headers(extra = {}) {
-  return { 'Content-Type': 'application/json', 'X-Workspace': getWorkspace(), ...extra }
+  return { 'Content-Type': 'application/json', ...extra }
 }
 
 // Re-check the session with a raw /me call (no recursion through request()).
@@ -87,7 +83,6 @@ async function requestFile(method, path, file) {
   const res = await fetch(`${BASE}${path}`, {
     method,
     credentials: 'include',
-    headers: { 'X-Workspace': getWorkspace() },
     body: fd,
   })
   if (res.status === 401) {
@@ -164,11 +159,10 @@ export const tags = {
 // App-wide search fan-out (2026-08-29) — see services/search_service.py's
 // own docstring for why this stays core, same shape as `tags` above.
 export const search = {
-  query: (q, tags = [], { crossWorkspace = false, provider = null } = {}) => {
+  query: (q, tags = [], { provider = null } = {}) => {
     const params = new URLSearchParams()
     if (q) params.set('q', q)
     for (const t of tags) params.append('tags', t)
-    if (crossWorkspace) params.set('cross_workspace', 'true')
     if (provider) params.set('provider', provider)
     return get(`/search?${params.toString()}`)
   },
@@ -186,14 +180,13 @@ export const admin = {
   deletionPreview:   (id)                        => get(`/auth/admin/users/${id}/deletion-preview`),
   deletionExecute:   (id, decisions)              => post(`/auth/admin/users/${id}/deletion-execute`, { decisions }),
   updateModules:          (userId, disabledModules)          => patch(`/auth/users/${userId}/modules`, { disabled_modules: disabledModules }),
-  updateWorkspaceModules: (userId, workspace, disabledModules) => patch(`/auth/admin/users/${userId}/workspace-modules`, { workspace, disabled_modules: disabledModules }),
-  updateWorkspaces:       (userId, workspaces)               => patch(`/auth/admin/users/${userId}/workspaces`, { workspaces }),
   updatePoolEdit:         (userId, poolEdit)                 => patch(`/auth/admin/users/${userId}/pool-edit`, { pool_edit: poolEdit }),
   updateUser:        (userId, data)              => patch(`/auth/users/${userId}`, data),
+  updateUserModules: (userId, disabledModules)   => patch(`/auth/users/${userId}/modules`, { disabled_modules: disabledModules }),
   updateRole:        (userId, role)              => patch(`/auth/users/${userId}/role`, { role }),
   getAuditLog:       (limit = 100)                => get(`/auth/admin/audit-log?limit=${limit}`),
-  // Integrations & MCP keys (admin side) — an integration key is only in
-  // createApiKey's response; an MCP key is never returned to the admin at all
+  // MCP keys (admin side) — an MCP key is never returned to the admin at all;
+  // only the person it acts as sees it, when they accept
   listApiKeys:       ()                          => get('/auth/admin/api-keys'),
   createApiKey:      (data)                      => post('/auth/admin/api-keys', data),
   updateApiKey:      (id, data)                  => patch(`/auth/admin/api-keys/${id}`, data),
@@ -307,18 +300,28 @@ export const update = {
 }
 
 
+async function downloadZip(path, fallbackName) {
+  const res = await fetch(`${BASE}${path}`, { headers: headers(), credentials: 'include' })
+  if (!res.ok) {
+    let detail = 'Export failed'
+    try { detail = (await res.json()).detail || detail } catch { /* not JSON */ }
+    throw new Error(detail)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] || fallbackName
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 export const user = {
-  async export() {
-    const res = await fetch(`${BASE}/user/export`, { headers: headers(), credentials: 'include' })
-    if (!res.ok) throw new Error('Export failed')
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = res.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] || 'brain.zip'
-    a.click()
-    URL.revokeObjectURL(url)
-  },
+  export: () => downloadZip('/user/export', 'brain.zip'),
+  // Admin-only: the old shared Team pool's data (left on disk by the
+  // family-only conversion, never shown anywhere else).
+  teamExportAvailable: () => get('/user/export/team/available'),
+  exportTeam: () => downloadZip('/user/export/team', 'team_data.zip'),
 }
 
 export const modStore = {

@@ -47,7 +47,7 @@ class MetricProviderSpec:
     entries where a genuinely new picker is needed (e.g. a number-type
     field picker).
 
-    `resolve(config, user, workspace)` returns {"current": float,
+    `resolve(config, user)` returns {"current": float,
     "target": float | None, "pct": int} — computed live on every call, same
     as finance_planning_service.budget_status()'s own "no persisted
     percent" precedent. Must never raise for ordinary "no data yet" cases
@@ -66,17 +66,17 @@ class SearchProviderSpec:
     search_service.py) fans out to, WITHOUT that fan-out containing any
     module-specific logic — the same generic-registry shape as
     MetricProviderSpec above, applied to search instead of metrics.
-    Declared on the OWNING module's own manifest; a pool pseudo-module
-    (household/team) declares its OWN provider for its own pool data rather
-    than that logic living inside the data module's provider — see
-    household/team's manifest.py for why (Tasks'/Goals'/Calendar's own
-    providers only ever see the caller's personal store).
+    Declared on the OWNING module's own manifest; the household pool module
+    declares its OWN provider for its own pool data rather than that logic
+    living inside the data module's provider — see household's manifest.py
+    for why (Tasks'/Goals'/Calendar's own providers only ever see the
+    caller's personal store).
 
     `key` only needs to be unique within the owning module —
     search_providers() below namespaces it as f"{module_id}:{key}", the
     same convention metric_providers() already uses.
 
-    `resolve(query, tags, user, workspace)` returns a list of
+    `resolve(query, tags, user)` returns a list of
     {"title": str, "snippet": str | None, "tags": list[str],
     "record_id": str} dicts. `query` may be empty (a tag-only browse);
     `tags` may be empty (a plain text search); search_service.search()

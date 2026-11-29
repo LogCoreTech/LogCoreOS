@@ -2,7 +2,7 @@
 contract and docs/MEMORY.md's 2026-08-26 entry for the full design.
 
 The first conversion to genuinely test the sidecar-share-index sharing
-pattern (Notes/_shares.json + notes_index.py's derived owner->workspace
+pattern (Notes/_shares.json + notes_index.py's derived owner->targets
 cache) — the direct precedent Assets/Contacts/Finance will need for their
 own future conversions. services/notes_service.py and
 services/notes_index.py both deliberately stay in core, never moving into
@@ -25,7 +25,7 @@ during upfront research, not introduced by it):
    list_brain_files/read_brain_file/search_brain tools regardless of module
    state — closed by owned_brain_paths=["Notes"].
 3. The note_embed dashboard block had no module= gate at all (the exact
-   pool_tasks-before-Household/Team situation) — closed by adding module="notes"
+   pool_tasks-before-Household situation) — closed by adding module="notes"
    to its BlockSpec.
 """
 
@@ -34,7 +34,7 @@ from pathlib import Path
 from module_registry import ModuleManifest, SearchProviderSpec, search_match, search_snippet
 
 
-def _search_notes(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_notes(query: str, tags: list[str], user: dict) -> list[dict]:
     """Searches path/name AND real note content (via search_snippet) — not
     just titles, per the owner's own "search for links and data" framing.
     Only notes (not folders) are meaningful search results."""
@@ -42,7 +42,7 @@ def _search_notes(query: str, tags: list[str], user: dict, workspace: str) -> li
 
     results = []
     items = notes_service.list_visible_notes(
-        user["name"], user.get("feature_role", "member"), user.get("role") == "admin", workspace
+        user["name"], user.get("feature_role", "member"), user.get("role") == "admin"
     )
     q = query.strip()
     for item in items:
@@ -54,7 +54,7 @@ def _search_notes(query: str, tags: list[str], user: dict, workspace: str) -> li
         snippet = None
         if q:
             store_user = notes_service.store_for_owner(item.get("_owner"), user["name"])
-            note = notes_service.get_note(store_user, item["path"], workspace)
+            note = notes_service.get_note(store_user, item["path"])
             content = (note or {}).get("content") or ""
             if item["name"].lower().find(q.lower()) == -1:
                 snippet = search_snippet(content, q)
@@ -101,7 +101,7 @@ def _on_new_user(brain: Path, user_name: str) -> None:
 MODULE = ModuleManifest(
     id="notes",
     display_name="Notes",
-    description="Markdown notes organized in folders, shareable with people or a household/team pool.",
+    description="Markdown notes organized in folders, shareable with people or the household pool.",
     icon="📝",
     version="1.0.0",
     router_prefix="/api/v1/notes",
@@ -146,7 +146,7 @@ MODULE = ModuleManifest(
             "Sharing a folder cascades to everything inside it.",
             "Shared notes stay plain Markdown — the sharing info is kept separately so your files remain portable.",
             "Archiving a folder cascades to everything inside it too, same as sharing.",
-            "Admins can rename, move, share, archive, and delete notes shared into the household/team pool, same as any other shared module.",
+            "Admins can rename, move, share, archive, and delete notes shared into the household pool, same as any other shared module.",
         ],
         "modules": ["notes"],
     },

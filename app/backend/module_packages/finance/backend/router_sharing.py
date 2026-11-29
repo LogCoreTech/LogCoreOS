@@ -2,14 +2,14 @@
 
 Personal book shares are per-user REQUESTS (accept/decline via the bell,
 exactly like assets); pool books take contributor grants instead (already
-workspace-visible, no handshake). All access resolution stays server-side in
+household-visible, no handshake). All access resolution stays server-side in
 finance_service._resolve_book_access — these endpoints only mutate audience."""
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from module_packages.finance.backend.router import _find_or_404, _validate_id
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services import auth_service, finance_service
 from services.rate_limiter import rate_limit
 
@@ -45,7 +45,7 @@ def _require_owner_or_pool_admin(current_user: dict, store_user: str) -> None:
         raise HTTPException(status_code=403, detail="Only the owner can change sharing")
 
 
-def _notify_share_requests(owner: str, workspace: str, book: dict, users: list[str]) -> None:
+def _notify_share_requests(owner: str, book: dict, users: list[str]) -> None:
     try:
         from services.suggestions_service import notify_user
 
@@ -59,7 +59,6 @@ def _notify_share_requests(owner: str, workspace: str, book: dict, users: list[s
                 action={
                     "type": "finance_share",
                     "owner": owner,
-                    "workspace": workspace,
                     "book_id": book["id"],
                 },
                 url="/finance",
@@ -73,15 +72,13 @@ def update_book_access(
     book_id: str,
     req: AccessRequest,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, _access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, _access = _find_or_404(current_user, book_id)
     _require_owner_or_pool_admin(current_user, store_user)
     try:
         _record, to_notify = finance_service.update_access(
             store_user,
-            workspace,
             book_id,
             shared_with=(
                 [e.model_dump() for e in req.shared_with] if req.shared_with is not None else None
@@ -93,8 +90,8 @@ def update_book_access(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    _notify_share_requests(store_user, workspace, book, to_notify)
-    fresh = finance_service.get_book(store_user, workspace, book_id)
+    _notify_share_requests(store_user, book, to_notify)
+    fresh = finance_service.get_book(store_user, book_id)
     return finance_service.annotate(fresh, store_user, current_user["name"], "edit")
 
 
@@ -104,10 +101,9 @@ def update_account_access(
     account_id: str,
     req: AccessRequest,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store_user, book, _access = _find_or_404(current_user, workspace, book_id)
+    store_user, book, _access = _find_or_404(current_user, book_id)
     _require_owner_or_pool_admin(current_user, store_user)
     _validate_id(account_id, "account ID")
     if req.hidden_from is not None:
@@ -115,7 +111,6 @@ def update_account_access(
     try:
         record, to_notify = finance_service.update_access(
             store_user,
-            workspace,
             book_id,
             shared_with=(
                 [e.model_dump() for e in req.shared_with] if req.shared_with is not None else None
@@ -127,7 +122,7 @@ def update_account_access(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    _notify_share_requests(store_user, workspace, book, to_notify)
+    _notify_share_requests(store_user, book, to_notify)
     return record
 
 
@@ -148,7 +143,6 @@ def respond_share(
     finance_service.respond_share(
         current_user["name"],
         action.get("owner", ""),
-        action.get("workspace", "personal"),
         action.get("book_id", ""),
         req.accept,
     )
@@ -159,16 +153,13 @@ def respond_share(
 def leave_book(
     book_id: str,
     current_user: dict = Depends(_require_finance),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    found = _find_or_404(current_user, workspace, book_id)
+    found = _find_or_404(current_user, book_id)
     store_user, _book, _access = found
     if store_user == current_user["name"] or finance_service.is_pool(store_user):
         raise HTTPException(status_code=400, detail="You can only leave a book shared with you")
-    finance_service.respond_share(
-        current_user["name"], store_user, workspace, book_id, accept=False
-    )
+    finance_service.respond_share(current_user["name"], store_user, book_id, accept=False)
     return {"ok": True}
 
 

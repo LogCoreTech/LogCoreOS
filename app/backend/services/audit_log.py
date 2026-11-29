@@ -8,7 +8,7 @@ replacing that file's existing format).
 
 One append-only, capped JSON file at brain/_system/audit_log.json:
 {"entries": [{id, at (ISO), actor: {id, name}, action, target, details}]}.
-Not per-user, not per-workspace — this is instance-wide admin activity, same
+Not per-user — this is instance-wide admin activity, same
 category as installed_modules_history.json.
 """
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { automations as automationsApi } from './api'
 
 /**
- * Search-autocomplete over n8n automation workflows (personal + business),
+ * Search-autocomplete over your n8n automation workflows,
  * mirroring ContactPicker's established pattern. Single-value contract.
  *
  * Props: value (workflowId|null), onChange(workflowId|null), label, placeholder
@@ -81,7 +81,7 @@ export default function WorkflowPicker({ value, onChange, label, placeholder }) 
               className="w-full text-left px-3 py-2 text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800 truncate flex items-center justify-between gap-2"
             >
               <span className="truncate">⚙️ {w.name}</span>
-              <span className="text-charcoal-400 text-xs shrink-0">{w.scope}{w.active ? ' · active' : ''}</span>
+              <span className="text-charcoal-400 text-xs shrink-0">{w.active ? 'active' : ''}</span>
             </button>
           ))}
         </div>

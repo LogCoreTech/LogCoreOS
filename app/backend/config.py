@@ -64,11 +64,6 @@ class Settings(BaseSettings):
     morning_digest_hour: int = Field(6, ge=0, le=23)  # 0–23, in scheduler_timezone
     overdue_check_hour: int = Field(19, ge=0, le=23)  # 0–23, in scheduler_timezone
 
-    # When False (default), only the first user can self-register.
-    # Subsequent users must be added by an admin.
-    # Set to true to allow open registration (dev/testing only).
-    allow_open_registration: bool = False
-
     # Marks this instance as a public demo (e.g. app.logcoretech.com) — surfaces
     # a "this is a demo, data resets nightly" banner in the UI, and is the
     # required safety gate for demo_reset.py (it refuses to delete anything

@@ -28,177 +28,93 @@ def users(brain):
 
 
 def test_create_and_list(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "My Board", "🎯")
+    d = svc.create_dashboard("Alice", "Alice", "My Board", "🎯")
     assert d["name"] == "My Board"
     assert d["owner"] == "Alice"
     assert d["share_underlying_data"] is False
-    items = svc.list_visible_dashboards("Alice", "member", False, "personal")
+    items = svc.list_visible_dashboards("Alice", "member", False)
     assert len(items) == 1
     assert items[0]["_access"] == "edit"
 
 
 def test_bob_cannot_see_alices_unshared_dashboard(users):
-    svc.create_dashboard("Alice", "personal", "Alice", "Private")
-    items = svc.list_visible_dashboards("Bob", "member", False, "personal")
+    svc.create_dashboard("Alice", "Alice", "Private")
+    items = svc.list_visible_dashboards("Bob", "member", False)
     assert items == []
 
 
 def test_share_handshake_read_access(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Shared Board")
+    d = svc.create_dashboard("Alice", "Alice", "Shared Board")
     svc.update_access(
-        "Alice", "personal", d["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
+        "Alice", d["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
     )
     # Not accepted yet -> Bob doesn't see it
-    found = svc.find_dashboard("Bob", "member", False, "personal", d["id"])
+    found = svc.find_dashboard("Bob", "member", False, d["id"])
     assert found is None
 
-    svc.respond_to_share("Bob", "Alice", "personal", d["id"], True)
-    found = svc.find_dashboard("Bob", "member", False, "personal", d["id"])
+    svc.respond_to_share("Bob", "Alice", d["id"], True)
+    found = svc.find_dashboard("Bob", "member", False, d["id"])
     assert found is not None
     assert found["access"] == "read"
 
 
 def test_hidden_from_beats_shares(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Board")
+    d = svc.create_dashboard("Alice", "Alice", "Board")
     svc.update_access(
         "Alice",
-        "personal",
         d["id"],
         shared_with=[{"target": "Bob", "access": "edit"}],
         hidden_from=["Bob"],
         by="Alice",
     )
-    svc.respond_to_share("Bob", "Alice", "personal", d["id"], True)
-    found = svc.find_dashboard("Bob", "member", False, "personal", d["id"])
+    svc.respond_to_share("Bob", "Alice", d["id"], True)
+    found = svc.find_dashboard("Bob", "member", False, d["id"])
     assert found is None
 
 
 def test_floor_of_one_blocks_delete(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Only One")
+    d = svc.create_dashboard("Alice", "Alice", "Only One")
     with pytest.raises(ValueError, match="floor_of_one"):
-        svc.delete_dashboard("Alice", "personal", d["id"])
+        svc.delete_dashboard("Alice", d["id"])
     # Still there
-    assert svc.get_dashboard("Alice", d["id"], "personal") is not None
+    assert svc.get_dashboard("Alice", d["id"]) is not None
 
 
 def test_delete_allowed_when_multiple_exist(users):
-    d1 = svc.create_dashboard("Alice", "personal", "Alice", "One")
-    svc.create_dashboard("Alice", "personal", "Alice", "Two")
-    svc.delete_dashboard("Alice", "personal", d1["id"])
-    assert svc.get_dashboard("Alice", d1["id"], "personal") is None
+    d1 = svc.create_dashboard("Alice", "Alice", "One")
+    svc.create_dashboard("Alice", "Alice", "Two")
+    svc.delete_dashboard("Alice", d1["id"])
+    assert svc.get_dashboard("Alice", d1["id"]) is None
 
 
 def test_resolve_default_dashboard_self_healing(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Solo")
-    resolved = svc.resolve_default_dashboard_id("Alice", "member", False, "personal", None)
+    d = svc.create_dashboard("Alice", "Alice", "Solo")
+    resolved = svc.resolve_default_dashboard_id("Alice", "member", False, None)
     assert resolved == d["id"]
 
     # A stale saved default that no longer resolves falls back correctly
-    resolved2 = svc.resolve_default_dashboard_id(
-        "Alice", "member", False, "personal", "does-not-exist"
-    )
+    resolved2 = svc.resolve_default_dashboard_id("Alice", "member", False, "does-not-exist")
     assert resolved2 == d["id"]
 
 
-# --- Cross-workspace visibility toggle (2026-08-18) -------------------------
-# Owner: "dashboards need the toggle option to set to one workspace only or
-# both. even with both workspaces allowed for that user. just so it doesnt
-# spam the picker on either workspace." Off by default, opt-in per dashboard
-# — mirrors contacts_service's cross_workspace mechanism, adapted for
-# Dashboards' one-record-in-one-file storage shape.
-
-
-def test_cross_workspace_off_by_default_stays_workspace_scoped(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Personal Only")
-    assert d["cross_workspace"] is False
-    assert svc.find_dashboard("Alice", "member", False, "business", d["id"]) is None
-    items = svc.list_visible_dashboards("Alice", "member", False, "business")
-    assert items == []
-
-
-def test_cross_workspace_toggle_makes_dashboard_visible_from_opposite_workspace(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Both Places")
-    svc.update_dashboard("Alice", "personal", d["id"], {"cross_workspace": True})
-
-    found = svc.find_dashboard("Alice", "member", False, "business", d["id"])
-    assert found is not None
-    assert found["access"] == "edit"
-    # The TRUE physical home store/workspace is returned, not the ambient
-    # one being viewed from — an edit from the "wrong" tab must land on the
-    # one real record.
-    assert found["store_workspace"] == "personal"
-    assert found["store"] == "Alice"
-
-    items = svc.list_visible_dashboards("Alice", "member", False, "business")
-    assert any(x["id"] == d["id"] for x in items)
-
-    # Still findable natively too — one record, not a duplicate.
-    assert svc.find_dashboard("Alice", "member", False, "personal", d["id"]) is not None
-
-
-def test_cross_workspace_pool_dashboard_visible_from_opposite_pool(users):
-    d = svc.create_dashboard("_household", "personal", "Alice", "Family Board")
-    svc.update_dashboard("_household", "personal", d["id"], {"cross_workspace": True})
-    svc.update_access(
-        "_household",
-        "personal",
-        d["id"],
-        contributors=[{"target": "Bob", "access": "read"}],
-        by="Alice",
-    )
-    # Bob has no `business` contributor grant on _team — the household grant
-    # made above is what's found via the cross-workspace pool check, proving
-    # it actually crosses from _household to being reachable in "business".
-    found = svc.find_dashboard("Bob", "member", False, "business", d["id"])
-    assert found is not None
-    assert found["access"] == "read"
-    assert found["store"] == "_household"
-    assert found["store_workspace"] == "personal"
-
-
-def test_cross_workspace_edit_from_either_tab_hits_the_same_record(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Both Places")
-    svc.update_dashboard("Alice", "personal", d["id"], {"cross_workspace": True})
-
-    found = svc.find_dashboard("Alice", "member", False, "business", d["id"])
-    updated = svc.update_dashboard(
-        found["store"], found["store_workspace"], d["id"], {"name": "Renamed from Business"}
-    )
-    assert updated["name"] == "Renamed from Business"
-    # No duplicate record was created in the business store.
-    assert svc.list_dashboards("Alice", "business") == []
-    assert svc.get_dashboard("Alice", d["id"], "personal")["name"] == "Renamed from Business"
-
-
-def test_resolve_default_includes_cross_workspace_own_dashboard(users):
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Solo, Both Workspaces")
-    svc.update_dashboard("Alice", "personal", d["id"], {"cross_workspace": True})
-    # Alice owns nothing natively in "business" — without the cross-workspace
-    # fallback this would be None (empty state) instead of her one real
-    # dashboard.
-    resolved = svc.resolve_default_dashboard_id("Alice", "member", False, "business", None)
-    assert resolved == d["id"]
-
-
 def test_pool_dashboard_contributor_access(users):
-    d = svc.create_dashboard("_household", "personal", "Alice", "Family Board")
+    d = svc.create_dashboard("_household", "Alice", "Family Board")
     # No contributor grant yet -> Bob can't see it
-    found = svc.find_dashboard("Bob", "member", False, "personal", d["id"])
+    found = svc.find_dashboard("Bob", "member", False, d["id"])
     assert found is None
 
     svc.update_access(
         "_household",
-        "personal",
         d["id"],
         contributors=[{"target": "Bob", "access": "contribute"}],
         by="Alice",
     )
-    found = svc.find_dashboard("Bob", "member", False, "personal", d["id"])
+    found = svc.find_dashboard("Bob", "member", False, d["id"])
     assert found is not None
     assert found["access"] == "contribute"
 
     # Admin always gets edit on pool dashboards regardless of contributors
-    admin_found = svc.find_dashboard("Alice", "admin", True, "personal", d["id"])
+    admin_found = svc.find_dashboard("Alice", "admin", True, d["id"])
     assert admin_found["access"] == "edit"
 
 
@@ -214,14 +130,14 @@ def _owner_scoped_block(block_type="top3_tasks"):
 def test_no_dashboard_access_locked_regardless_of_toggle(users):
     dashboard = {"owner": "Alice", "share_underlying_data": True}
     block = _owner_scoped_block()
-    result = render_block(dashboard, block, "Bob", "member", False, "personal", None)
+    result = render_block(dashboard, block, "Bob", "member", False, None)
     assert result.ok is False
 
 
 def test_toggle_off_stays_locked(users):
     dashboard = {"owner": "Alice", "share_underlying_data": False}
     block = _owner_scoped_block()
-    result = render_block(dashboard, block, "Bob", "member", False, "personal", "read")
+    result = render_block(dashboard, block, "Bob", "member", False, "read")
     assert result.ok is False
     assert result.locked_reason == "no_access"
 
@@ -229,7 +145,7 @@ def test_toggle_off_stays_locked(users):
 def test_toggle_on_renders_as_owner(users):
     dashboard = {"owner": "Alice", "share_underlying_data": True}
     block = _owner_scoped_block()
-    result = render_block(dashboard, block, "Bob", "member", False, "personal", "read")
+    result = render_block(dashboard, block, "Bob", "member", False, "read")
     assert result.ok is True
     assert "tasks" in result.data
 
@@ -240,7 +156,7 @@ def test_toggle_on_but_owner_lost_access_stays_locked(users):
     # dashboard-access-holding viewer.
     dashboard = {"owner": "GhostUser", "share_underlying_data": True}
     block = _owner_scoped_block()
-    result = render_block(dashboard, block, "Bob", "member", False, "personal", "read")
+    result = render_block(dashboard, block, "Bob", "member", False, "read")
     assert result.ok is False
 
 
@@ -249,7 +165,7 @@ def test_admin_only_block_locked_for_non_admin_even_with_toggle_if_owner_not_adm
     block = {"id": "b2", "type": "ai_usage_overview", "config": {}, "layout": {}}
     # Some other non-admin viewer with dashboard read access
     auth_service.create_user("carol@example.com", "password123", "Carol")
-    result = render_block(dashboard, block, "Carol", "member", False, "personal", "read")
+    result = render_block(dashboard, block, "Carol", "member", False, "read")
     assert result.ok is False
     assert result.locked_reason in ("admin_only", "no_access")
 
@@ -258,21 +174,21 @@ def test_admin_only_block_renders_when_owner_is_admin_and_toggle_on(users):
     dashboard = {"owner": "Alice", "share_underlying_data": True}  # Alice is admin
     block = {"id": "b3", "type": "ai_usage_overview", "config": {}, "layout": {}}
     auth_service.create_user("carol@example.com", "password123", "Carol")
-    result = render_block(dashboard, block, "Carol", "member", False, "personal", "read")
+    result = render_block(dashboard, block, "Carol", "member", False, "read")
     assert result.ok is True
 
 
 def test_viewer_is_owner_toggle_never_consulted(users):
     dashboard = {"owner": "Alice", "share_underlying_data": False}
     block = _owner_scoped_block()
-    result = render_block(dashboard, block, "Alice", "member", False, "personal", "edit")
+    result = render_block(dashboard, block, "Alice", "member", False, "edit")
     assert result.ok is True
 
 
 def test_viewer_scope_default_always_succeeds_without_toggle(users):
     dashboard = {"owner": "Alice", "share_underlying_data": False}
     block = {"id": "b4", "type": "top3_tasks", "config": {"scope": "viewer"}, "layout": {}}
-    result = render_block(dashboard, block, "Bob", "member", False, "personal", None)
+    result = render_block(dashboard, block, "Bob", "member", False, None)
     assert result.ok is True
 
 
@@ -284,18 +200,18 @@ def test_viewer_scope_default_always_succeeds_without_toggle(users):
 def test_m011_rescales_existing_dashboard_grid_units(users, brain):
     from migrations.runner import m011_rescale_dashboard_grid_units
 
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Old Board")
+    d = svc.create_dashboard("Alice", "Alice", "Old Board")
     old_block = {
         "id": "block-1",
         "type": "top3_tasks",
         "config": {},
         "layout": {"lg": {"x": 4, "y": 0, "w": 4, "h": 3}, "sm": {"x": 0, "y": 0, "w": 2, "h": 3}},
     }
-    svc.update_dashboard("Alice", "personal", d["id"], {"blocks": [old_block]})
+    svc.update_dashboard("Alice", d["id"], {"blocks": [old_block]})
 
     m011_rescale_dashboard_grid_units(brain)
 
-    rescaled = svc.get_dashboard("Alice", d["id"], "personal")
+    rescaled = svc.get_dashboard("Alice", d["id"])
     block = rescaled["blocks"][0]
     assert block["layout"]["lg"] == {"x": 12, "y": 0, "w": 12, "h": 9}
     assert block["layout"]["sm"] == {"x": 0, "y": 0, "w": 6, "h": 9}
@@ -305,7 +221,7 @@ def test_m011_rescales_existing_dashboard_grid_units(users, brain):
     # this explicitly so a future idempotency guard is a deliberate change,
     # not a silent behavior shift this test would otherwise mask.
     m011_rescale_dashboard_grid_units(brain)
-    twice = svc.get_dashboard("Alice", d["id"], "personal")
+    twice = svc.get_dashboard("Alice", d["id"])
     assert twice["blocks"][0]["layout"]["lg"]["w"] == 36
 
 
@@ -317,7 +233,7 @@ def test_m011_rescales_existing_dashboard_grid_units(users, brain):
 def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
     from migrations.runner import m012_rescale_dashboard_mobile_grid_units
 
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Board")
+    d = svc.create_dashboard("Alice", "Alice", "Board")
     # Two blocks with different sm-width provenance: one still at the
     # pre-m011 value (w:2), one already blindly ×3'd BY m011 (w:6) — m012
     # must normalize both to the same w:12, since neither value was ever
@@ -342,11 +258,11 @@ def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
             },
         },
     ]
-    svc.update_dashboard("Alice", "personal", d["id"], {"blocks": blocks})
+    svc.update_dashboard("Alice", d["id"], {"blocks": blocks})
 
     m012_rescale_dashboard_mobile_grid_units(brain)
 
-    result = svc.get_dashboard("Alice", d["id"], "personal")
+    result = svc.get_dashboard("Alice", d["id"])
     b1, b2 = result["blocks"]
     assert b1["layout"]["sm"] == {"x": 0, "y": 0, "w": 12, "h": 9}
     assert b2["layout"]["sm"] == {"x": 0, "y": 9, "w": 12, "h": 9}
@@ -356,7 +272,7 @@ def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
 
     # Idempotent by design (unlike m011's multiply) — a second run is a no-op
     m012_rescale_dashboard_mobile_grid_units(brain)
-    twice = svc.get_dashboard("Alice", d["id"], "personal")
+    twice = svc.get_dashboard("Alice", d["id"])
     assert twice["blocks"][0]["layout"]["sm"] == {"x": 0, "y": 0, "w": 12, "h": 9}
 
 
@@ -367,7 +283,7 @@ def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
 
 
 def _contact(owner="Alice", name="Acme Co"):
-    return contacts_service.create_contact(owner, "personal", {"name": name}, owner)
+    return contacts_service.create_contact(owner, {"name": name}, owner)
 
 
 def test_template_crud_and_reference_guard(users):
@@ -379,15 +295,15 @@ def test_template_crud_and_reference_guard(users):
     assert tmpl_svc.get_template_by_id(t["id"])["label"] == "Client Overview"
 
     contact = _contact()
-    svc.create_dashboard("Alice", "personal", "Alice", "Spare")  # keep floor-of-one satisfied below
+    svc.create_dashboard("Alice", "Alice", "Spare")  # keep floor-of-one satisfied below
     d = svc.create_dashboard(
-        "Alice", "personal", "Alice", "Acme", template_id=t["id"], subject_id=contact["id"]
+        "Alice", "Alice", "Acme", template_id=t["id"], subject_id=contact["id"]
     )
     assert tmpl_svc.template_reference_count(t["id"]) == 1
     with pytest.raises(ValueError):
         tmpl_svc.delete_template(t["id"])
 
-    svc.delete_dashboard("Alice", "personal", d["id"])
+    svc.delete_dashboard("Alice", d["id"])
     assert tmpl_svc.template_reference_count(t["id"]) == 0
     assert tmpl_svc.delete_template(t["id"]) is True
 
@@ -395,7 +311,7 @@ def test_template_crud_and_reference_guard(users):
 def test_create_from_template_requires_subject_when_declared(users):
     t = tmpl_svc.create_template({"label": "Needs Subject", "subject_type": "asset"}, owner="Alice")
     with pytest.raises(ValueError):
-        svc.create_dashboard("Alice", "personal", "Alice", "Missing Subject", template_id=t["id"])
+        svc.create_dashboard("Alice", "Alice", "Missing Subject", template_id=t["id"])
 
 
 def test_create_from_template_seeds_blocks_with_stacked_layout(users):
@@ -409,7 +325,7 @@ def test_create_from_template_seeds_blocks_with_stacked_layout(users):
         },
         owner="Alice",
     )
-    d = svc.create_dashboard("Alice", "personal", "Alice", "From Template", template_id=t["id"])
+    d = svc.create_dashboard("Alice", "Alice", "From Template", template_id=t["id"])
     assert d["template_id"] == t["id"]
     assert [b["type"] for b in d["blocks"]] == ["top3_tasks", "due_today"]
     # Second slot stacked below the first, not overlapping it.
@@ -423,17 +339,17 @@ def test_template_sync_adds_and_removes_blocks_on_read(users):
     t = tmpl_svc.create_template(
         {"label": "Evolving", "blocks": [{"type": "top3_tasks", "config": {}}]}, owner="Alice"
     )
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Instance", template_id=t["id"])
+    d = svc.create_dashboard("Alice", "Alice", "Instance", template_id=t["id"])
     assert len(d["blocks"]) == 1
 
     tmpl_svc.update_template(
         t["id"], {"blocks": [*t["blocks"], {"type": "due_today", "config": {}}]}
     )
-    found = svc.find_dashboard("Alice", "member", False, "personal", d["id"])
+    found = svc.find_dashboard("Alice", "member", False, d["id"])
     assert [b["type"] for b in found["dashboard"]["blocks"]] == ["top3_tasks", "due_today"]
 
     tmpl_svc.update_template(t["id"], {"blocks": [{"type": "due_today", "config": {}}]})
-    found = svc.find_dashboard("Alice", "member", False, "personal", d["id"])
+    found = svc.find_dashboard("Alice", "member", False, d["id"])
     assert [b["type"] for b in found["dashboard"]["blocks"]] == ["due_today"]
 
 
@@ -441,7 +357,7 @@ def test_template_sync_preserves_per_instance_layout_customization(users):
     t = tmpl_svc.create_template(
         {"label": "Layout Test", "blocks": [{"type": "top3_tasks", "config": {}}]}, owner="Alice"
     )
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Instance", template_id=t["id"])
+    d = svc.create_dashboard("Alice", "Alice", "Instance", template_id=t["id"])
     slot_id = d["blocks"][0]["id"]
 
     custom_layout = {
@@ -450,7 +366,6 @@ def test_template_sync_preserves_per_instance_layout_customization(users):
     }
     svc.update_dashboard(
         "Alice",
-        "personal",
         d["id"],
         {"blocks": [{"id": slot_id, "type": "top3_tasks", "config": {}, "layout": custom_layout}]},
     )
@@ -459,7 +374,7 @@ def test_template_sync_preserves_per_instance_layout_customization(users):
     tmpl_svc.update_template(
         t["id"], {"blocks": [*t["blocks"], {"type": "due_today", "config": {}}]}
     )
-    found = svc.find_dashboard("Alice", "member", False, "personal", d["id"])
+    found = svc.find_dashboard("Alice", "member", False, d["id"])
     blocks = found["dashboard"]["blocks"]
     assert blocks[0]["layout"] == custom_layout
     assert blocks[1]["type"] == "due_today"
@@ -469,7 +384,7 @@ def test_templated_dashboard_patch_is_layout_only(users):
     t = tmpl_svc.create_template(
         {"label": "Locked Set", "blocks": [{"type": "top3_tasks", "config": {}}]}, owner="Alice"
     )
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Instance", template_id=t["id"])
+    d = svc.create_dashboard("Alice", "Alice", "Instance", template_id=t["id"])
     slot_id = d["blocks"][0]["id"]
 
     # Attempt to retype/reconfigure/add a block via the normal blocks PATCH —
@@ -477,7 +392,6 @@ def test_templated_dashboard_patch_is_layout_only(users):
     # template-controlled regardless of what the client sends.
     tampered = svc.update_dashboard(
         "Alice",
-        "personal",
         d["id"],
         {
             "blocks": [
@@ -505,21 +419,21 @@ def test_subject_substitution_renders_each_instances_own_contact(users):
         {
             "label": "Contact Overview",
             "subject_type": "contact",
-            "blocks": [{"type": "linked_deals", "config": {"contact_id": "$subject"}}],
+            "blocks": [{"type": "linked_assets", "config": {"contact_id": "$subject"}}],
         },
         owner="Alice",
     )
     acme = _contact(name="Acme Co")
     globex = _contact(name="Globex Inc")
     d1 = svc.create_dashboard(
-        "Alice", "personal", "Alice", "Acme Dash", template_id=t["id"], subject_id=acme["id"]
+        "Alice", "Alice", "Acme Dash", template_id=t["id"], subject_id=acme["id"]
     )
     d2 = svc.create_dashboard(
-        "Alice", "personal", "Alice", "Globex Dash", template_id=t["id"], subject_id=globex["id"]
+        "Alice", "Alice", "Globex Dash", template_id=t["id"], subject_id=globex["id"]
     )
 
-    r1 = render_block(d1, d1["blocks"][0], "Alice", "member", False, "personal", "edit")
-    r2 = render_block(d2, d2["blocks"][0], "Alice", "member", False, "personal", "edit")
+    r1 = render_block(d1, d1["blocks"][0], "Alice", "member", False, "edit")
+    r2 = render_block(d2, d2["blocks"][0], "Alice", "member", False, "edit")
     assert r1.ok is True and r1.data["contact_name"] == "Acme Co"
     assert r2.ok is True and r2.data["contact_name"] == "Globex Inc"
 
@@ -529,17 +443,17 @@ def test_subject_substitution_locked_when_no_subject_set_yet(users):
         {
             "label": "No Subject Yet",
             "subject_type": "contact",
-            "blocks": [{"type": "linked_deals", "config": {"contact_id": "$subject"}}],
+            "blocks": [{"type": "linked_assets", "config": {"contact_id": "$subject"}}],
         },
         owner="Alice",
     )
     contact = _contact()
     d = svc.create_dashboard(
-        "Alice", "personal", "Alice", "Dash", template_id=t["id"], subject_id=contact["id"]
+        "Alice", "Alice", "Dash", template_id=t["id"], subject_id=contact["id"]
     )
-    svc.set_subject("Alice", "personal", d["id"], None)
-    d = svc.get_dashboard("Alice", d["id"], "personal")
-    result = render_block(d, d["blocks"][0], "Alice", "member", False, "personal", "edit")
+    svc.set_subject("Alice", d["id"], None)
+    d = svc.get_dashboard("Alice", d["id"])
+    result = render_block(d, d["blocks"][0], "Alice", "member", False, "edit")
     assert result.ok is False
     assert result.locked_reason == "no_subject"
 
@@ -548,9 +462,9 @@ def test_set_subject_then_detach_stops_future_sync(users):
     t = tmpl_svc.create_template(
         {"label": "Detachable", "blocks": [{"type": "top3_tasks", "config": {}}]}, owner="Alice"
     )
-    d = svc.create_dashboard("Alice", "personal", "Alice", "Dash", template_id=t["id"])
+    d = svc.create_dashboard("Alice", "Alice", "Dash", template_id=t["id"])
 
-    detached = svc.detach_template("Alice", "personal", d["id"])
+    detached = svc.detach_template("Alice", d["id"])
     assert detached["template_id"] is None
     assert len(detached["blocks"]) == 1  # kept as-is, now independent
 
@@ -558,7 +472,7 @@ def test_set_subject_then_detach_stops_future_sync(users):
     tmpl_svc.update_template(
         t["id"], {"blocks": [*t["blocks"], {"type": "due_today", "config": {}}]}
     )
-    found = svc.find_dashboard("Alice", "member", False, "personal", d["id"])
+    found = svc.find_dashboard("Alice", "member", False, d["id"])
     assert len(found["dashboard"]["blocks"]) == 1
 
 
@@ -567,12 +481,11 @@ def test_set_subject_then_detach_stops_future_sync(users):
 # ---------------------------------------------------------------------------
 
 
-def _ctx(viewer="Alice", config=None, workspace="personal", is_admin=False, owner="Alice"):
+def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
     return BlockRenderCtx(
         viewer=viewer,
         viewer_role="member",
         is_admin=is_admin,
-        workspace=workspace,
         config=config or {},
         dashboard_owner=owner,
     )

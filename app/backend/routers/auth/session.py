@@ -48,11 +48,11 @@ class DemoLoginRequest(BaseModel):
 @router.get("/status")
 def registration_status(_rl: None = Depends(_status_limit)):
     """Public endpoint — lets the login page (and the app shell) know if
-    self-registration is open and whether this is a public demo instance."""
-    runtime = auth_service.get_system_settings()
-    allow = runtime.get("allow_open_registration", settings.allow_open_registration)
+    self-registration is open (only for the very first account — everyone
+    after that is added by an admin) and whether this is a public demo
+    instance."""
     return {
-        "registration_open": auth_service.user_count() == 0 or allow,
+        "registration_open": auth_service.user_count() == 0,
         "demo_mode": settings.demo_mode,
     }
 
@@ -67,11 +67,7 @@ def register(
 ):
     is_first_user = auth_service.user_count() == 0
 
-    # Runtime setting (admin-toggleable via UI) takes precedence over the env var
-    runtime = auth_service.get_system_settings()
-    allow_open = runtime.get("allow_open_registration", settings.allow_open_registration)
-
-    if not is_first_user and not allow_open:
+    if not is_first_user:
         # Allow cookie-based admin auth as well
         admin_token = request.cookies.get(_COOKIE)
         if not admin_token and credentials:
@@ -100,22 +96,16 @@ def register(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    if is_first_user:
-        auth_service.update_user(user["id"], {"workspaces": ["personal", "business"]})
-        user["workspaces"] = ["personal", "business"]
     token = auth_service.create_token(user)
     _set_auth_cookie(response, token, auth_service.get_effective_session_minutes())
     effective = get_effective_disabled(
-        user.get("feature_role", "member"),
-        user.get("disabled_modules", []),
-        "personal",
+        user.get("feature_role", "member"), user.get("disabled_modules", [])
     )
     return {
         "id": user["id"],
         "name": user["name"],
         "role": user["role"],
         "disabled_modules": effective,
-        "workspaces": user.get("workspaces", ["personal"]),
         "timezone": user.get("timezone", "UTC"),
         "accent_color": user.get("accent_color"),
         "dark_mode": user.get("dark_mode", "system"),
@@ -194,21 +184,18 @@ def demo_login(req: DemoLoginRequest, response: Response, _rl: None = Depends(_d
     from routers.setup import SetupRequest, setup_user
 
     setup_user(
-        SetupRequest(priority_order=_DEMO_PRIORITIES, timezone=req.timezone, profile="personal"),
+        SetupRequest(priority_order=_DEMO_PRIORITIES, timezone=req.timezone),
         current_user=user,
     )
 
     effective = get_effective_disabled(
-        user.get("feature_role", "member"),
-        user.get("disabled_modules", []),
-        "personal",
+        user.get("feature_role", "member"), user.get("disabled_modules", [])
     )
     return {
         "id": user["id"],
         "name": user["name"],
         "role": user["role"],
         "disabled_modules": effective,
-        "workspaces": user.get("workspaces", ["personal"]),
         "timezone": user.get("timezone", "UTC"),
         "accent_color": user.get("accent_color"),
         "dark_mode": user.get("dark_mode", "system"),
@@ -224,16 +211,13 @@ def _login_response(user: dict) -> dict:
     pulled out so both call sites stay byte-for-byte identical rather than
     two hand-copied dicts drifting apart."""
     effective = get_effective_disabled(
-        user.get("feature_role", "member"),
-        user.get("disabled_modules", []),
-        "personal",
+        user.get("feature_role", "member"), user.get("disabled_modules", [])
     )
     return {
         "id": user["id"],
         "name": user["name"],
         "role": user["role"],
         "disabled_modules": effective,
-        "workspaces": user.get("workspaces", ["personal"]),
         "timezone": user.get("timezone", "UTC"),
         "accent_color": user.get("accent_color"),
         "dark_mode": user.get("dark_mode", "system"),

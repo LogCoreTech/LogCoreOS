@@ -16,7 +16,7 @@ LogCore OS gives you a private command centre for your life:
 - **Household hub** — shared tasks and events across everyone in your home
 - **Push notifications** for daily task digests, overdue reminders, and weekly reviews
 - **PWA** — installs on your phone and desktop like a native app
-- **Multi-user** — one server supports a whole household or small team
+- **Multi-user** — one server supports a whole household
 
 All your data lives as readable files on your own server. No third-party cloud. No vendor lock-in.
 
@@ -80,6 +80,7 @@ bash launch.sh --install-deps   # install any missing deps, then launch
 bash launch.sh --skip-build     # restart only (skip npm build if nothing changed)
 bash launch.sh --reconfigure    # reset docker/.env and start fresh
 bash launch.sh --tunnel-token <token>   # set/replace the Cloudflare Tunnel token
+bash launch.sh --with-n8n              # also run the optional n8n workflow-automation container (off by default)
 ```
 
 ---
@@ -92,16 +93,13 @@ We handle setup, updates, backups, and uptime — you just use the app.
 
 > Hosted plans coming soon. [logcoretech.com](https://logcoretech.com)
 
-For businesses that want custom n8n workflows built and maintained on top of their instance, we
-also offer automation retainer plans. See [logcoretech.com/pricing](https://logcoretech.com/pricing).
-
 ---
 
 ## Your Data
 
 All your data is stored as Markdown and JSON files in the `brain/` folder on your server. It is human-readable, portable, and not tied to this app.
 
-You can export your Brain at any time from **Admin → Export** as a zip file. The files work with any AI — Claude, GPT, Ollama, or anything else. Your context comes with you wherever you go.
+You can export your Brain at any time from **Settings → Account → Export** as a zip file. The files work with any AI — Claude, GPT, Ollama, or anything else. Your context comes with you wherever you go.
 
 ---
 

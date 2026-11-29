@@ -55,10 +55,10 @@ def test_restore_moves_file_and_tags_back(user_brain):
 
     from services import trash_service
 
-    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []}, "personal")
+    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []})
     entry = next(e for e in entries if e["original_id"] == DATE)
 
-    restored = trash_handlers.restore(USER, "personal", entry)
+    restored = trash_handlers.restore(USER, entry)
     assert restored["date"] == DATE
     assert restored["content"] == "Dear diary..."
 
@@ -74,14 +74,14 @@ def test_restore_conflict_raises_when_entry_already_exists(user_brain):
 
     from services import trash_service
 
-    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []}, "personal")
+    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []})
     entry = next(e for e in entries if e["original_id"] == DATE)
 
     upsert_entry(USER, DATE, "A new entry written before the restore")
 
     with pytest.raises(ValueError):
-        trash_handlers.restore(USER, "personal", entry)
+        trash_handlers.restore(USER, entry)
 
 
 def test_access_check_always_true():
-    assert trash_handlers.access_check({"name": USER}, "personal", {}) is True
+    assert trash_handlers.access_check({"name": USER}, {}) is True

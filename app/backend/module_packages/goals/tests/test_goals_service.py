@@ -175,12 +175,12 @@ def test_delete_with_delete_linked_tasks_true_deletes_them(brain):
 
 def test_manual_goal_with_no_children_is_binary(user, brain):
     g = _mk("Plain")
-    progress = goals_service.compute_progress(USER, g, "personal", user)
+    progress = goals_service.compute_progress(USER, g, user)
     assert progress == {"source": "manual", "pct": 0, "current": None, "target": None}
 
     goals_service.update_goal(USER, g["id"], {"status": "done"})
     g_done = goals_service.get_goal(USER, g["id"])
-    progress = goals_service.compute_progress(USER, g_done, "personal", user)
+    progress = goals_service.compute_progress(USER, g_done, user)
     assert progress["pct"] == 100
 
 
@@ -194,7 +194,7 @@ def test_rollup_is_weighted_average_of_children(user, brain):
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["source"] == "rollup"
     assert progress["pct"] == 50  # (100 + 0) / 2
 
@@ -216,7 +216,7 @@ def test_metric_wins_over_rollup_when_both_present(user, brain):
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["source"] == "metric"
     assert progress["pct"] == 50  # 5/10, NOT the linked task's 100%
 
@@ -228,7 +228,7 @@ def test_manual_metric_uses_latest_logged_value(brain):
     fresh = goals_service.get_goal(USER, g["id"])
     assert fresh["metric"]["history"][-1]["value"] == 90
 
-    progress = goals_service.compute_progress(USER, fresh, "personal", {"name": USER})
+    progress = goals_service.compute_progress(USER, fresh, {"name": USER})
     assert progress["pct"] == round(90 * 100 / 200)
 
 
@@ -236,13 +236,13 @@ def test_manual_metric_pct_clamps_at_100_when_current_exceeds_target(brain):
     g = _mk("Overshot goal", metric={"provider": "manual", "config": {"target_value": 150}})
     goals_service.log_manual_value(USER, g["id"], 160, when="2026-01-01")
     fresh = goals_service.get_goal(USER, g["id"])
-    progress = goals_service.compute_progress(USER, fresh, "personal", {"name": USER})
+    progress = goals_service.compute_progress(USER, fresh, {"name": USER})
     assert progress["pct"] == 100
 
 
 def test_unknown_metric_provider_degrades_to_zero_not_crash(user, brain):
     g = _mk("Broken metric", metric={"provider": "not:a-real-provider", "config": {}})
-    progress = goals_service.compute_progress(USER, g, "personal", user)
+    progress = goals_service.compute_progress(USER, g, user)
     assert progress == {"source": "metric", "current": 0, "target": None, "pct": 0}
 
 
@@ -311,7 +311,7 @@ def test_recurring_linked_task_contributes_completion_rate_not_binary(user, brai
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["source"] == "rollup"
     # 15 entries in a 30-day window = 50%, and it's the ONLY child, so the
     # rollup average equals that rate directly.
@@ -335,7 +335,7 @@ def test_recurring_linked_task_with_no_completions_contributes_zero(user, brain)
     )
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["source"] == "rollup"
     assert progress["pct"] == 0
 
@@ -350,7 +350,7 @@ def test_non_recurring_linked_task_still_uses_binary_contribution(user, brain):
     task_service.update_task(USER, t["id"], {"status": "done"})
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["pct"] == 100
 
 
@@ -376,7 +376,7 @@ def test_recurring_task_not_counting_toward_goal_is_excluded_from_rollup(user, b
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     # Excluded task is the only child, so nothing contributes to the rollup —
     # falls back to the manual pending/done toggle instead.
     assert progress["source"] == "manual"
@@ -414,7 +414,7 @@ def test_recurring_rollup_excludes_missed_log_entries(user, brain):
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["source"] == "rollup"
     # 15 of 30 are "completed" — same 50% a pre-status-field log with 15
     # entries would have produced, confirming "missed" entries are excluded
@@ -455,7 +455,7 @@ def test_recurring_rollup_mixed_completed_missed_and_legacy_entries(user, brain)
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["source"] == "rollup"
     # 10 "completed" + 10 legacy (counts) = 20 of 30 = ~67%
     assert progress["pct"] == round(20 * 100 / 30)
@@ -486,7 +486,7 @@ def test_recurring_task_default_missing_field_still_counts(user, brain):
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])
-    progress = goals_service.compute_progress(USER, root_fresh, "personal", user, goals)
+    progress = goals_service.compute_progress(USER, root_fresh, user, goals)
     assert progress["source"] == "rollup"
     assert progress["pct"] == 0
 
@@ -524,7 +524,7 @@ def test_create_goal_with_tags_registers_vocabulary(brain):
 
     g = _mk("Tagged goal", tags=["urgent", "q3"])
     assert g["tags"] == ["urgent", "q3"]
-    assert tags_service.get_tags(USER, "personal") == ["urgent", "q3"]
+    assert tags_service.get_tags(USER) == ["urgent", "q3"]
 
 
 def test_update_goal_tags_registers_new_vocabulary_entries(brain):
@@ -532,4 +532,4 @@ def test_update_goal_tags_registers_new_vocabulary_entries(brain):
 
     g = _mk("Plain goal")
     goals_service.update_goal(USER, g["id"], {"tags": ["new-tag"]})
-    assert "new-tag" in tags_service.get_tags(USER, "personal")
+    assert "new-tag" in tags_service.get_tags(USER)

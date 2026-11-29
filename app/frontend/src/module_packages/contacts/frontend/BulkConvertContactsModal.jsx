@@ -12,8 +12,8 @@ import useScrollLock from '../../../lib/useScrollLock'
 // action. `contacts` is pre-filtered by the caller to the eligible set
 // (the viewer's own personal, non-self contacts) — this component doesn't
 // re-derive eligibility itself.
-export default function BulkConvertContactsModal({ contacts, workspace, onClose, onDone }) {
-  const poolLabel = workspace === 'business' ? 'Team' : 'Household'
+export default function BulkConvertContactsModal({ contacts, onClose, onDone }) {
+  const poolLabel = 'Household'
   const [selected, setSelected] = useState(() => new Set(contacts.map(c => c.id)))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

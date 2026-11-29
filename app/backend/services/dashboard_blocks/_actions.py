@@ -40,31 +40,29 @@ def _resolve_record_title(ctx: BlockRenderCtx, module: str, record_id: str) -> s
     try:
         if module == "tasks":
             target = scoped_target(ctx)
-            task = task_service.get_task(target, record_id, ctx.workspace) if target else None
+            task = task_service.get_task(target, record_id) if target else None
             return task.get("title") if task else None
         if module == "contacts":
             found = contacts_service.find_contact(
-                ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, record_id
+                ctx.viewer, ctx.viewer_role, ctx.is_admin, record_id
             )
             return found[1].get("name") if found else None
         if module == "assets":
             found = assets_service.find_asset(
-                ctx.viewer, ctx.workspace, record_id, ctx.is_admin, viewer_role=ctx.viewer_role
+                ctx.viewer, record_id, ctx.is_admin, viewer_role=ctx.viewer_role
             )
             return found["asset"].get("name") if found else None
         if module == "calendar":
             target = scoped_target(ctx)
-            event = events_service.get_event(target, record_id, ctx.workspace) if target else None
+            event = events_service.get_event(target, record_id) if target else None
             return event.get("title") if event else None
         if module == "notes":
             found = notes_service.find_note_store(
-                ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, record_id
+                ctx.viewer, ctx.viewer_role, ctx.is_admin, record_id
             )
             return record_id.rsplit("/", 1)[-1] if found else None
         if module == "finance":
-            found = finance_service.find_book(
-                ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, record_id
-            )
+            found = finance_service.find_book(ctx.viewer, ctx.viewer_role, ctx.is_admin, record_id)
             return found[1].get("name") if found else None
         if module == "automations":
             target = scoped_target(ctx)
@@ -72,7 +70,7 @@ def _resolve_record_title(ctx: BlockRenderCtx, module: str, record_id: str) -> s
             return wf.get("name") if wf else None
         if module == "dashboard":
             found = dashboards_service.find_dashboard(
-                ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, record_id
+                ctx.viewer, ctx.viewer_role, ctx.is_admin, record_id
             )
             return found["dashboard"].get("name") if found else None
     except Exception:
@@ -106,7 +104,7 @@ def resolve_status_button(ctx: BlockRenderCtx) -> BlockRenderResult:
         target = scoped_target(ctx)
         if not task_id or target is None:
             return BlockRenderResult(ok=False, locked_reason="not_found")
-        task = task_service.get_task(target, task_id, ctx.workspace)
+        task = task_service.get_task(target, task_id)
         if task is None:
             return BlockRenderResult(ok=False, locked_reason="not_found")
         return BlockRenderResult(
@@ -125,9 +123,7 @@ def resolve_status_button(ctx: BlockRenderCtx) -> BlockRenderResult:
         contact_id = ctx.config.get("contact_id")
         if not contact_id:
             return BlockRenderResult(ok=False, locked_reason="not_found")
-        found = contacts_service.find_contact(
-            ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, contact_id
-        )
+        found = contacts_service.find_contact(ctx.viewer, ctx.viewer_role, ctx.is_admin, contact_id)
         if found is None:
             return BlockRenderResult(ok=False, locked_reason="no_access")
         _store_user, contact, _access = found
@@ -157,7 +153,7 @@ def resolve_status_button(ctx: BlockRenderCtx) -> BlockRenderResult:
         if not asset_id:
             return BlockRenderResult(ok=False, locked_reason="not_found")
         found = assets_service.find_asset(
-            ctx.viewer, ctx.workspace, asset_id, ctx.is_admin, viewer_role=ctx.viewer_role
+            ctx.viewer, asset_id, ctx.is_admin, viewer_role=ctx.viewer_role
         )
         if found is None:
             return BlockRenderResult(ok=False, locked_reason="no_access")

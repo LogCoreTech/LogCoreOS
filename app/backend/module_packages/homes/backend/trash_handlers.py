@@ -15,20 +15,20 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     return home.get("name") or "Untitled home", "Homes"
 
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     home = entry["payload"]
-    if any(h["id"] == home["id"] for h in list_homes(store_user, workspace)):
+    if any(h["id"] == home["id"] for h in list_homes(store_user)):
         raise ValueError("A home with this ID already exists — it may have already been restored.")
 
     def _add(store: dict) -> dict:
         store.setdefault("homes", []).append(home)
         return store
 
-    update_json(homes_path(store_user, workspace), _add, default={"homes": []})
+    update_json(homes_path(store_user), _add, default={"homes": []})
     return home
 
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """list_trash_for_user() only ever reads from the caller's own store or
     an enabled (admin-only) pool's store (see trash_service.py), and a home
     has no finer per-item permission than that — every entry that reaches

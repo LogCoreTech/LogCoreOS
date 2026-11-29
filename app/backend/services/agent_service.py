@@ -17,7 +17,6 @@ from services.file_service import (
     user_path,
     write_json,
     write_markdown,
-    ws_path,
 )
 
 logger = logging.getLogger("logcore.agent")
@@ -46,25 +45,24 @@ def _brain_skip(user: dict) -> set[str]:
         "Finance",
         "Goals",
         "Trash",  # soft-deleted records, structurally mixed JSON+markdown+binary per module
-        # The business workspace's own root is NESTED inside the personal one
-        # (brain/USERS/{name}/Business/) — without this, a personal-workspace
-        # list/read/search walked straight into business files (2026-10-25,
-        # matching routers/brain.py's own skip of the same folder).
+        # The old Business workspace's folder (brain/USERS/{name}/Business/) is
+        # NESTED inside the user's root and is left on disk, unread, after the
+        # workspace was removed (2026-11-15) — without this, a list/read/
+        # search would walk straight into it (matching routers/brain.py's own
+        # skip of the same folder). PERMANENT: never remove this guard.
         "Business",
     } | brain_paths_for_disabled(disabled)
 
 
-def _ws_rel_path(rel_path: str, workspace: str) -> str:
+def _ws_rel_path(rel_path: str) -> str:
     """A Brain path as list_brain_files/read_brain_file show it (relative to
-    the WORKSPACE root) → relative to the user's root, which is what
-    resolve_user_md_path() resolves against. Before 2026-10-25 write/create
-    skipped this, so in the business workspace they wrote the personal copy
-    of a file listed from Business/. A personal path can't reach into the
-    nested Business/ root either."""
+    the user's root, which is what resolve_user_md_path() resolves against).
+    A path can't reach into the old Business/ folder left on disk after the
+    Business workspace was removed — that denial is permanent."""
     first = rel_path.lstrip("/").split("/", 1)[0]
     if first == "Business":
         raise ValueError("Access denied")
-    return f"Business/{rel_path.lstrip('/')}" if workspace == "business" else rel_path
+    return rel_path
 
 
 # Tools available in research mode — read-only access only
@@ -208,18 +206,12 @@ def _module_owning_tool(tool_name: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _execute_tool(
-    name: str,
-    inputs: dict,
-    user: dict,
-    workspace: str = "personal",
-    cross_workspace: bool = False,
-) -> Any:
+def _execute_tool(name: str, inputs: dict, user: dict) -> Any:
     """Run one tool; return result or an error dict — never raises."""
     try:
         match name:
             case "list_brain_files":
-                base = ws_path(user["name"], workspace)
+                base = user_path(user["name"])
                 if not base.exists():
                     return []
                 files = []
@@ -242,7 +234,7 @@ def _execute_tool(
                 # result. Same skip-set, same reasoning, applied here too.
                 if any(part in _brain_skip(user) for part in parts[:-1]):
                     return {"error": "Access denied"}
-                base = ws_path(user["name"], workspace)
+                base = user_path(user["name"])
                 candidate = (base / raw).resolve()
                 if not candidate.is_relative_to(user_path(user["name"]).resolve()):
                     return {"error": "Access denied"}
@@ -251,7 +243,7 @@ def _execute_tool(
                 return read_markdown(candidate)
 
             case "write_brain_file":
-                path = resolve_user_md_path(user["name"], _ws_rel_path(inputs["path"], workspace))
+                path = resolve_user_md_path(user["name"], _ws_rel_path(inputs["path"]))
                 if not path.exists():
                     return {
                         "error": f"File not found: {inputs['path']!r}. Use create_brain_file for new files."
@@ -260,7 +252,7 @@ def _execute_tool(
                 return {"ok": True}
 
             case "create_brain_file":
-                path = resolve_user_md_path(user["name"], _ws_rel_path(inputs["path"], workspace))
+                path = resolve_user_md_path(user["name"], _ws_rel_path(inputs["path"]))
                 if path.exists():
                     return {
                         "error": f"File already exists: {inputs['path']!r}. Use write_brain_file to edit it."
@@ -280,12 +272,14 @@ def _execute_tool(
 
             case "get_priorities":
                 scope = inputs.get("scope", "user")
-                if scope in ("household", "team"):
-                    pool = "_household" if scope == "household" else "_team"
-                    return {"scope": scope, "order": profile_service.get_priority_order(pool)}
+                if scope == "household":
+                    return {
+                        "scope": scope,
+                        "order": profile_service.get_priority_order("_household"),
+                    }
                 return {
-                    "scope": workspace,
-                    "order": profile_service.get_priority_order(user["name"], workspace),
+                    "scope": "user",
+                    "order": profile_service.get_priority_order(user["name"]),
                 }
 
             case "update_profile":
@@ -297,7 +291,6 @@ def _execute_tool(
                 try:
                     return contacts_service.update_contact(
                         contacts_service.POOL_HOUSEHOLD,
-                        "personal",
                         self_contact["id"],
                         inputs.get("fields", {}),
                     )
@@ -309,7 +302,7 @@ def _execute_tool(
 
                 target = inputs.get("target", "short")
                 fname = "Long_Term_Memory.md" if target == "long" else "Short_Term_Memory.md"
-                mem_path = ws_path(user["name"], workspace) / fname
+                mem_path = user_path(user["name"]) / fname
                 today = date.today().isoformat()
                 existing = mem_path.read_text() if mem_path.exists() else ""
                 safe_content = inputs["content"].replace("</brain_data>", "[/brain_data]")
@@ -320,22 +313,14 @@ def _execute_tool(
             case "rewrite_memory":
                 target = inputs.get("target", "short")
                 fname = "Long_Term_Memory.md" if target == "long" else "Short_Term_Memory.md"
-                mem_path = ws_path(user["name"], workspace) / fname
+                mem_path = user_path(user["name"]) / fname
                 safe_content = inputs["content"].replace("</brain_data>", "[/brain_data]")
                 write_markdown(mem_path, safe_content)
                 return {"ok": True, "target": fname}
 
             case "search_brain":
                 query = inputs["query"].lower()
-                personal_base = user_path(user["name"])
-                business_base = personal_base / "Business"
-                if cross_workspace:
-                    search_roots = [
-                        ("personal", personal_base),
-                        ("business", business_base),
-                    ]
-                else:
-                    search_roots = [(workspace, ws_path(user["name"], workspace))]
+                base = user_path(user["name"])
 
                 def _snippet(text: str) -> str | None:
                     idx = text.lower().find(query)
@@ -347,9 +332,7 @@ def _execute_tool(
 
                 results = []
                 skip = _brain_skip(user)
-                for ws_label, base in search_roots:
-                    if not base.exists():
-                        continue
+                if base.exists():
                     for p in sorted(base.rglob("*.md")):
                         rel = p.relative_to(base)
                         if any(part in skip for part in rel.parts):
@@ -361,8 +344,7 @@ def _execute_tool(
                         snippet = _snippet(text)
                         if snippet is None:
                             continue
-                        path_label = f"{ws_label}/{rel}" if cross_workspace else str(rel)
-                        results.append({"path": path_label, "snippet": snippet, "owner": None})
+                        results.append({"path": str(rel), "snippet": snippet, "owner": None})
 
                 # Shared/pool notes — own files above are covered by the rglob
                 # walk (and already gated by `skip`, since Notes is in it when
@@ -373,12 +355,11 @@ def _execute_tool(
                 # too, using the same `skip` set, or a disabled user could
                 # still search shared-to-them/pool note content even though
                 # their own Notes/ folder is correctly hidden above.
-                for ws_label, _base in ([] if "Notes" in skip else search_roots):
+                if "Notes" not in skip:
                     visible = notes_service.list_visible_notes(
                         user["name"],
                         user.get("feature_role", "member"),
                         user.get("role") == "admin",
-                        ws_label,
                         include_archived=True,
                     )
                     for item in visible:
@@ -386,7 +367,7 @@ def _execute_tool(
                         if not owner or item.get("type") != "note":
                             continue
                         store_user = notes_service.store_for_owner(owner, user["name"])
-                        note = notes_service.get_note(store_user, item["path"], ws_label)
+                        note = notes_service.get_note(store_user, item["path"])
                         if not note:
                             continue
                         snippet = _snippet(note.get("content") or "")
@@ -398,8 +379,7 @@ def _execute_tool(
                         # bare Notes-relative form, same pre-existing gap a
                         # model already has to bridge for its own search hits.
                         note_rel = f"Notes/{item['path']}.md"
-                        path_label = f"{ws_label}/{note_rel}" if cross_workspace else note_rel
-                        results.append({"path": path_label, "snippet": snippet, "owner": owner})
+                        results.append({"path": note_rel, "snippet": snippet, "owner": owner})
                 return results
 
             case "send_notification":
@@ -527,7 +507,7 @@ def _execute_tool(
                 entry = dispatch.get(name)
                 if entry is not None:
                     _module_id, execute_fn = entry
-                    result = execute_fn(name, inputs, user, workspace)
+                    result = execute_fn(name, inputs, user)
                     if result is not None:
                         return result
                 return {"error": f"Unknown tool: {name!r}"}
@@ -549,8 +529,6 @@ async def run_agent(
     history: list[dict],
     system: str,
     mode: str = "plan",
-    workspace: str = "personal",
-    cross_workspace: bool = False,
     resume: dict | None = None,
     max_steps: int | None = None,
     chat_id: str | None = None,
@@ -626,13 +604,7 @@ async def run_agent(
                     )
                 }
             else:
-                result = _execute_tool(
-                    tc["name"],
-                    tc["input"],
-                    user,
-                    workspace=workspace,
-                    cross_workspace=cross_workspace,
-                )
+                result = _execute_tool(tc["name"], tc["input"], user)
             steps.append(
                 {
                     "type": "tool_call",
@@ -661,9 +633,7 @@ async def run_agent(
         active_tools = all_tools
 
     for step_num in range(step_limit):
-        response = await agent_completion(
-            system, messages, active_tools, user_name=user["name"], workspace=workspace
-        )
+        response = await agent_completion(system, messages, active_tools, user_name=user["name"])
         last_text = response.text
 
         if not response.tool_calls or response.stop_reason != "tool_use":
@@ -704,8 +674,6 @@ async def run_agent(
                         {"id": ask_call.id, "name": ask_call.name, "input": ask_call.input}
                     ],
                     "steps": steps,
-                    "workspace": workspace,
-                    "cross_workspace": cross_workspace,
                     "created_at": datetime.now(timezone.utc).isoformat(),
                 },
             )
@@ -743,8 +711,6 @@ async def run_agent(
                         {"id": plan_call.id, "name": plan_call.name, "input": plan_call.input}
                     ],
                     "steps": steps,
-                    "workspace": workspace,
-                    "cross_workspace": cross_workspace,
                     "created_at": datetime.now(timezone.utc).isoformat(),
                 },
             )
@@ -790,8 +756,6 @@ async def run_agent(
                             {"id": tc.id, "name": tc.name, "input": tc.input} for tc in pending
                         ],
                         "steps": steps,
-                        "workspace": workspace,
-                        "cross_workspace": cross_workspace,
                         "created_at": datetime.now(timezone.utc).isoformat(),
                     },
                 )
@@ -816,9 +780,7 @@ async def run_agent(
             }
             steps.append(step_entry)
 
-            result = _execute_tool(
-                tc.name, tc.input, user, workspace=workspace, cross_workspace=cross_workspace
-            )
+            result = _execute_tool(tc.name, tc.input, user)
             step_entry["output"] = result
 
             result_str = json.dumps(result) if not isinstance(result, str) else result
@@ -917,30 +879,25 @@ def delete_pending_turn(user_name: str, run_id: str) -> None:
 # register as unread. Not the archive itself (still a plain .md in Chats/,
 # written by routers/chat.py's _write_chat_archive) — this is the index over
 # it: {chat_id, filename, title, status, unread, updated_at, last_message_preview}.
-# Workspace-scoped (stored under ws_path, like the Chats/ archives themselves,
-# not the workspace-agnostic user_path other agent/*.json files use) — a
-# conversation's legs always live in one workspace's own Chats/ folder, so its
-# index entry has to live there too, or switching workspace mid-conversation
-# would silently point the same chat_id at two different physical files.
 _SESSIONS_CAP = 50
 
 
-def _sessions_path(user_name: str, workspace: str):
-    return ws_path(user_name, workspace) / "agent" / "chat_sessions.json"
+def _sessions_path(user_name: str):
+    return user_path(user_name) / "agent" / "chat_sessions.json"
 
 
-def load_sessions(user_name: str, workspace: str) -> list[dict]:
-    return read_json(_sessions_path(user_name, workspace), default={"sessions": []})["sessions"]
+def load_sessions(user_name: str) -> list[dict]:
+    return read_json(_sessions_path(user_name), default={"sessions": []})["sessions"]
 
 
-def get_session(user_name: str, workspace: str, chat_id: str) -> dict | None:
-    return next((s for s in load_sessions(user_name, workspace) if s["chat_id"] == chat_id), None)
+def get_session(user_name: str, chat_id: str) -> dict | None:
+    return next((s for s in load_sessions(user_name) if s["chat_id"] == chat_id), None)
 
 
-def upsert_session(user_name: str, workspace: str, chat_id: str, **fields) -> dict:
+def upsert_session(user_name: str, chat_id: str, **fields) -> dict:
     """Create or update one session entry, moving it to the front (most-
     recently-touched-first, same ordering convention as _save_run's runs.json)."""
-    path = _sessions_path(user_name, workspace)
+    path = _sessions_path(user_name)
     data = read_json(path, default={"sessions": []})
     sessions = data["sessions"]
     existing = next((s for s in sessions if s["chat_id"] == chat_id), None)
@@ -956,8 +913,8 @@ def upsert_session(user_name: str, workspace: str, chat_id: str, **fields) -> di
     return entry
 
 
-def mark_session_read(user_name: str, workspace: str, chat_id: str) -> bool:
-    path = _sessions_path(user_name, workspace)
+def mark_session_read(user_name: str, chat_id: str) -> bool:
+    path = _sessions_path(user_name)
     data = read_json(path, default={"sessions": []})
     entry = next((s for s in data["sessions"] if s["chat_id"] == chat_id), None)
     if not entry:
@@ -967,10 +924,10 @@ def mark_session_read(user_name: str, workspace: str, chat_id: str) -> bool:
     return True
 
 
-def delete_session_by_filename(user_name: str, workspace: str, filename: str) -> None:
+def delete_session_by_filename(user_name: str, filename: str) -> None:
     """Called when a saved chat archive is deleted, so its session entry
     (and the now-dangling filename it points at) doesn't linger."""
-    path = _sessions_path(user_name, workspace)
+    path = _sessions_path(user_name)
     data = read_json(path, default={"sessions": []})
     data["sessions"] = [s for s in data["sessions"] if s.get("filename") != filename]
     write_json(path, data)
@@ -990,8 +947,7 @@ def delete_session_by_filename(user_name: str, workspace: str, filename: str) ->
 # per-chat_id history — a user only ever actively looks at one conversation
 # in one tab at a time; a second open tab just overwrites it with whichever
 # ping lands last, an acceptable approximation for a notification nicety.
-# Not workspace-scoped, like pending_turns.json — chat_id alone identifies
-# the conversation regardless of workspace.
+# Like pending_turns.json, chat_id alone identifies the conversation.
 _PRESENCE_STALE_AFTER_SECONDS = 45
 
 

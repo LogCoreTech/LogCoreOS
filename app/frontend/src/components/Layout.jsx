@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { useWorkspace } from '../lib/workspace'
 import { ALL_MODULES, getShortcutsForUser } from '../lib/constants'
 import { suggestions as sugApi, presence as presenceApi } from '../lib/api'
 import { finance as financeApi } from '../module_packages/finance/frontend/api'
@@ -51,10 +50,8 @@ function NotifBell() {
   const [open, setOpen] = useState(false)
   const panelRef = useRef(null)
   const navigate = useNavigate()
-  const { workspace, switchWorkspace } = useWorkspace()
 
-  // Navigation actions rendered as a View → button. open_inbox may need a
-  // workspace switch first (e.g. business inbox ping while in personal).
+  // Navigation actions rendered as a View → button.
   function navTarget(action) {
     if (action?.type === 'open_asset') return deepLinkUrl('assets', action.asset_id)
     if (action?.type === 'open_inbox') return `/automations?view=inbox&inbox=${action.inbox_id || ''}`
@@ -64,7 +61,7 @@ function NotifBell() {
     if (action?.type === 'open_chat') return deepLinkUrl('chat', action.chat_id)
     if (action?.type === 'open_settings') return '/settings'
     if (action?.type === 'open_mcp_access') return `/settings/account?mcp=${action.key_id || ''}`
-    if (action?.type === 'open_admin_integrations') return '/settings/admin/integrations'
+    if (action?.type === 'open_admin_mcp') return '/settings/admin/mcp'
     if (action?.type === 'notes_share') return null  // request → Accept/Decline, not a nav
     return null
   }
@@ -72,9 +69,6 @@ function NotifBell() {
   function openTarget(n) {
     markRead(n.id)
     setOpen(false)
-    if (n.action.type === 'open_inbox' && n.action.workspace && n.action.workspace !== workspace) {
-      switchWorkspace(n.action.workspace)
-    }
     navigate(navTarget(n.action))
   }
 
@@ -220,10 +214,8 @@ function NotifBell() {
 }
 
 export default function Layout() {
-  const { user, logout, refreshUser, demoMode } = useAuth()
-  const { workspace, switchWorkspace } = useWorkspace()
+  const { user, logout, demoMode } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
   const [showDrawer, setShowDrawer] = useState(false)
   const drawerCardRef = useRef(null)
   // Found 2026-09-05 while systematically checking every popup in the app —
@@ -235,38 +227,6 @@ export default function Layout() {
   useScrollLock(showDrawer)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('lc_sidebar') === 'collapsed')
   const [searchOpen, setSearchOpen] = useState(false)
-
-  const userWorkspaces = user?.workspaces || ['personal']
-  const hasMultipleWorkspaces = userWorkspaces.length > 1
-
-  // Auto-switch to first allowed workspace if current one isn't in the user's list.
-  // Deps use a joined string, not the raw array, so this only re-runs when the
-  // actual workspace *values* change, not on every render (userWorkspaces is a
-  // new array reference each render). switchWorkspace isn't memoized in
-  // workspace.jsx, so including it directly would defeat that and re-run this
-  // on every WorkspaceProvider render instead.
-  const userWorkspacesKey = userWorkspaces.join(',')
-  useEffect(() => {
-    if (userWorkspaces.length > 0 && !userWorkspaces.includes(workspace)) {
-      switchWorkspace(userWorkspaces[0])
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userWorkspacesKey, workspace])
-
-  // Re-fetch /me whenever workspace changes so disabled_modules reflects the new workspace.
-  // Also redirect to dashboard if the current page is restricted to the other workspace.
-  // Deliberately [workspace]-only: `user` is excluded because this effect calls
-  // refreshUser(), which updates `user` — including it would loop; `location.pathname`
-  // is excluded because this redirect check should only run on a workspace switch,
-  // not on every navigation.
-  useEffect(() => {
-    if (user) refreshUser()
-    const currentModule = ALL_MODULES.find(m => m.to && (m.to === '/' ? location.pathname === '/' : location.pathname.startsWith(m.to)))
-    if (currentModule?.workspace && currentModule.workspace !== workspace) {
-      navigate('/')
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace])
 
   function toggleSidebar() {
     const next = !collapsed
@@ -321,12 +281,11 @@ export default function Layout() {
 
   const disabledIds = new Set(user?.disabledModules || [])
   const visibleModules = ALL_MODULES.filter(m =>
-    m.nav !== false && m.to && !disabledIds.has(m.id) &&
-    (!m.workspace || m.workspace === workspace)
+    m.nav !== false && m.to && !disabledIds.has(m.id)
   )
 
-  // Shortcuts flow from the server-side user object — reactive to workspace + user changes
-  const shortcutModules = getShortcutsForUser(user, workspace)
+  // Shortcuts flow from the server-side user object — reactive to user changes
+  const shortcutModules = getShortcutsForUser(user)
     .map(id => ALL_MODULES.find(m => m.id === id))
     .filter(m => m && !disabledIds.has(m.id))
 
@@ -373,49 +332,11 @@ export default function Layout() {
           )}
         </div>
 
-        {/* Workspace toggle pill — only when user has multiple workspaces */}
-        {hasMultipleWorkspaces && !collapsed && (
-          <div className="flex gap-1 p-2 rounded-lg bg-charcoal-100 dark:bg-charcoal-800 mx-2 mt-2">
-            {userWorkspaces.map(w => (
-              <button
-                key={w}
-                onClick={() => switchWorkspace(w)}
-                className={`flex-1 py-1 rounded text-xs capitalize transition-colors ${
-                  workspace === w
-                    ? 'bg-white dark:bg-charcoal-700 shadow font-semibold text-charcoal-900 dark:text-charcoal-100'
-                    : 'text-charcoal-500 dark:text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200'
-                }`}
-              >
-                {w}
-              </button>
-            ))}
-          </div>
-        )}
-        {hasMultipleWorkspaces && collapsed && (
-          <div className="flex flex-col gap-1 px-1 mt-2">
-            {userWorkspaces.map(w => (
-              <button
-                key={w}
-                onClick={() => switchWorkspace(w)}
-                title={w}
-                aria-label={w}
-                className={`py-1 rounded text-[10px] capitalize transition-colors ${
-                  workspace === w
-                    ? 'bg-orange-500 text-white font-semibold'
-                    : 'text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200'
-                }`}
-              >
-                {w[0].toUpperCase()}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* Pinned — desktop counterpart to mobile's bottom-bar shortcuts
             (2026-08-18, owner: "pin favorite modules to the side bar on
             desktop just how mobile has its shortcuts"). Same underlying
             `shortcuts` data/settings page (Settings → Shortcuts, no longer
-            mobile-only) and the same 4-per-workspace cap — not a second,
+            mobile-only) and the same 4-shortcut cap — not a second,
             separate pin list. Skipped in collapsed mode: the full nav list
             right below is already a compact icon-only stack there, so a
             second icon-only subset on top would just duplicate it. This
@@ -598,25 +519,6 @@ export default function Layout() {
             <div className="flex justify-center -mt-3 mb-2">
               <div className="w-10 h-1 rounded-full bg-charcoal-200 dark:bg-charcoal-700" />
             </div>
-
-            {/* Workspace switcher — mobile */}
-            {hasMultipleWorkspaces && (
-              <div className="flex gap-1 mx-5 mb-4 p-1 rounded-lg bg-charcoal-100 dark:bg-charcoal-800">
-                {userWorkspaces.map(w => (
-                  <button
-                    key={w}
-                    onClick={() => { switchWorkspace(w); setShowDrawer(false) }}
-                    className={`flex-1 py-1.5 rounded text-xs capitalize font-medium transition-colors ${
-                      workspace === w
-                        ? 'bg-white dark:bg-charcoal-700 shadow text-charcoal-900 dark:text-charcoal-100'
-                        : 'text-charcoal-500 dark:text-charcoal-400'
-                    }`}
-                  >
-                    {w}
-                  </button>
-                ))}
-              </div>
-            )}
 
             <div className="grid grid-cols-3 gap-3 px-5 pb-4">
               {visibleModules.map(({ id, to, icon, label }) => (

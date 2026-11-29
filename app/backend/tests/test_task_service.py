@@ -96,7 +96,7 @@ def test_delete_task(user_brain):
 
     from services import trash_service
 
-    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []}, "personal")
+    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []})
     assert any(e["original_id"] == task["id"] and e["title"] == "Test Task" for e in entries)
 
 
@@ -257,7 +257,7 @@ def test_task_tags_default_empty_and_register_vocabulary(user_brain):
 
     task = task_service.add_task(USER, {**_make_task("Tagged"), "tags": ["urgent", "family"]})
     assert task["tags"] == ["urgent", "family"]
-    assert tags_service.get_tags(USER, "personal") == ["urgent", "family"]
+    assert tags_service.get_tags(USER) == ["urgent", "family"]
 
 
 def test_update_task_tags_registers_new_vocabulary_entries(user_brain):
@@ -265,7 +265,7 @@ def test_update_task_tags_registers_new_vocabulary_entries(user_brain):
 
     task = task_service.add_task(USER, _make_task("Plain"))
     task_service.update_task(USER, task["id"], {"tags": ["new-tag"]})
-    assert "new-tag" in tags_service.get_tags(USER, "personal")
+    assert "new-tag" in tags_service.get_tags(USER)
 
 
 def test_recurring_task_created_already_linked_defaults_to_not_counting(user_brain):

@@ -14,13 +14,11 @@ def resolve_note_embed(ctx: BlockRenderCtx) -> BlockRenderResult:
     path = ctx.config.get("path")
     if not path:
         return BlockRenderResult(ok=False, locked_reason="not_found")
-    found = notes_service.find_note_store(
-        ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, path
-    )
+    found = notes_service.find_note_store(ctx.viewer, ctx.viewer_role, ctx.is_admin, path)
     if found is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
     store_user, _access = found
-    note = notes_service.get_note(store_user, path, ctx.workspace)
+    note = notes_service.get_note(store_user, path)
     if note is None:
         return BlockRenderResult(ok=False, locked_reason="not_found")
     content = note.get("content", "")

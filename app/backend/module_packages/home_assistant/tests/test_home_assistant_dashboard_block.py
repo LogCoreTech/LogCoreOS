@@ -29,23 +29,14 @@ def users(brain):
     auth_service._revoked_jtis.clear()
 
 
-def _ctx(viewer="Alice", config=None, workspace="personal", is_admin=False, owner="Alice"):
+def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
     return BlockRenderCtx(
         viewer=viewer,
         viewer_role="member",
         is_admin=is_admin,
-        workspace=workspace,
         config=config or {},
         dashboard_owner=owner,
     )
-
-
-def test_non_personal_workspace_locks_not_found(users):
-    """This block is personal-workspace-only (workspace="personal" on its
-    BlockSpec); the resolver enforces that itself as its very first check."""
-    result = resolve_home_assistant_favourites(_ctx(workspace="team"))
-    assert result.ok is False
-    assert result.locked_reason == "not_found"
 
 
 def test_owner_scope_locks_no_access_for_non_owner_viewer(users):

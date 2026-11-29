@@ -270,8 +270,8 @@ def template_reference_count(tid: str) -> int:
     found = _find_template(tid)
     key = found[1].get("key") if found else None
     count = 0
-    for store_user, workspace in _all_stores():
-        for a in list_assets(store_user, workspace):
+    for store_user in _all_stores():
+        for a in list_assets(store_user):
             if a.get("template_id") == tid or (
                 key and not a.get("template_id") and a.get("template") == key
             ):
@@ -357,7 +357,7 @@ def share_template(owner: str, tid: str, shared_with: list[dict], by: str) -> di
         if "accepted" in s
     }
     prev_targets = {s.get("target") for s in (tmpl.get("shared_with") or [])}
-    valid_targets = {"team", "household"} | set(_load_features_roles())
+    valid_targets = {"household"} | set(_load_features_roles())
 
     cleaned = []
     new_targets = []
@@ -442,7 +442,7 @@ def _validate_value(fdef: dict, value: Any) -> Any:
     if ftype == "contact":
         # Stores a CRM contact id. No cross-store existence check — the UI
         # validates at pick time; stale ids render as "(contact)" (same
-        # tolerance as deals' linked_asset_ids).
+        # tolerance as elsewhere in the app).
         if not isinstance(value, str) or not value.strip() or len(value) > 64:
             raise ValueError(f"Field {key!r} must be a contact id")
         return value.strip()

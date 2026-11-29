@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from services.file_service import read_json, read_markdown, write_json, write_markdown, ws_path
+from services.file_service import read_json, read_markdown, user_path, write_json, write_markdown
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MAX_CONTENT_BYTES = 512_000
@@ -14,19 +14,19 @@ def _validate_date(date: str) -> None:
         raise ValueError("Date must be YYYY-MM-DD format")
 
 
-def _journal_root(user_name: str, workspace: str = "personal") -> Path:
-    return ws_path(user_name, workspace) / "Journal"
+def _journal_root(user_name: str) -> Path:
+    return user_path(user_name) / "Journal"
 
 
-def _entry_path(user_name: str, date: str, workspace: str = "personal") -> Path:
-    return _journal_root(user_name, workspace) / f"{date}.md"
+def _entry_path(user_name: str, date: str) -> Path:
+    return _journal_root(user_name) / f"{date}.md"
 
 
-def list_entries(user_name: str, workspace: str = "personal") -> list[dict]:
-    folder = _journal_root(user_name, workspace)
+def list_entries(user_name: str) -> list[dict]:
+    folder = _journal_root(user_name)
     if not folder.exists():
         return []
-    entry_tags = load_entry_tags(user_name, workspace)
+    entry_tags = load_entry_tags(user_name)
     entries = []
     for p in sorted(folder.iterdir(), key=lambda x: x.name, reverse=True):
         if p.is_file() and p.suffix == ".md" and _DATE_RE.match(p.stem):
@@ -43,15 +43,15 @@ def list_entries(user_name: str, workspace: str = "personal") -> list[dict]:
     return entries
 
 
-def get_entry(user_name: str, date: str, workspace: str = "personal") -> dict | None:
+def get_entry(user_name: str, date: str) -> dict | None:
     _validate_date(date)
-    path = _entry_path(user_name, date, workspace)
+    path = _entry_path(user_name, date)
     if not path.exists():
         return None
     return {
         "date": date,
         "content": read_markdown(path),
-        "tags": get_entry_tags(user_name, date, workspace),
+        "tags": get_entry_tags(user_name, date),
     }
 
 
@@ -66,60 +66,55 @@ def get_entry(user_name: str, date: str, workspace: str = "personal") -> dict | 
 # ---------------------------------------------------------------------------
 
 
-def _tags_file(user_name: str, workspace: str = "personal") -> Path:
-    return _journal_root(user_name, workspace) / "_tags.json"
+def _tags_file(user_name: str) -> Path:
+    return _journal_root(user_name) / "_tags.json"
 
 
-def load_entry_tags(user_name: str, workspace: str = "personal") -> dict[str, list[str]]:
-    return read_json(_tags_file(user_name, workspace), default={"tags": {}}).get("tags", {})
+def load_entry_tags(user_name: str) -> dict[str, list[str]]:
+    return read_json(_tags_file(user_name), default={"tags": {}}).get("tags", {})
 
 
-def get_entry_tags(user_name: str, date: str, workspace: str = "personal") -> list[str]:
-    return load_entry_tags(user_name, workspace).get(date, [])
+def get_entry_tags(user_name: str, date: str) -> list[str]:
+    return load_entry_tags(user_name).get(date, [])
 
 
-def set_entry_tags(
-    user_name: str, date: str, tags: list[str], workspace: str = "personal"
-) -> list[str]:
+def set_entry_tags(user_name: str, date: str, tags: list[str]) -> list[str]:
     _validate_date(date)
     clean = [t.strip() for t in (tags or []) if isinstance(t, str) and t.strip()]
-    current = load_entry_tags(user_name, workspace)
+    current = load_entry_tags(user_name)
     if clean:
         current[date] = clean
     else:
         current.pop(date, None)
-    write_json(_tags_file(user_name, workspace), {"tags": current})
+    write_json(_tags_file(user_name), {"tags": current})
     if clean:
         from services.tags_service import register_tags
 
-        register_tags(user_name, workspace, clean)
+        register_tags(user_name, clean)
     return clean
 
 
-def upsert_entry(user_name: str, date: str, content: str, workspace: str = "personal") -> dict:
+def upsert_entry(user_name: str, date: str, content: str) -> dict:
     _validate_date(date)
     if len(content.encode()) > _MAX_CONTENT_BYTES:
         raise ValueError("Entry content exceeds 500 KB limit")
-    write_markdown(_entry_path(user_name, date, workspace), content)
+    write_markdown(_entry_path(user_name, date), content)
     return {"date": date, "content": content}
 
 
-def delete_entry(
-    user_name: str, date: str, workspace: str = "personal", deleted_by: str = ""
-) -> bool:
+def delete_entry(user_name: str, date: str, deleted_by: str = "") -> bool:
     _validate_date(date)
-    path = _entry_path(user_name, date, workspace)
+    path = _entry_path(user_name, date)
     if not path.exists():
         return False
 
     from module_packages.journal.backend import trash_handlers
     from services import trash_service
 
-    tags = get_entry_tags(user_name, date, workspace)
+    tags = get_entry_tags(user_name, date)
     title, subtitle = trash_handlers.describe("journal_entry", {"date": date})
     trash_service.soft_delete(
         store_user=user_name,
-        workspace=workspace,
         module="journal",
         record_type="journal_entry",
         original_id=date,
@@ -130,5 +125,5 @@ def delete_entry(
         original_location={"tags": tags},
         move_path=path,
     )
-    set_entry_tags(user_name, date, [], workspace)
+    set_entry_tags(user_name, date, [])
     return True

@@ -4,7 +4,7 @@ import { admin as adminApi, features as featuresApi } from '../../../lib/api'
 import { contacts as contactsApi } from '../../../module_packages/contacts/frontend/api'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
 
-const BLANK_NEW_USER = { email: '', name: '', password: '', role: 'member', feature_role: 'guest', workspaces: ['personal'] }
+const BLANK_NEW_USER = { email: '', name: '', password: '', role: 'member', feature_role: 'guest' }
 
 export default function NewUser() {
   const navigate = useNavigate()
@@ -86,27 +86,6 @@ export default function NewUser() {
             {roles.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
           <p className="text-xs text-charcoal-400 mt-1">Controls which app features this user can see.</p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium mb-1">Workspace Access</label>
-          <div className="flex items-center gap-4">
-            {['personal', 'business'].map(ws => (
-              <label key={ws} className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={(newUser.workspaces || ['personal']).includes(ws)}
-                  onChange={() => {
-                    const cur = newUser.workspaces || ['personal']
-                    const next = cur.includes(ws) ? cur.filter(w => w !== ws) : [...cur, ws]
-                    if (next.length > 0) setNewUser(u => ({ ...u, workspaces: next }))
-                  }}
-                  className="accent-orange-500 w-4 h-4"
-                />
-                <span className="text-sm capitalize">{ws}</span>
-              </label>
-            ))}
-          </div>
         </div>
 
         <div>

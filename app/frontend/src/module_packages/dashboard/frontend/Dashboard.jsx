@@ -16,7 +16,6 @@ import { BLOCK_REGISTRY } from '../../../components/dashboard/blockRegistry'
 import { auth as authApi } from '../../../lib/api'
 import { dashboardTemplates as dashboardTemplatesApi, dashboards as dashboardsApi } from './api'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
 
@@ -28,8 +27,8 @@ function greeting() {
 // "Last opened dashboard" (2026-08-18, owner: "make it where that as long as
 // you reopen the module within [a window] it will go back to the last
 // opened dashboard instead of the default... make switching back and forth
-// easy") — same client-only, per-workspace localStorage-pointer shape
-// Chat.jsx's own "last opened chat" already established (lc_chat_last_id_*),
+// easy") — same client-only localStorage-pointer shape
+// Chat.jsx's own "last opened chat" already established (lc_chat_last_id),
 // just with an expiry added, which Chat's version doesn't need (it always
 // restores regardless of elapsed time). 30 minutes: long enough to survive
 // a real task-switch or a short break without snapping back to the
@@ -38,9 +37,7 @@ function greeting() {
 // adjust freely if a different window feels better in practice.
 const LAST_OPENED_WINDOW_MS = 30 * 60 * 1000
 
-function lastDashboardKey(ws) {
-  return `lc_dashboard_last_id_${ws}`
-}
+const LAST_DASHBOARD_KEY = 'lc_dashboard_last_id'
 
 // Bottom-stacked row for a newly added block at this breakpoint. Was
 // `y: Infinity` — JSON.stringify silently turns Infinity into null, so the
@@ -56,7 +53,6 @@ function nextY(blocks, breakpoint) {
 
 export default function Dashboard() {
   const { user, updateUserField } = useAuth()
-  const { workspace } = useWorkspace()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [items, setItems] = useState([])
@@ -98,7 +94,7 @@ export default function Dashboard() {
     setPendingLayouts(null)
   }, [])
 
-  // Deliberately depends on [workspace] ONLY, not idParam — the previous
+  // Deliberately runs ONCE on mount, not on idParam — the previous
   // version depended on both, and its own `setSearchParams(...)` call
   // mutated idParam, which is itself a dependency, guaranteeing a second
   // full run of this same effect on every single fresh load (loadList() +
@@ -114,14 +110,9 @@ export default function Dashboard() {
   // notice a URL change — see selectDashboard()/onDashboardCreated() below.
   //
   // This restructuring also closes two more owner reports in one pass:
-  // - A `?id=` left over from BEFORE a workspace switch is no longer
-  //   trusted blindly — it's checked against this workspace's own freshly
-  //   fetched `visibleIds` first, so a dashboard that only exists in the
-  //   other workspace gets replaced with a real one for the workspace
-  //   you're actually on now, instead of 404ing or hanging around stale.
-  //   A dashboard explicitly marked visible from both workspaces (the new
-  //   cross_workspace toggle) correctly stays selected either way, since
-  //   the server now includes it in `items` for both.
+  // - A stale `?id=` is no longer trusted blindly — it's checked against the
+  //   freshly fetched `visibleIds` first, so a dashboard that no longer
+  //   exists gets replaced with a real one instead of 404ing.
   // - The "last opened" pointer (see LAST_OPENED_WINDOW_MS above) is
   //   checked between a stale/absent URL id and the computed default.
   useEffect(() => {
@@ -142,7 +133,7 @@ export default function Dashboard() {
 
         if (!targetId) {
           try {
-            const raw = localStorage.getItem(lastDashboardKey(workspace))
+            const raw = localStorage.getItem(LAST_DASHBOARD_KEY)
             const stored = raw ? JSON.parse(raw) : null
             if (stored?.id && visibleIds.has(stored.id) && Date.now() - stored.savedAt < LAST_OPENED_WINDOW_MS) {
               targetId = stored.id
@@ -174,17 +165,17 @@ export default function Dashboard() {
     boot()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace])
+  }, [])
 
   // Persist "last opened" whenever the shown dashboard changes, for the
-  // window-limited restore above — mirrors Chat.jsx's identical per-workspace
+  // window-limited restore above — mirrors Chat.jsx's identical
   // localStorage-pointer effect (keyed on chatId there, current.id here).
   useEffect(() => {
     if (!current?.id) return
     try {
-      localStorage.setItem(lastDashboardKey(workspace), JSON.stringify({ id: current.id, savedAt: Date.now() }))
+      localStorage.setItem(LAST_DASHBOARD_KEY, JSON.stringify({ id: current.id, savedAt: Date.now() }))
     } catch { /* private-browsing/storage-full — just skip persistence */ }
-  }, [current?.id, workspace])
+  }, [current?.id])
 
   // Auto-refresh (owner ask, 2026-08-17): a block created elsewhere (e.g. a
   // task added from another tab/session) previously never appeared — and
@@ -340,9 +331,8 @@ export default function Dashboard() {
 
   async function setAsDefault() {
     if (!current) return
-    const defaults = { ...(user?.defaultDashboardId || {}), [workspace]: current.id }
-    await authApi.updateMe({ default_dashboard_id: defaults })
-    updateUserField('defaultDashboardId', defaults)
+    await authApi.updateMe({ default_dashboard_id: current.id })
+    updateUserField('defaultDashboardId', current.id)
   }
 
   const todayDate = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
@@ -371,7 +361,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div key={workspace} className="w-full max-w-5xl mx-auto space-y-4">
+    <div className="w-full max-w-5xl mx-auto space-y-4">
       <PullToRefreshIndicator {...pull} />
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
@@ -489,8 +479,6 @@ export default function Dashboard() {
         <DashboardSettingsModal
           dashboard={current}
           isOwner={isOwner}
-          user={user}
-          workspace={workspace}
           onClose={() => setShowSettings(false)}
           onSaved={async () => { await loadCurrent(current.id, { resetEditing: false }); setShowSettings(false) }}
           onShare={() => { setShowSettings(false); setShowAccess(true) }}

@@ -41,11 +41,7 @@ function Portal({ children }) {
   return createPortal(children, document.body)
 }
 
-export async function poolTaskApi(workspace) {
-  if (workspace === 'business') {
-    const { team } = await import('../../team/frontend/api')
-    return team
-  }
+export async function poolTaskApi() {
   const { shared } = await import('../../household/frontend/api')
   return shared
 }
@@ -56,10 +52,10 @@ export async function poolTaskApi(workspace) {
  * subgoal reopens THIS SAME modal on it (via onOpenGoal, handled by the
  * parent Goals.jsx re-setting goalId) rather than nesting DOM.
  *
- * Props: goalId (null = create mode), categories, workspace, onClose,
+ * Props: goalId (null = create mode), categories, onClose,
  * onChanged, onOpenGoal(goalId), parentId (create-a-subgoal preset), pool
  */
-export default function GoalModal({ goalId, categories, workspace, onClose, onChanged, onOpenGoal, parentId, pool = false }) {
+export default function GoalModal({ goalId, categories, onClose, onChanged, onOpenGoal, parentId, pool = false }) {
   const [detail, setDetail] = useState(null)
   const [loading, setLoading] = useState(!!goalId)
   const [editing, setEditing] = useState(!goalId)
@@ -221,7 +217,7 @@ export default function GoalModal({ goalId, categories, workspace, onClose, onCh
 
   async function linkExistingTask() {
     if (!linkTaskId) return
-    const api = pool ? await poolTaskApi(workspace) : (await import('../../tasks/frontend/api')).tasks
+    const api = pool ? await poolTaskApi() : (await import('../../tasks/frontend/api')).tasks
     await api.update(linkTaskId, { goal_id: goalId })
     setShowTaskLink(false)
     setLinkTaskId(null)
@@ -230,14 +226,14 @@ export default function GoalModal({ goalId, categories, workspace, onClose, onCh
   }
 
   async function unlinkTask(taskId) {
-    const api = pool ? await poolTaskApi(workspace) : (await import('../../tasks/frontend/api')).tasks
+    const api = pool ? await poolTaskApi() : (await import('../../tasks/frontend/api')).tasks
     await api.update(taskId, { goal_id: null })
     await load()
     onChanged()
   }
 
   async function toggleTaskCounts(taskId, current) {
-    const api = pool ? await poolTaskApi(workspace) : (await import('../../tasks/frontend/api')).tasks
+    const api = pool ? await poolTaskApi() : (await import('../../tasks/frontend/api')).tasks
     await api.update(taskId, { counts_toward_goal: !current })
     await load()
     onChanged()
@@ -482,7 +478,7 @@ export default function GoalModal({ goalId, categories, workspace, onClose, onCh
               </div>
 
               {showTaskLink && (
-                <TaskLinkPicker pool={pool} workspace={workspace} value={linkTaskId} onChange={setLinkTaskId} onLink={linkExistingTask} onCancel={() => { setShowTaskLink(false); setLinkTaskId(null) }} />
+                <TaskLinkPicker pool={pool} value={linkTaskId} onChange={setLinkTaskId} onLink={linkExistingTask} onCancel={() => { setShowTaskLink(false); setLinkTaskId(null) }} />
               )}
 
               <div className="flex justify-between pt-2 border-t border-charcoal-100 dark:border-charcoal-800">
@@ -497,7 +493,6 @@ export default function GoalModal({ goalId, categories, workspace, onClose, onCh
               goalId={null}
               parentId={goalId}
               pool={pool}
-              workspace={workspace}
               categories={categories}
               onClose={() => setShowSubgoalCreate(false)}
               onChanged={() => { onChanged(); load() }}
@@ -508,7 +503,6 @@ export default function GoalModal({ goalId, categories, workspace, onClose, onCh
           {showTaskCreate && (
             <PoolAwareTaskCreateModal
               pool={pool}
-              workspace={workspace}
               goalId={goalId}
               categories={categories}
               onClose={() => setShowTaskCreate(false)}
@@ -563,16 +557,16 @@ export default function GoalModal({ goalId, categories, workspace, onClose, onCh
 // Resolves the correct task-picker source (personal vs. pool) before
 // rendering — TaskPicker's listFn needs a real function reference up front,
 // not a promise, so this small wrapper awaits the dynamic import once.
-function TaskLinkPicker({ pool, workspace, value, onChange, onLink, onCancel }) {
+function TaskLinkPicker({ pool, value, onChange, onLink, onCancel }) {
   const [listFn, setListFn] = useState(null)
 
   useEffect(() => {
     if (pool) {
-      poolTaskApi(workspace).then(api => setListFn(() => api.list))
+      poolTaskApi().then(api => setListFn(() => api.list))
     } else {
       import('../../tasks/frontend/api').then(({ tasks }) => setListFn(() => tasks.list))
     }
-  }, [pool, workspace])
+  }, [pool])
 
   return (
     <div className="flex gap-2 items-end">
@@ -588,14 +582,14 @@ function TaskLinkPicker({ pool, workspace, value, onChange, onLink, onCancel }) 
 // Same "resolve the async pool client before rendering" need as
 // TaskLinkPicker above, applied to TaskModal's saveApi prop instead of
 // TaskPicker's listFn.
-function PoolAwareTaskCreateModal({ pool, workspace, goalId, categories, onClose, onSave }) {
+function PoolAwareTaskCreateModal({ pool, goalId, categories, onClose, onSave }) {
   const [saveApi, setSaveApi] = useState(undefined)
   const [ready, setReady] = useState(!pool)
 
   useEffect(() => {
     if (!pool) return
-    poolTaskApi(workspace).then(api => { setSaveApi(() => api); setReady(true) })
-  }, [pool, workspace])
+    poolTaskApi().then(api => { setSaveApi(() => api); setReady(true) })
+  }, [pool])
 
   if (!ready) return null
   return (

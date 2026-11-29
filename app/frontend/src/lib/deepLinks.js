@@ -45,8 +45,6 @@ export const MODULE_SECTIONS = {
     { value: 'transactions', label: 'Transactions' },
     { value: 'budgets', label: 'Budgets' },
     { value: 'recurring', label: 'Recurring' },
-    { value: 'invoices', label: 'Invoices' },
-    { value: 'reports', label: 'Reports' },
   ],
   automations: [
     { value: 'inbox', label: 'Inbox' },
@@ -60,7 +58,6 @@ export const MODULE_SECTIONS = {
     { value: '/settings/admin/users', label: 'Admin Settings → Users & Roles', adminOnly: true },
     { value: '/settings/admin/ai', label: 'Admin Settings → AI', adminOnly: true },
     { value: '/settings/admin/general', label: 'Admin Settings → General', adminOnly: true },
-    { value: '/settings/admin/team', label: 'Admin Settings → Team', adminOnly: true },
     { value: '/settings/admin/household', label: 'Admin Settings → Household', adminOnly: true },
     { value: '/settings/admin/hosting', label: 'Admin Settings → Hosting', adminOnly: true },
     { value: '/settings/admin/mod-store', label: 'Admin Settings → Mod Store', adminOnly: true },

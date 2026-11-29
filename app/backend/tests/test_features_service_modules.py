@@ -45,19 +45,19 @@ def test_all_module_ids_excludes_discovered_but_not_installed(fake_module, brain
 def test_get_effective_disabled_includes_not_installed_module(fake_module, brain):
     fake_module("t_feat_disabled", _GOOD_MANIFEST.format(id="t_feat_disabled"))
     # discovered but never installed
-    disabled = features_service.get_effective_disabled("member", [], "personal")
+    disabled = features_service.get_effective_disabled("member", [])
     assert "t_feat_disabled" in disabled
 
 
 def test_get_effective_disabled_excludes_installed_module(fake_module, brain):
     fake_module("t_feat_installed", _GOOD_MANIFEST.format(id="t_feat_installed"))
     mod_store_service.mark_installed("t_feat_installed", by="tester")
-    disabled = features_service.get_effective_disabled("member", [], "personal")
+    disabled = features_service.get_effective_disabled("member", [])
     assert "t_feat_installed" not in disabled
 
 
 def test_get_effective_disabled_still_unions_role_and_user_overrides(brain):
     # Unrelated to modules — confirms the pre-existing behavior wasn't broken
     # by threading the not_installed union through.
-    disabled = features_service.get_effective_disabled("member", ["notes"], "personal")
+    disabled = features_service.get_effective_disabled("member", ["notes"])
     assert "notes" in disabled

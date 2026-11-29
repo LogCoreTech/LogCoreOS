@@ -38,7 +38,7 @@ TOOL_SCHEMAS = [
     }
 ]
 
-def execute(name, inputs, user, workspace="personal"):
+def execute(name, inputs, user):
     if name != "t_ping_tool":
         return None
     return {"pong": True, "for_user": user["name"]}

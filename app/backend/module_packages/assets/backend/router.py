@@ -28,7 +28,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from routers.auth import get_workspace, require_admin, require_module
+from routers.auth import require_admin, require_module
 from services import assets_service
 from services.rate_limiter import rate_limit
 
@@ -46,10 +46,9 @@ def _validate_asset_id(asset_id: str) -> str:
     return asset_id
 
 
-def _find_or_404(current_user: dict, workspace: str, asset_id: str) -> dict:
+def _find_or_404(current_user: dict, asset_id: str) -> dict:
     found = assets_service.find_asset(
         current_user["name"],
-        workspace,
         asset_id,
         is_admin=current_user.get("role") == "admin",
         pool_edit=current_user.get("pool_edit") or [],
@@ -114,7 +113,7 @@ class BulkDeleteRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Assets (JWT; module-gated; workspace-scoped)
+# Assets (JWT; module-gated)
 # ---------------------------------------------------------------------------
 
 
@@ -123,11 +122,9 @@ def list_assets(
     template: str | None = None,
     include_archived: bool = False,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
 ):
     items = assets_service.list_visible(
         current_user["name"],
-        workspace,
         include_archived=include_archived,
         is_admin=current_user.get("role") == "admin",
         pool_edit=current_user.get("pool_edit") or [],
@@ -142,7 +139,6 @@ def list_assets(
 def create_asset(
     req: AssetCreate,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     creator_access, creator_caps = "edit", None
@@ -150,31 +146,30 @@ def create_asset(
         # A child is created in its PARENT's store and inherits the parent's
         # audience — so anyone with edit access (or a contribute grant that
         # includes "children") can grow a shared subtree/"group".
-        parent = _find_or_404(current_user, workspace, req.parent_id)
+        parent = _find_or_404(current_user, req.parent_id)
         parent_caps = parent.get("can_contribute") or {}
         if not parent["can_edit"] and "children" not in (parent_caps.get("add") or []):
             raise HTTPException(
                 status_code=403, detail="Read-only access — cannot add under this asset"
             )
-        store, store_ws = parent["store"], parent["store_workspace"]
+        store = parent["store"]
         if not parent["can_edit"]:
             creator_access, creator_caps = "contribute", parent["can_contribute"]
     elif req.owner == "pool":
-        pool_label = assets_service.POOL_LABEL[assets_service.POOL_USERS[workspace]]
+        pool_label = assets_service.POOL_LABEL[assets_service.POOL_USER]
         is_admin = current_user.get("role") == "admin"
         if not is_admin and pool_label not in (current_user.get("pool_edit") or []):
             raise HTTPException(
                 status_code=403,
                 detail="Pool asset creation requires admin or pool management rights",
             )
-        store, store_ws = assets_service.POOL_USERS[workspace], "personal"
+        store = assets_service.POOL_USER
     else:
-        store, store_ws = current_user["name"], workspace
+        store = current_user["name"]
     try:
         created = assets_service.create_asset(
             store,
             req.model_dump(exclude={"owner"}),
-            workspace=store_ws,
             created_by=current_user["name"],
         )
     except ValueError as exc:
@@ -196,16 +191,11 @@ def create_asset(
 
 
 @router.get("/by-contact/{contact_id}")
-def assets_by_contact(
-    contact_id: str,
-    current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
-):
+def assets_by_contact(contact_id: str, current_user: dict = Depends(_require_assets)):
     """Viewer-visible assets referencing this contact in a contact-type field.
     Feeds the contact References section."""
     return assets_service.list_assets_for_contact(
         current_user["name"],
-        workspace,
         contact_id,
         is_admin=current_user.get("role") == "admin",
         pool_edit=current_user.get("pool_edit") or [],
@@ -214,13 +204,9 @@ def assets_by_contact(
 
 
 @router.get("/{asset_id}")
-def get_asset(
-    asset_id: str,
-    current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
-):
+def get_asset(asset_id: str, current_user: dict = Depends(_require_assets)):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     asset = dict(found["asset"])
     if found["relation"] in ("pool", "shared"):
         asset["_owner"] = (
@@ -244,11 +230,10 @@ def update_asset(
     asset_id: str,
     req: AssetUpdate,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     updates = req.model_dump(exclude_unset=True)
     if not found["can_edit"]:
         # Contribute-level: only the field keys granted in the share/contributor
@@ -274,7 +259,6 @@ def update_asset(
             found["store"],
             asset_id,
             updates,
-            workspace=found["store_workspace"],
             by=current_user["name"],
         )
     except ValueError as exc:
@@ -289,7 +273,6 @@ def attach_template(
     asset_id: str,
     req: AttachTemplateRequest,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Second half of "Save as template" (2026-08-18, owner: "it also would
@@ -300,7 +283,7 @@ def attach_template(
     admin-only like /convert below — this never touches sharing/pool
     membership, just which template the caller's own asset now points at."""
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if not found["can_edit"]:
         raise HTTPException(status_code=403, detail="Edit access required")
     try:
@@ -308,7 +291,6 @@ def attach_template(
             found["store"],
             asset_id,
             req.template_id,
-            workspace=found["store_workspace"],
             by=current_user["name"],
         )
     except ValueError as exc:
@@ -323,10 +305,9 @@ def archive_asset(
     asset_id: str,
     cascade: bool = False,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    return _set_archived(asset_id, True, current_user, workspace, cascade)
+    return _set_archived(asset_id, True, current_user, cascade)
 
 
 @router.post("/{asset_id}/unarchive")
@@ -334,22 +315,20 @@ def unarchive_asset(
     asset_id: str,
     cascade: bool = False,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    return _set_archived(asset_id, False, current_user, workspace, cascade)
+    return _set_archived(asset_id, False, current_user, cascade)
 
 
-def _set_archived(asset_id: str, archived: bool, current_user: dict, workspace: str, cascade: bool):
+def _set_archived(asset_id: str, archived: bool, current_user: dict, cascade: bool):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if not found["can_manage"]:
         raise HTTPException(status_code=403, detail="Only the owner or a pool manager can archive")
     return assets_service.set_archived(
         found["store"],
         asset_id,
         archived,
-        workspace=found["store_workspace"],
         by=current_user["name"],
         cascade=cascade,
     )
@@ -359,11 +338,10 @@ def _set_archived(asset_id: str, archived: bool, current_user: dict, workspace: 
 def delete_asset(
     asset_id: str,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     # Owners delete their own personal assets; pool assets stay admin-only.
     if not found["can_delete"]:
         raise HTTPException(status_code=403, detail="Only an admin can delete this asset")
@@ -371,7 +349,6 @@ def delete_asset(
         if not assets_service.delete_asset(
             found["store"],
             asset_id,
-            workspace=found["store_workspace"],
             deleted_by=current_user["name"],
         ):
             raise HTTPException(status_code=404, detail="Asset not found")
@@ -383,7 +360,6 @@ def delete_asset(
 def bulk_delete_assets(
     req: BulkDeleteRequest,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """UX Polish Batch #4 — assets_service.delete_asset() has no cascade at
@@ -405,7 +381,6 @@ def bulk_delete_assets(
             continue
         found = assets_service.find_asset(
             current_user["name"],
-            workspace,
             asset_id,
             is_admin=is_admin,
             pool_edit=pool_edit,
@@ -426,7 +401,6 @@ def bulk_delete_assets(
         while current.get("parent_id") and current["parent_id"] not in seen:
             parent_found = assets_service.find_asset(
                 current_user["name"],
-                workspace,
                 current["parent_id"],
                 is_admin=is_admin,
                 pool_edit=pool_edit,
@@ -447,7 +421,6 @@ def bulk_delete_assets(
             if assets_service.delete_asset(
                 found["store"],
                 asset_id,
-                workspace=found["store_workspace"],
                 deleted_by=current_user["name"],
             ):
                 deleted.append(asset_id)
@@ -463,18 +436,15 @@ def convert_asset(
     asset_id: str,
     req: ConvertRequest,
     current_user: dict = Depends(require_admin),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
     _assets: dict = Depends(_require_assets),
 ):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if found["relation"] == "pool":
         raise HTTPException(status_code=400, detail="Asset is already a pool asset")
     try:
-        return assets_service.convert_to_pool(
-            found["store"], asset_id, workspace=found["store_workspace"], by=current_user["name"]
-        )
+        return assets_service.convert_to_pool(found["store"], asset_id, by=current_user["name"])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -489,11 +459,10 @@ async def upload_attachment(
     asset_id: str,
     file: UploadFile = File(...),
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_asset_id(asset_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     caps = found.get("can_contribute") or {}
     if not found["can_edit"] and "files" not in (caps.get("add") or []):
         raise HTTPException(status_code=403, detail="Read-only access to this asset")
@@ -507,7 +476,6 @@ async def upload_attachment(
             file.filename or "",
             file.content_type or "",
             data,
-            workspace=found["store_workspace"],
             by=current_user["name"],
         )
     except ValueError as exc:
@@ -515,20 +483,13 @@ async def upload_attachment(
 
 
 @router.get("/{asset_id}/files/{file_id}")
-def get_attachment(
-    asset_id: str,
-    file_id: str,
-    current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
-):
+def get_attachment(asset_id: str, file_id: str, current_user: dict = Depends(_require_assets)):
     from fastapi.responses import FileResponse
 
     _validate_asset_id(asset_id)
     _validate_asset_id(file_id)
-    found = _find_or_404(current_user, workspace, asset_id)
-    meta = assets_service.get_attachment(
-        found["store"], asset_id, file_id, workspace=found["store_workspace"]
-    )
+    found = _find_or_404(current_user, asset_id)
+    meta = assets_service.get_attachment(found["store"], asset_id, file_id)
     if meta is None:
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(str(meta["path"]), media_type=meta["mime"], filename=meta["filename"])
@@ -539,19 +500,17 @@ def delete_attachment(
     asset_id: str,
     file_id: str,
     current_user: dict = Depends(_require_assets),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_asset_id(asset_id)
     _validate_asset_id(file_id)
-    found = _find_or_404(current_user, workspace, asset_id)
+    found = _find_or_404(current_user, asset_id)
     if not found["can_edit"]:
         raise HTTPException(status_code=403, detail="Read-only access to this asset")
     if not assets_service.delete_attachment(
         found["store"],
         asset_id,
         file_id,
-        workspace=found["store_workspace"],
         by=current_user["name"],
     ):
         raise HTTPException(status_code=404, detail="File not found")

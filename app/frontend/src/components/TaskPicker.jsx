@@ -14,7 +14,7 @@ function _matchRank(title, q) {
  * block config only ever stores the id, never a display name.
  *
  * Props: value (taskId|null), onChange(taskId|null), label, placeholder,
- * listFn (optional — override the task source, e.g. a household/team pool
+ * listFn (optional — override the task source, e.g. the household pool
  * client's own .list(), defaults to the caller's personal tasks)
  */
 export default function TaskPicker({ value, onChange, label, placeholder, listFn }) {

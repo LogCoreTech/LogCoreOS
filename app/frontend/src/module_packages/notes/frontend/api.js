@@ -2,7 +2,7 @@ import { get, post, put, del } from '../../../lib/api'
 
 // Small local copy of lib/api.js's own encodePath — that file keeps its
 // original for assets (not yet converted); duplicating one three-line pure
-// helper here is the same trade-off Household/Team made keeping their own
+// helper here is the same trade-off Household made keeping its own
 // small priorityDot/Empty copies rather than sharing a one-off across
 // packages.
 function encodePath(path) {

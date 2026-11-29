@@ -10,14 +10,12 @@ from services import simplefin_service as sf
 
 @pytest.fixture()
 def book(brain):
-    return fin.create_book("Alice", "personal", name="Family budget", created_by="Alice")
+    return fin.create_book("Alice", name="Family budget", created_by="Alice")
 
 
 @pytest.fixture()
 def checking(brain, book):
-    return fin.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
-    )
+    return fin.add_account("Alice", book["id"], {"name": "Checking", "type": "checking"})
 
 
 class _FakeResponse:
@@ -71,7 +69,6 @@ def _map_to(book, checking, user="Alice", is_admin=False, store="self"):
                 "account_name": "Checking",
                 "target": {
                     "store": store,
-                    "workspace": "personal",
                     "book_id": book["id"],
                     "account_id": checking["id"],
                 },
@@ -159,7 +156,6 @@ def test_mapping_validates_and_pool_requires_admin(brain, book, checking):
                     "simplefin_account_id": "ACT-1",
                     "target": {
                         "store": "self",
-                        "workspace": "personal",
                         "book_id": "00000000-0000-0000-0000-000000000000",
                         "account_id": checking["id"],
                     },
@@ -169,15 +165,14 @@ def test_mapping_validates_and_pool_requires_admin(brain, book, checking):
         )
 
     # Pool target requires admin
-    pool_book = fin.create_book("_household", "personal", name="House", created_by="Admin")
+    pool_book = fin.create_book("_household", name="House", created_by="Admin")
     pool_acct = fin.add_account(
-        "_household", "personal", pool_book["id"], {"name": "Joint", "type": "checking"}
+        "_household", pool_book["id"], {"name": "Joint", "type": "checking"}
     )
     entry = {
         "simplefin_account_id": "ACT-1",
         "target": {
             "store": "household",
-            "workspace": "personal",
             "book_id": pool_book["id"],
             "account_id": pool_acct["id"],
         },
@@ -205,14 +200,14 @@ def test_sync_creates_then_dedups(brain, book, checking, monkeypatch):
     result = sf.sync_user("Alice", notify_on_error=False)
     assert result["created"] == 2
 
-    items, total = fin.list_transactions("Alice", "personal", book["id"])
+    items, total = fin.list_transactions("Alice", book["id"])
     assert total == 2
     assert {t["source"] for t in items} == {"simplefin"}
     assert {t["simplefin_id"] for t in items} == {"TX-1", "TX-2"}
     assert all(t["category"] == "" for t in items)  # lands uncategorized
 
     # Bank balance recorded as source data on the account
-    fresh = fin.get_book("Alice", "personal", book["id"])
+    fresh = fin.get_book("Alice", book["id"])
     acct = fresh["accounts"][0]
     assert acct["synced_balance_cents"] == 15000
     assert acct["simplefin_account_id"] == "ACT-1"
@@ -221,30 +216,30 @@ def test_sync_creates_then_dedups(brain, book, checking, monkeypatch):
     for _ in range(2):
         result = sf.sync_user("Alice", notify_on_error=False)
         assert result["created"] == 0
-    _items, total = fin.list_transactions("Alice", "personal", book["id"])
+    _items, total = fin.list_transactions("Alice", book["id"])
     assert total == 2
 
 
 def test_sync_applies_learned_rules(brain, book, checking, monkeypatch):
     _connect()
     _map_to(book, checking)
-    fin.learn_rule("Alice", "personal", book["id"], "KROGER #123", "Groceries")
+    fin.learn_rule("Alice", book["id"], "KROGER #123", "Groceries")
 
     txs = [{"id": "TX-9", "posted": 1752300000, "amount": "-12.00", "description": "kroger  #123"}]
     monkeypatch.setattr(sf, "fetch_accounts", lambda user, start_ts=None: _bank_payload(txs))
     sf.sync_user("Alice", notify_on_error=False)
 
-    items, _ = fin.list_transactions("Alice", "personal", book["id"])
+    items, _ = fin.list_transactions("Alice", book["id"])
     assert items[0]["category"] == "Groceries"
 
 
 def test_rule_not_applied_when_category_removed(brain, book, checking):
-    fin.learn_rule("Alice", "personal", book["id"], "Netflix", "Dining")
-    fresh = fin.get_book("Alice", "personal", book["id"])
+    fin.learn_rule("Alice", book["id"], "Netflix", "Dining")
+    fresh = fin.get_book("Alice", book["id"])
     new_cats = [c for c in fresh["categories"] if c["name"] != "Dining"]
-    fin.update_book("Alice", "personal", book["id"], {"categories": new_cats})
-    fresh = fin.get_book("Alice", "personal", book["id"])
-    assert fin.apply_rules("Alice", "personal", fresh, "NETFLIX") == ""
+    fin.update_book("Alice", book["id"], {"categories": new_cats})
+    fresh = fin.get_book("Alice", book["id"])
+    assert fin.apply_rules("Alice", fresh, "NETFLIX") == ""
 
 
 def test_sync_error_notifies_once_per_day(brain, book, checking, monkeypatch):

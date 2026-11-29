@@ -17,7 +17,7 @@ from datetime import datetime
 TOOL_SCHEMAS = [
     {
         "name": "list_finance_books",
-        "description": "List the finance books visible to the user in the active workspace, with their accounts, computed balances (integer cents) and categories. Call this first to get book/account IDs for other finance tools.",
+        "description": "List the finance books visible to the user, with their accounts, computed balances (integer cents) and categories. Call this first to get book/account IDs for other finance tools.",
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
@@ -75,36 +75,6 @@ TOOL_SCHEMAS = [
         },
     },
     {
-        "name": "create_invoice",
-        "description": "Create a draft invoice in a finance book. Amounts are integer cents. Requires edit access to the book; the user must approve this write.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "book_id": {"type": "string", "description": "Book ID (see list_finance_books)"},
-                "client_id": {
-                    "type": "string",
-                    "description": "Optional client ID from the book's client list",
-                },
-                "due_date": {"type": "string", "description": "Due date YYYY-MM-DD"},
-                "line_items": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "description": {"type": "string"},
-                            "qty": {"type": "number"},
-                            "unit_cents": {"type": "integer"},
-                        },
-                        "required": ["description", "unit_cents"],
-                    },
-                },
-                "tax_pct": {"type": "number", "description": "Tax percent 0-50 (default 0)"},
-                "notes": {"type": "string"},
-            },
-            "required": ["book_id", "due_date", "line_items"],
-        },
-    },
-    {
         "name": "add_finance_transaction",
         "description": "Log an income or expense transaction in a finance book. amount_cents is signed integer cents: positive = income, negative = expense. Respects the user's access (contribute-level users may be limited to expenses). The user must approve this write.",
         "input_schema": {
@@ -140,44 +110,20 @@ TOOL_SCHEMAS = [
             "required": ["book_id", "tx_id", "category"],
         },
     },
-    {
-        "name": "mark_invoice_paid",
-        "description": "Record a payment on an invoice (partial or full — omit amount_cents to pay the remaining balance). Optionally logs a linked income transaction when account_id is given. Requires edit access; the user must approve this write.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "book_id": {"type": "string"},
-                "invoice_id": {"type": "string"},
-                "amount_cents": {
-                    "type": "integer",
-                    "description": "Payment amount in cents (default: remaining balance)",
-                },
-                "account_id": {
-                    "type": "string",
-                    "description": "Optional account to log the income transaction in",
-                },
-                "method": {"type": "string", "description": "check / transfer / cash / card"},
-            },
-            "required": ["book_id", "invoice_id"],
-        },
-    },
 ]
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_finance_books":
         from services import finance_service
 
         books = finance_service.list_visible_books(
-            user["name"],
-            user.get("feature_role", "member"),
-            user.get("role") == "admin",
-            workspace,
+            user["name"], user.get("feature_role", "member"), user.get("role") == "admin"
         )
         out = []
         for book in books:
-            store = finance_service.store_for_annotated(book, user["name"], workspace)
-            summary = finance_service.book_summary(store, workspace, book)
+            store = finance_service.store_for_annotated(book, user["name"])
+            summary = finance_service.book_summary(store, book)
             # Share/audience fields are noise for the model
             slim = {
                 k: v
@@ -196,7 +142,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["book_id"],
         )
         if found_book is None:
@@ -204,7 +149,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         store, book, _access = found_book
         items, total = finance_service.list_transactions(
             store,
-            workspace,
             book["id"],
             date_from=inputs.get("from"),
             date_to=inputs.get("to"),
@@ -223,14 +167,13 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["book_id"],
         )
         if found_book is None:
             return {"error": f"Finance book {inputs['book_id']!r} not found"}
         store, book, _access = found_book
         month = inputs.get("month") or datetime.now().strftime("%Y-%m")
-        return finance_reports.monthly_report(store, workspace, book, month)
+        return finance_reports.monthly_report(store, book, month)
 
     if name == "get_budget_status":
         from services import finance_planning_service, finance_service
@@ -239,14 +182,13 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["book_id"],
         )
         if found_book is None:
             return {"error": f"Finance book {inputs['book_id']!r} not found"}
         store, book, _access = found_book
         month = inputs.get("month") or datetime.now().strftime("%Y-%m")
-        return finance_planning_service.budget_status(store, workspace, book, month)
+        return finance_planning_service.budget_status(store, book, month)
 
     if name == "get_balance_projection":
         from services import finance_planning_service, finance_service
@@ -255,14 +197,13 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["book_id"],
         )
         if found_book is None:
             return {"error": f"Finance book {inputs['book_id']!r} not found"}
         store, book, _access = found_book
         return finance_planning_service.project_balance(
-            store, workspace, book, inputs["account_id"], inputs["date"]
+            store, book, inputs["account_id"], inputs["date"]
         )
 
     if name == "add_finance_transaction":
@@ -272,7 +213,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["book_id"],
         )
         if found_book is None:
@@ -288,7 +228,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
                     store,
                     book,
                     inputs.get("account_id"),
-                    workspace,
                 )
                 or {}
             )
@@ -299,7 +238,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             return {"error": "Read-only access — you cannot add transactions here"}
         tx = finance_service.add_transaction(
             store,
-            workspace,
             book,
             {
                 "date": inputs.get("date") or datetime.now().strftime("%Y-%m-%d"),
@@ -311,7 +249,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             },
             created_by=user["name"],
         )
-        finance_planning_service.on_transactions_added(store, workspace, book["id"], [tx])
+        finance_planning_service.on_transactions_added(store, book["id"], [tx])
         return tx
 
     if name == "categorize_transaction":
@@ -321,13 +259,12 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["book_id"],
         )
         if found_book is None:
             return {"error": f"Finance book {inputs['book_id']!r} not found"}
         store, book, access = found_book
-        tx = finance_service.get_transaction(store, workspace, book["id"], inputs["tx_id"])
+        tx = finance_service.get_transaction(store, book["id"], inputs["tx_id"])
         if not tx:
             return {"error": f"Transaction {inputs['tx_id']!r} not found"}
         if access == "contribute" and tx.get("created_by") != user["name"]:
@@ -335,77 +272,10 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         if access not in ("edit", "contribute"):
             return {"error": "Read-only access — you cannot categorize here"}
         result = finance_service.update_transaction(
-            store, workspace, book, inputs["tx_id"], {"category": inputs["category"]}
+            store, book, inputs["tx_id"], {"category": inputs["category"]}
         )
         if result and result.get("payee") and result.get("source") in ("simplefin", "csv"):
-            finance_service.learn_rule(
-                store, workspace, book["id"], result["payee"], inputs["category"]
-            )
+            finance_service.learn_rule(store, book["id"], result["payee"], inputs["category"])
         return result or {"error": "Transaction not found"}
-
-    if name == "create_invoice":
-        from services import finance_invoice_service, finance_service
-
-        found_book = finance_service.find_book(
-            user["name"],
-            user.get("feature_role", "member"),
-            user.get("role") == "admin",
-            workspace,
-            inputs["book_id"],
-        )
-        if found_book is None:
-            return {"error": f"Finance book {inputs['book_id']!r} not found"}
-        store, book, access = found_book
-        if access != "edit":
-            return {"error": "Read-only access — you cannot create invoices here"}
-        return finance_invoice_service.create_invoice(
-            store,
-            workspace,
-            book["id"],
-            {
-                "client_id": inputs.get("client_id"),
-                "due_date": inputs["due_date"],
-                "line_items": inputs.get("line_items") or [],
-                "tax_pct": inputs.get("tax_pct", 0),
-                "notes": inputs.get("notes", ""),
-            },
-            created_by=user["name"],
-        )
-
-    if name == "mark_invoice_paid":
-        from services import finance_invoice_service, finance_service
-
-        found_book = finance_service.find_book(
-            user["name"],
-            user.get("feature_role", "member"),
-            user.get("role") == "admin",
-            workspace,
-            inputs["book_id"],
-        )
-        if found_book is None:
-            return {"error": f"Finance book {inputs['book_id']!r} not found"}
-        store, book, access = found_book
-        if access != "edit":
-            return {"error": "Read-only access — you cannot record payments here"}
-        invoice = finance_invoice_service.get_invoice(
-            store, workspace, book["id"], inputs["invoice_id"]
-        )
-        if not invoice:
-            return {"error": f"Invoice {inputs['invoice_id']!r} not found"}
-        amount = inputs.get("amount_cents") or invoice["balance_cents"]
-        if amount <= 0:
-            return {"error": "Invoice already has a zero balance"}
-        return finance_invoice_service.record_payment(
-            store,
-            workspace,
-            book["id"],
-            inputs["invoice_id"],
-            {
-                "amount_cents": amount,
-                "account_id": inputs.get("account_id"),
-                "method": inputs.get("method", ""),
-            },
-            created_by=user["name"],
-        )
 
     return None

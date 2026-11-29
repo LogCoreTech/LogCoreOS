@@ -10,12 +10,8 @@ executor falls back to for any name its own core match/case doesn't
 handle. Returning None means "not one of mine" so the dispatcher can try
 the next module.
 
-All 10 tools were already correctly workspace-threaded inline before this
-move (every non-template tool resolves through find_asset()/list_visible(),
-the sharing-aware entry points) — the generic dispatch signature
-(execute(name, inputs, user, workspace), widened during notes/'s own
-conversion) already covers everything here, no further mechanism change
-needed, just the relocation. The 3 admin-only tools keep their own inline
+Every non-template tool resolves through find_asset()/list_visible(), the
+sharing-aware entry points. The 3 admin-only tools keep their own inline
 `if user.get("role") != "admin"` execution check unchanged — admin_agent_tools
 only controls whether their SCHEMAS are shown to a non-admin caller, not
 this runtime check, matching Household's own precedent exactly."""
@@ -28,7 +24,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "list_assets",
-        "description": "List assets visible to the user in the current workspace: their own, pool (team/household) assets, and assets shared with them. Assets form a tree via parent_id.",
+        "description": "List assets visible to the user: their own, household-pool assets, and assets shared with them. Assets form a tree via parent_id.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -170,7 +166,7 @@ TOOL_SCHEMAS = [
 ]
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_asset_templates":
         from services import assets_service
 
@@ -185,7 +181,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
 
         items = assets_service.list_visible(
             user["name"],
-            workspace,
             include_archived=bool(inputs.get("include_archived")),
             is_admin=user.get("role") == "admin",
             pool_edit=user.get("pool_edit") or [],
@@ -199,16 +194,13 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
     if name == "create_asset":
         from services import assets_service
 
-        return assets_service.create_asset(
-            user["name"], inputs, workspace=workspace, created_by=user["name"]
-        )
+        return assets_service.create_asset(user["name"], inputs, created_by=user["name"])
 
     if name == "update_asset":
         from services import assets_service
 
         found = assets_service.find_asset(
             user["name"],
-            workspace,
             inputs["asset_id"],
             is_admin=user.get("role") == "admin",
             pool_edit=user.get("pool_edit") or [],
@@ -223,7 +215,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             found["store"],
             inputs["asset_id"],
             updates,
-            workspace=found["store_workspace"],
             by=user["name"],
         )
         return result or {"error": "Asset not found"}
@@ -233,7 +224,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
 
         found = assets_service.find_asset(
             user["name"],
-            workspace,
             inputs["asset_id"],
             is_admin=user.get("role") == "admin",
             pool_edit=user.get("pool_edit") or [],
@@ -247,7 +237,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             found["store"],
             inputs["asset_id"],
             bool(inputs.get("archived", True)),
-            workspace=found["store_workspace"],
             by=user["name"],
             cascade=bool(inputs.get("cascade", False)),
         )
@@ -258,7 +247,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
 
         items = assets_service.list_visible(
             user["name"],
-            workspace,
             is_admin=user.get("role") == "admin",
             pool_edit=user.get("pool_edit") or [],
             viewer_role=user.get("feature_role") or "",
@@ -281,7 +269,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
 
         found = assets_service.find_asset(
             user["name"],
-            workspace,
             inputs["asset_id"],
             is_admin=user.get("role") == "admin",
             pool_edit=user.get("pool_edit") or [],
@@ -295,7 +282,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             found["store"],
             inputs["asset_id"],
             {"parent_id": inputs.get("parent_id")},
-            workspace=found["store_workspace"],
             by=user["name"],
         )
         return result or {"error": "Asset not found"}
@@ -305,15 +291,12 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
 
         if user.get("role") != "admin":
             return {"error": "Admin access required"}
-        found = assets_service.find_asset(
-            user["name"], workspace, inputs["asset_id"], is_admin=True
-        )
+        found = assets_service.find_asset(user["name"], inputs["asset_id"], is_admin=True)
         if found is None:
             return {"error": f"Asset {inputs['asset_id']!r} not found"}
         ok = assets_service.delete_asset(
             found["store"],
             inputs["asset_id"],
-            workspace=found["store_workspace"],
             deleted_by=user["name"],
         )
         return {"deleted": ok}

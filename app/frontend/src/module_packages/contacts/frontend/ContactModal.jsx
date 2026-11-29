@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
 import { contacts as contactsApi } from './api'
-import { useWorkspace } from '../../../lib/workspace'
 import ContactPicker from '../../../components/contacts/ContactPicker'
 import { useContactPhotoUrl } from './ContactAvatar'
 import TagInput from '../../../components/TagInput'
@@ -326,10 +325,10 @@ function HoursEditor({ hours, onChange }) {
   )
 }
 
-// Life/business priorities editor — mirrors the drag/up-down reorder UI that
-// used to live on the standalone Profile page, retargeted to write into
-// form.priority_order[workspace] (the one workspace-keyed field on Contact).
-function PrioritiesEditor({ order, workspace, onChange }) {
+// Life priorities editor — mirrors the drag/up-down reorder UI that used to
+// live on the standalone Profile page, retargeted to write into
+// form.priority_order (a plain list, highest first).
+function PrioritiesEditor({ order, onChange }) {
   const [dragIdx, setDragIdx] = useState(null)
   const [customCat, setCustomCat] = useState('')
 
@@ -354,7 +353,7 @@ function PrioritiesEditor({ order, workspace, onChange }) {
   return (
     <div>
       <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-2">
-        Drag to reorder. Determines how {workspace === 'business' ? 'work' : ''} tasks are scored and surfaced by the AI.
+        Drag to reorder. Determines how tasks are scored and surfaced by the AI.
       </p>
       <ul className="space-y-1.5 mb-2">
         {order.map((cat, i) => (
@@ -396,7 +395,6 @@ function seedHours(existing) {
 }
 
 export default function ContactModal({ contact, fields, user, onClose, onSaved, fullPage = false }) {
-  const { workspace } = useWorkspace()
   const editing = !!contact?.id
   const isSelf = editing && contact.self_of === user?.name
   // No delete UI existed anywhere in Contacts (owner report, 2026-08-17) even
@@ -404,8 +402,8 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   // gap. A self-contact can never be deleted directly (dies with the
   // account only); pool contacts mirror Assets' own established pattern —
   // admin-only, even for the contact's own creator, since it's a shared
-  // household/team resource, not a personal one.
-  const isPoolContact = editing && (contact._owner === 'household' || contact._owner === 'team')
+  // household resource, not a personal one.
+  const isPoolContact = editing && (contact._owner === 'household')
   const isAdmin = user?.role === 'admin'
   const canDelete = editing && !isSelf && (isPoolContact ? isAdmin : contact._access === 'edit')
   const [form, setForm] = useState({
@@ -472,10 +470,12 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   const [hiddenSections, setHiddenSections] = useState(contact?.hidden_sections || [])
   const [photoExt, setPhotoExt] = useState(contact?.photo_ext || null)
   const contactId = contact?.id || null
-  const [priorityOrder, setPriorityOrder] = useState({ ...(contact?.priority_order || {}) })
-  // Pool default-sharing (create-only — fixed once a contact exists) and the
-  // cross-workspace toggle (editable anytime, except for a self-contact,
-  // which is always cross-workspace and forced server-side regardless).
+  const [priorityOrder, setPriorityOrder] = useState(() => {
+    const saved = contact?.priority_order
+    const list = Array.isArray(saved) ? saved : saved?.personal
+    return list?.length ? [...list] : [...DEFAULT_PRIORITY_ORDER]
+  })
+  // Pool default-sharing (create-only — fixed once a contact exists).
   const [keepPersonal, setKeepPersonal] = useState(false)
 
   useEffect(() => {
@@ -483,7 +483,6 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
     tagsApi.list(pool).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPoolContact, keepPersonal])
-  const [crossWorkspace, setCrossWorkspace] = useState(!!contact?.cross_workspace)
   const [affiliatedIds, setAffiliatedIds] = useState(contact?.affiliated_contact_ids || [])
   const [affiliatedContacts, setAffiliatedContacts] = useState([])
   const [busy, setBusy] = useState(false)
@@ -499,7 +498,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   // AffiliationEditor above), so closing the modal never loses them.
   const snapshot = () => JSON.stringify({
     form, phones, careerHistory, locations, hours, coreValues, tags,
-    hiddenSections, priorityOrder, keepPersonal, crossWorkspace,
+    hiddenSections, priorityOrder, keepPersonal,
   })
   const [initialFormJson] = useState(snapshot)
   const hasUnsavedChanges = snapshot() !== initialFormJson
@@ -534,7 +533,6 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   const setCustom = (k, v) => setForm(f => ({ ...f, custom: { ...f.custom, [k]: v } }))
   const splitList = s => s.split(',').map(x => x.trim()).filter(Boolean)
-  const activeOrder = priorityOrder[workspace] || [...DEFAULT_PRIORITY_ORDER]
   function toggleSection(key, hide) {
     setHiddenSections(prev => (hide ? [...new Set([...prev, key])] : prev.filter(k => k !== key)))
   }
@@ -608,13 +606,10 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
     if (!editing) {
       payload.pool = !keepPersonal
     }
-    if (!isSelf) {
-      payload.cross_workspace = crossWorkspace
-    }
     if (isSelf) {
       Object.assign(payload, {
         hidden_sections: hiddenSections,
-        priority_order: { ...priorityOrder, [workspace]: activeOrder },
+        priority_order: priorityOrder,
         wake_weekday: form.wake_weekday, wake_weekend: form.wake_weekend,
         bedtime: form.bedtime, work_start: form.work_start, work_end: form.work_end,
         height_cm: form.height_cm || null, height_unit: form.height_unit,
@@ -639,11 +634,11 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   function handleDelete() {
     setConfirmState({
       title: 'Delete contact',
-      // Contacts' trash_handlers.py snapshots interactions/deals into the
+      // Contacts' trash_handlers.py snapshots interactions into the
       // trash payload for display only — they're never actually restorable,
       // unlike the contact itself. Callers need to know that up front, not
       // discover it after restoring from Trash and finding them gone.
-      message: `Move "${contact.name}" to Trash? The contact can be restored within 30 days, but interactions and deals logged on it will be permanently deleted and can't be recovered — even if you restore the contact.`,
+      message: `Move "${contact.name}" to Trash? The contact can be restored within 30 days, but interactions logged on it will be permanently deleted and can't be recovered — even if you restore the contact.`,
       confirmLabel: 'Delete',
       danger: true,
       onConfirm: async () => {
@@ -658,7 +653,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   }
 
   function handleConvert() {
-    const poolLabel = workspace === 'business' ? 'Team' : 'Household'
+    const poolLabel = 'Household'
     setConfirmState({
       title: 'Make shared',
       message: `Make "${contact.name}" a shared ${poolLabel} contact? Everyone with access to ${poolLabel} will be able to see it.`,
@@ -704,20 +699,12 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
             ))}
           </div>
         )}
-        {!isSelf && (!editing || (user?.workspaces || []).length > 1) && (
+        {!isSelf && !editing && (
           <div className="flex flex-col gap-1.5 bg-charcoal-50 dark:bg-charcoal-800/50 rounded-lg p-2.5 text-xs">
-            {!editing && (
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={keepPersonal} onChange={e => setKeepPersonal(e.target.checked)} />
-                Keep this contact personal (don&apos;t share with {workspace === 'business' ? 'Team' : 'Household'})
-              </label>
-            )}
-            {(user?.workspaces || []).length > 1 && (
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={crossWorkspace} onChange={e => setCrossWorkspace(e.target.checked)} />
-                Also show this contact in my {workspace === 'business' ? 'personal' : 'business'} workspace
-              </label>
-            )}
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={keepPersonal} onChange={e => setKeepPersonal(e.target.checked)} />
+              Keep this contact personal (don&apos;t share with the Household)
+            </label>
           </div>
         )}
         <input className="input" placeholder="Name" value={form.name} onChange={e => set('name', e.target.value)} autoFocus maxLength={200} />
@@ -838,11 +825,10 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
         {isSelf && (
           <>
             <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3">
-              <SectionHeader title={workspace === 'business' ? 'Business Priorities' : 'Life Priorities'}
+              <SectionHeader title="Life Priorities"
                 sectionKey="priorities" hidden={hiddenSections.includes('priorities')} onToggle={toggleSection} />
               <div className="mt-2">
-                <PrioritiesEditor order={activeOrder} workspace={workspace}
-                  onChange={next => setPriorityOrder(p => ({ ...p, [workspace]: next }))} />
+                <PrioritiesEditor order={priorityOrder} onChange={setPriorityOrder} />
               </div>
             </div>
 
@@ -965,8 +951,8 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
           )}
           {editing && !isSelf && !isPoolContact && contact._access === 'edit' && (
             <button type="button" onClick={handleConvert} disabled={busy} className="btn-ghost px-3"
-              title="Move into the shared pool so your household/team can see it too">
-              → {workspace === 'business' ? 'Team' : 'Household'}
+              title="Move into the shared pool so your household can see it too">
+              → Household
             </button>
           )}
           <button type="button" onClick={attemptClose} className="btn-ghost flex-1">Cancel</button>

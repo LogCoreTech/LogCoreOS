@@ -51,7 +51,7 @@ def test_search_provider_absent_when_owning_module_not_installed(brain):
 def test_empty_query_and_empty_tags_returns_nothing(user_brain):
     from services import search_service
 
-    assert search_service.search("", [], _user(), "personal") == []
+    assert search_service.search("", [], _user()) == []
 
 
 def test_search_finds_matching_task_by_title(user_brain):
@@ -60,7 +60,7 @@ def test_search_finds_matching_task_by_title(user_brain):
     task_service.add_task(USER, {"title": "Renew passport", "category": "Errands"})
     task_service.add_task(USER, {"title": "Buy groceries", "category": "Errands"})
 
-    results = search_service.search("passport", [], _user(), "personal")
+    results = search_service.search("passport", [], _user())
     titles = [r["title"] for r in results]
     assert "Renew passport" in titles
     assert "Buy groceries" not in titles
@@ -72,7 +72,7 @@ def test_search_respects_disabled_modules(user_brain):
 
     task_service.add_task(USER, {"title": "Renew passport", "category": "Errands"})
 
-    results = search_service.search("passport", [], _user(disabled_modules=["tasks"]), "personal")
+    results = search_service.search("passport", [], _user(disabled_modules=["tasks"]))
     assert results == []
 
 
@@ -86,7 +86,7 @@ def test_search_filters_by_tag(user_brain):
         USER, {"title": "Buy groceries", "category": "Errands", "tags": ["routine"]}
     )
 
-    results = search_service.search("", ["urgent"], _user(), "personal")
+    results = search_service.search("", ["urgent"], _user())
     titles = [r["title"] for r in results]
     assert titles == ["Renew passport"]
 
@@ -94,7 +94,6 @@ def test_search_filters_by_tag(user_brain):
 @pytest.fixture()
 def pool_brain(user_brain):
     mod_store_service.mark_installed("household", by="test")
-    mod_store_service.mark_installed("team", by="test")
     return user_brain
 
 
@@ -105,9 +104,7 @@ def test_household_providers_discovered_when_installed(pool_brain):
     assert "household:tasks" in providers
     assert "household:goals" in providers
     assert "household:events" in providers
-    assert "team:tasks" in providers
-    assert "team:goals" in providers
-    assert "team:events" in providers
+    assert "team:tasks" not in providers  # the Team module was removed
 
 
 def test_search_finds_household_pool_task(pool_brain):
@@ -115,7 +112,7 @@ def test_search_finds_household_pool_task(pool_brain):
 
     task_service.add_task("_household", {"title": "Buy groceries", "category": "Home"})
 
-    results = search_service.search("groceries", [], _user(), "personal")
+    results = search_service.search("groceries", [], _user())
     assert any(r["title"] == "Buy groceries" and r["_module"] == "household" for r in results)
 
 
@@ -125,17 +122,13 @@ def test_search_respects_disabled_household_module(pool_brain):
     task_service.add_task("_household", {"title": "Buy groceries", "category": "Home"})
 
     # Household disabled for this user, but Tasks/Goals stay enabled.
-    results = search_service.search(
-        "groceries", [], _user(disabled_modules=["household"]), "personal"
-    )
+    results = search_service.search("groceries", [], _user(disabled_modules=["household"]))
     assert results == []
 
     # A personal task with the same word IS still found — only the pool
     # provider was skipped, not the caller's own Tasks provider.
     task_service.add_task(USER, {"title": "Buy groceries too", "category": "Home"})
-    results = search_service.search(
-        "groceries", [], _user(disabled_modules=["household"]), "personal"
-    )
+    results = search_service.search("groceries", [], _user(disabled_modules=["household"]))
     titles = [r["title"] for r in results]
     assert "Buy groceries too" in titles
     assert "Buy groceries" not in titles
@@ -147,7 +140,7 @@ def test_household_and_personal_tasks_dont_leak_into_each_other(pool_brain):
     task_service.add_task("_household", {"title": "Household-only widget", "category": "Home"})
     task_service.add_task(USER, {"title": "Personal-only widget", "category": "Home"})
 
-    results = search_service.search("widget", [], _user(), "personal")
+    results = search_service.search("widget", [], _user())
     by_module = {r["title"]: r["_module"] for r in results}
     assert by_module["Household-only widget"] == "household"
     assert by_module["Personal-only widget"] == "tasks"
@@ -158,10 +151,10 @@ def test_contacts_provider_finds_matching_contact(user_brain):
 
     mod_store_service.mark_installed("contacts", by="test")
     contacts_service.create_contact(
-        USER, "personal", {"name": "Jane Doe", "notes": "met at conference"}, created_by=USER
+        USER, {"name": "Jane Doe", "notes": "met at conference"}, created_by=USER
     )
 
-    results = search_service.search("conference", [], _user(), "personal")
+    results = search_service.search("conference", [], _user())
     assert any(r["title"] == "Jane Doe" and r["_module"] == "contacts" for r in results)
 
 
@@ -173,7 +166,7 @@ def test_assets_provider_finds_matching_asset(user_brain):
         USER, {"name": "Backup Generator", "notes": "propane fueled"}, created_by=USER
     )
 
-    results = search_service.search("propane", [], _user(), "personal")
+    results = search_service.search("propane", [], _user())
     assert any(r["title"] == "Backup Generator" and r["_module"] == "assets" for r in results)
 
 
@@ -186,7 +179,7 @@ def test_calendar_provider_finds_matching_event(user_brain):
         {"title": "Dentist appointment", "start_date": "2026-09-01", "notes": "annual checkup"},
     )
 
-    results = search_service.search("checkup", [], _user(), "personal")
+    results = search_service.search("checkup", [], _user())
     assert any(r["title"] == "Dentist appointment" and r["_module"] == "calendar" for r in results)
 
 
@@ -194,16 +187,14 @@ def test_finance_provider_finds_matching_transaction_and_returns_book_id(user_br
     from services import finance_service, search_service
 
     mod_store_service.mark_installed("finance", by="test")
-    book = finance_service.create_book(USER, "personal", name="Household", created_by=USER)
+    book = finance_service.create_book(USER, name="Household", created_by=USER)
     account = finance_service.add_account(
         USER,
-        "personal",
         book["id"],
         {"name": "Checking", "type": "checking", "opening_balance_cents": 0},
     )
     finance_service.add_transaction(
         USER,
-        "personal",
         book,
         {
             "date": "2026-07-01",
@@ -214,7 +205,7 @@ def test_finance_provider_finds_matching_transaction_and_returns_book_id(user_br
         USER,
     )
 
-    results = search_service.search("plumber", [], _user(), "personal")
+    results = search_service.search("plumber", [], _user())
     assert any(
         r["title"] == "Plumber Bob" and r["_module"] == "finance" and r["record_id"] == book["id"]
         for r in results
@@ -227,7 +218,7 @@ def test_notes_provider_finds_matching_note_content(user_brain):
     mod_store_service.mark_installed("notes", by="test")
     notes_service.create_note(USER, "trip-plan", "we're renting a canoe for the lake trip")
 
-    results = search_service.search("canoe", [], _user(), "personal")
+    results = search_service.search("canoe", [], _user())
     assert any(
         r["title"] == "trip-plan" and r["_module"] == "notes" and r["record_id"] == "trip-plan"
         for r in results
@@ -241,7 +232,7 @@ def test_journal_provider_finds_matching_entry_content(user_brain):
     mod_store_service.mark_installed("journal", by="test")
     journal_service.upsert_entry(USER, "2026-06-01", "went kayaking on the lake today")
 
-    results = search_service.search("kayaking", [], _user(), "personal")
+    results = search_service.search("kayaking", [], _user())
     assert any(
         r["title"] == "2026-06-01" and r["_module"] == "journal" and r["record_id"] == "2026-06-01"
         for r in results
@@ -258,12 +249,10 @@ def test_per_provider_cap_override_limits_results(user_brain):
     for i in range(3):
         task_service.add_task(USER, {"title": f"Home task {i}", "tags": ["home:test"]})
 
-    default_results = search_service.search("", ["home:test"], _user(), "personal")
+    default_results = search_service.search("", ["home:test"], _user())
     assert len(default_results) == 3
 
-    capped_results = search_service.search(
-        "", ["home:test"], _user(), "personal", per_provider_cap=1
-    )
+    capped_results = search_service.search("", ["home:test"], _user(), per_provider_cap=1)
     assert len(capped_results) == 1
 
 
@@ -273,7 +262,7 @@ def test_total_cap_override_limits_combined_results(user_brain):
     for i in range(5):
         task_service.add_task(USER, {"title": f"Home task {i}", "tags": ["home:test"]})
 
-    results = search_service.search("", ["home:test"], _user(), "personal", total_cap=2)
+    results = search_service.search("", ["home:test"], _user(), total_cap=2)
     assert len(results) == 2
 
 
@@ -282,7 +271,7 @@ def test_broken_provider_degrades_to_no_results_without_crashing(user_brain, mon
     from module_registry import SearchProviderSpec
     from services import search_service
 
-    def _boom(query, tags, user, workspace):
+    def _boom(query, tags, user):
         raise RuntimeError("provider exploded")
 
     def _fake_search_providers():
@@ -291,4 +280,4 @@ def test_broken_provider_degrades_to_no_results_without_crashing(user_brain, mon
     monkeypatch.setattr(module_registry, "search_providers", _fake_search_providers)
 
     # Should not raise, just return no results from the broken provider.
-    assert search_service.search("anything", [], _user(), "personal") == []
+    assert search_service.search("anything", [], _user()) == []

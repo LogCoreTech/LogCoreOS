@@ -1,5 +1,5 @@
 """End-to-end verification that a real upgrading instance (one that existed
-before ANY of the 14 converted modules were optional) ends up with every
+before ANY of the converted modules were optional) ends up with every
 formerly-always-on module correctly marked installed after a single
 run_pending() pass — and that a genuinely fresh install correctly installs
 only the 3 locked modules plus the 4-module baseline (journal, calendar,
@@ -29,14 +29,13 @@ _OPTIONAL = {
     "automations",
     "calendar",
     "household",
-    "team",
     "notes",
     "assets",
     "contacts",
     "finance",
     "goals",
 }
-_ALL_14 = _LOCKED | _OPTIONAL
+_ALL_MODULES = _LOCKED | _OPTIONAL
 
 # 2026-09-04 UX Polish Batch, item #12: a fresh instance no longer starts
 # with only the 3 locked modules — these 4 join the default baseline (their
@@ -49,7 +48,7 @@ _STILL_OPT_IN_ON_FRESH_INSTALL = _OPTIONAL - _FRESH_INSTALL_BASELINE
 
 def _seed_pre_existing_instance(brain):
     """Recreate the on-disk state of a real instance that existed before
-    ANY of these 14 modules were ever optional — the exact condition each
+    ANY of these modules were ever optional — the exact condition each
     module's own upgrade migration keys off of."""
     from services.file_service import write_json
 
@@ -60,13 +59,13 @@ def _seed_pre_existing_instance(brain):
     write_json(brain / "_system" / "ha_config.json", {"url": "http://ha.local", "token": "tok"})
 
 
-def test_upgrading_instance_ends_with_all_14_modules_installed(brain):
+def test_upgrading_instance_ends_with_all_modules_installed(brain):
     _seed_pre_existing_instance(brain)
 
     applied = run_pending(brain)
 
     assert applied > 0
-    still_missing = {m for m in _ALL_14 if not mod_store_service.is_installed(m)}
+    still_missing = {m for m in _ALL_MODULES if not mod_store_service.is_installed(m)}
     assert not still_missing, f"modules never got marked installed on upgrade: {still_missing}"
 
 
@@ -95,7 +94,7 @@ def test_fresh_install_gets_the_baseline_modules(brain):
     no longer start with only the 3 locked modules — journal, calendar,
     notes, and goals join them automatically, no wizard/CLI prompt, no new
     UI. Everything else optional (home_assistant, automations, household,
-    team, assets, contacts, finance) stays opt-in via the Mod Store."""
+    assets, contacts, finance) stays opt-in via the Mod Store."""
     assert not (brain / "_system" / "features.json").exists()
 
     run_pending(brain)
@@ -114,12 +113,12 @@ def test_running_migrations_twice_is_idempotent(brain):
 
     assert first > 0
     assert second == 0, "a second run_pending() pass re-applied migrations that were already done"
-    assert all(mod_store_service.is_installed(m) for m in _ALL_14)
+    assert all(mod_store_service.is_installed(m) for m in _ALL_MODULES)
 
 
-def test_no_migration_name_collisions_across_all_14_modules(brain):
+def test_no_migration_name_collisions_across_all_modules(brain):
     """The boot-time collision check (module_registry.py) must find zero
-    collisions among the 14 real, shipped modules — this is the actual
+    collisions among the 13 real, shipped modules — this is the actual
     production migration namespace, not a synthetic fixture."""
     from module_registry import discover_manifests
 
@@ -127,6 +126,6 @@ def test_no_migration_name_collisions_across_all_14_modules(brain):
 
     collision_errors = {mid: msg for mid, msg in errors.items() if "collision" in msg}
     assert not collision_errors, f"real migration name collisions found: {collision_errors}"
-    assert _ALL_14.issubset(
+    assert _ALL_MODULES.issubset(
         manifests.keys()
-    ), f"expected all 14 modules discoverable, missing: {_ALL_14 - manifests.keys()}"
+    ), f"expected all 13 modules discoverable, missing: {_ALL_MODULES - manifests.keys()}"

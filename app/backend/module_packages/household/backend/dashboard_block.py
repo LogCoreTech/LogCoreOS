@@ -1,13 +1,8 @@
-"""Household's own dashboard block — the personal-workspace half of the old
-shared `pool_tasks` block, split apart when household/team converted
-(2026-08-25). `BlockSpec.module` can only ever hold one string, so a single
-block type serving both pools couldn't be gated to either module
-individually — see team/backend/dashboard_block.py for the business-
-workspace half, and household/manifest.py's m023 migration for the
-block-type-rename carry-forward (any dashboard that already had a
-`pool_tasks` block needs it rewritten to `household_tasks`/`team_tasks`
-based on that dashboard's own workspace, or the block becomes
-unresolvable the moment this code deploys).
+"""Household's own dashboard block — the household half of the old shared
+`pool_tasks` block, split apart when household converted (2026-08-25). See
+household/manifest.py's m023 migration for the block-type-rename
+carry-forward (any dashboard that already had a `pool_tasks` block gets it
+rewritten to `household_tasks`).
 
 household_goals (2026-08-28, added when Goals converted) follows the exact
 same module="household" precedent, not module="goals" — gated on POOL
@@ -27,21 +22,16 @@ from services.dashboard_blocks.registry import (
 
 
 def resolve_household_tasks(ctx: BlockRenderCtx) -> BlockRenderResult:
-    if ctx.workspace != "personal":
-        return BlockRenderResult(ok=False, locked_reason="not_found")
-    all_tasks = task_service.list_tasks("_household", "personal")
+    all_tasks = task_service.list_tasks("_household")
     pending = [t for t in all_tasks if t.get("status") == "pending"][:5]
     return BlockRenderResult(ok=True, data={"tasks": pending})
 
 
 def resolve_household_goals(ctx: BlockRenderCtx) -> BlockRenderResult:
-    if ctx.workspace != "personal":
-        return BlockRenderResult(ok=False, locked_reason="not_found")
     user = {"name": "_household"}
-    roots = goals_service.get_root_goals("_household", "personal")
+    roots = goals_service.get_root_goals("_household")
     goals = [
-        {**g, "progress": goals_service.compute_progress("_household", g, "personal", user)}
-        for g in roots
+        {**g, "progress": goals_service.compute_progress("_household", g, user)} for g in roots
     ]
     return BlockRenderResult(ok=True, data={"goals": goals})
 
@@ -52,7 +42,6 @@ register(
         label="Household Pool Tasks",
         category="live_aggregate",
         resolver=resolve_household_tasks,
-        workspace="personal",
         module="household",
     )
 )
@@ -62,7 +51,6 @@ register(
         label="Household Pool Goals",
         category="live_aggregate",
         resolver=resolve_household_goals,
-        workspace="personal",
         module="household",
     )
 )

@@ -98,7 +98,7 @@ def test_delete_event_removes_from_list(brain):
     from services.file_service import read_json as _read_json
     from services.trash_service import _trash_json_path
 
-    data = _read_json(_trash_json_path(USER, "personal"))
+    data = _read_json(_trash_json_path(USER))
     assert any(e["original_id"] == ev["id"] for e in data["entries"])
 
 
@@ -143,7 +143,7 @@ def test_add_event_with_tags_registers_shared_vocabulary(brain):
 
     ev = add_event(USER, _make_event(tags=["family", "annual"]))
     assert set(ev["tags"]) == {"family", "annual"}
-    assert set(tags_service.get_tags(USER, "personal")) == {"family", "annual"}
+    assert set(tags_service.get_tags(USER)) == {"family", "annual"}
 
 
 def test_add_event_without_tags_has_empty_list(brain):
@@ -156,4 +156,4 @@ def test_update_event_registers_new_tags(brain):
 
     ev = add_event(USER, _make_event())
     update_event(USER, ev["id"], {"tags": ["rescheduled"]})
-    assert "rescheduled" in tags_service.get_tags(USER, "personal")
+    assert "rescheduled" in tags_service.get_tags(USER)

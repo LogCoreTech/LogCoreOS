@@ -14,17 +14,15 @@ server needs is small — initialize, ping, tools/list, tools/call, and the
 initialized notification. JSON responses only, no SSE stream and no session
 id (both optional in the spec for a server that never pushes).
 
-Per-key access on top of the registry (api_key_service, kind "mcp") is set
-PER WORKSPACE: `grants: {workspace: {"access": {group: "read"|"write"},
-"tool_overrides": {tool_name: bool}}}`. A group is a module id, or "core" for
+Per-key access on top of the registry (api_key_service, kind "mcp") is one
+grant set: `grants: {"access": {group: "read"|"write"},
+"tool_overrides": {tool_name: bool}}`. A group is a module id, or "core" for
 the agent's own built-in tools (Brain files, profile, memory, notifications);
 "read" allows only the group's tools the agent itself treats as read-only
 (agent_service._READ_TOOLS + modules' read_only_agent_tools), "write" the
 whole group, and an override switches one tool on or off regardless. A group
-setting covers tools a module adds later; an override names one tool. Every
-exposed tool gets an extra `workspace` argument listing exactly the
-workspaces it's allowed in for this key (required when more than one), and
-each call runs with that workspace's own data and module access. In-app the
+setting covers tools a module adds later; an override names one tool. Each
+call runs with the key's person's own data and module access. In-app the
 agent pauses writes for approval; over MCP that approval belongs to the
 client app (which asks before each call), and every write call is
 audit-logged here.
@@ -52,7 +50,7 @@ _NEVER_EXPOSED = {"propose_plan", "ask_user_question", "run_suggestion", "search
 _INSTRUCTIONS = (
     "Tools for this person's LogCoreOS instance — tasks, notes, contacts, calendar, "
     "and whatever other modules they have enabled. Every tool acts as the person who "
-    "created this API key, limited to the tools and workspace the key was given."
+    "this API key was set up for, limited to the tools the key was given."
 )
 
 # JSON-RPC 2.0 error codes
@@ -78,7 +76,6 @@ def _admin_tool_names() -> set[str]:
 
 CORE_GROUP = "core"
 ACCESS_LEVELS = ("read", "write")
-WORKSPACES = ("business", "personal")
 
 
 def _exposable(names: set[str]) -> set[str]:
@@ -87,9 +84,9 @@ def _exposable(names: set[str]) -> set[str]:
 
 def catalog() -> list[dict]:
     """Every tool an MCP key could be granted, grouped for the Admin →
-    Integrations & MCP picker: [{id, label, tools: [{name, description,
+    MCP access picker: [{id, label, tools: [{name, description,
     read_only}]}]. Core tools first, then each ACTIVE module's own tools. The
-    picker narrows this per person and workspace (their own disabled
+    picker narrows this per person (their own disabled
     modules); `allowed_tools()` applies the same cut at call time, plus
     config-dependent drops (e.g. Home Assistant not configured)."""
     from module_registry import active_manifests
@@ -165,116 +162,69 @@ def _clean_grant(grant: dict, groups: dict, known: set[str]) -> tuple[dict, dict
     return clean_access, clean_overrides
 
 
-def validate_grants(grants: dict, allowed_workspaces: list[str]) -> dict:
-    """Clean + validate per-workspace grants against the live catalog and the
-    person's own workspaces. Drops workspaces that grant nothing; raises
-    ValueError for anything unknown, or if nothing at all is granted."""
+def validate_grants(grants: dict) -> dict:
+    """Clean + validate a grant set against the live catalog. Raises ValueError
+    for anything unknown, or if nothing at all is granted."""
     groups = {g["id"]: g for g in catalog()}
     known = {t["name"] for g in groups.values() for t in g["tools"]}
     read_names = _read_tool_names()
-    clean: dict[str, dict] = {}
-    for workspace, grant in (grants or {}).items():
-        if workspace not in allowed_workspaces:
-            raise ValueError(f"This person can't use the {workspace!r} workspace")
-        access, overrides = _clean_grant(grant, groups, known)
-        if any(
-            _tool_allowed(t["name"], g["id"], read_names, access, overrides)
-            for g in groups.values()
-            for t in g["tools"]
-        ):
-            clean[workspace] = {"access": access, "tool_overrides": overrides}
-    if not clean:
+    access, overrides = _clean_grant(grants or {}, groups, known)
+    if not any(
+        _tool_allowed(t["name"], g["id"], read_names, access, overrides)
+        for g in groups.values()
+        for t in g["tools"]
+    ):
         raise ValueError("Pick at least one tool this key can use")
-    return clean
+    return {"access": access, "tool_overrides": overrides}
 
 
-def granted_tools(grants: dict) -> list[dict]:
-    """The catalog tools these grants allow, for showing a person exactly what
-    they're agreeing to: [{name, description, read_only, group, label,
-    workspace}]. Catalog-based (instance-wide), so it's the most the key could
-    ever do — at call time it's further cut down to what the person can use."""
+def granted_tools(grant: dict) -> list[dict]:
+    """The catalog tools this grant allows, for showing a person exactly what
+    they're agreeing to: [{name, description, read_only, group, label}].
+    Catalog-based (instance-wide), so it's the most the key could ever do — at
+    call time it's further cut down to what the person can use."""
     read_names = _read_tool_names()
-    groups = catalog()
-    out = []
-    for workspace, grant in (grants or {}).items():
-        access = grant.get("access") or {}
-        overrides = grant.get("tool_overrides") or {}
-        out.extend(
-            {**t, "group": g["id"], "label": g["label"], "workspace": workspace}
-            for g in groups
-            for t in g["tools"]
-            if _tool_allowed(t["name"], g["id"], read_names, access, overrides)
-        )
-    return out
-
-
-def _context(user: dict, workspace: str) -> dict:
-    """The key's user as seen from one workspace — require_api_key computed
-    each usable workspace's disabled modules into `_mcp_workspaces`."""
-    return {
-        **user,
-        "_workspace": workspace,
-        "disabled_modules": user["_mcp_workspaces"][workspace],
-    }
-
-
-def _allowed_by_workspace(user: dict) -> dict[str, tuple[dict, list[str]]]:
-    """{tool_name: (schema, [workspaces it's allowed in])}, in the agent's own
-    tool order: per granted workspace, what the person can use there right now
-    (`_get_tools` — that workspace's disabled modules gone), minus
-    never-exposed tools, filtered by the key's grant for that workspace."""
-    from services.agent_service import _get_tools
-    from services.api_key_service import grants_of
-
-    grants = grants_of(user.get("_api_key", {}))
-    read_names = _read_tool_names()
-    groups = _tool_groups()
-    blocked = _NEVER_EXPOSED | _admin_tool_names()
-    out: dict[str, tuple[dict, list[str]]] = {}
-    for workspace in user.get("_mcp_workspaces", {}):
-        grant = grants.get(workspace)
-        if not grant:
-            continue
-        for tool in _get_tools(_context(user, workspace)):
-            name = tool["name"]
-            if name in blocked or not _tool_allowed(
-                name,
-                groups.get(name, CORE_GROUP),
-                read_names,
-                grant.get("access") or {},
-                grant.get("tool_overrides") or {},
-            ):
-                continue
-            out.setdefault(name, (tool, []))[1].append(workspace)
-    return out
+    access = (grant or {}).get("access") or {}
+    overrides = (grant or {}).get("tool_overrides") or {}
+    return [
+        {**t, "group": g["id"], "label": g["label"]}
+        for g in catalog()
+        for t in g["tools"]
+        if _tool_allowed(t["name"], g["id"], read_names, access, overrides)
+    ]
 
 
 def allowed_tools(user: dict) -> list[dict]:
-    """The tool schemas this key may see/call (without the added `workspace`
-    argument — see `_mcp_tool`)."""
-    return [tool for tool, _ws in _allowed_by_workspace(user).values()]
+    """The tool schemas this key may see/call, in the agent's own tool order:
+    what the person can use right now (`_get_tools` — their disabled modules
+    gone), minus never-exposed tools, filtered by the key's grant."""
+    from services.agent_service import _get_tools
+    from services.api_key_service import grants_of
+
+    grant = grants_of(user.get("_api_key", {}))
+    if not grant:
+        return []
+    read_names = _read_tool_names()
+    groups = _tool_groups()
+    blocked = _NEVER_EXPOSED | _admin_tool_names()
+    return [
+        tool
+        for tool in _get_tools(user)
+        if tool["name"] not in blocked
+        and _tool_allowed(
+            tool["name"],
+            groups.get(tool["name"], CORE_GROUP),
+            read_names,
+            grant.get("access") or {},
+            grant.get("tool_overrides") or {},
+        )
+    ]
 
 
-def _mcp_tool(tool: dict, workspaces: list[str], read_names: set[str]) -> dict:
-    """MCP view of one tool, with a `workspace` argument added listing exactly
-    the workspaces this key may use it in (required when there's a choice)."""
+def _mcp_tool(tool: dict, read_names: set[str]) -> dict:
+    """MCP view of one tool."""
     is_read = tool["name"] in read_names
     schema = dict(tool.get("input_schema") or {"type": "object", "properties": {}})
-    properties = dict(schema.get("properties") or {})
-    properties["workspace"] = {
-        "type": "string",
-        "enum": workspaces,
-        "description": (
-            "Which LogCore workspace to act in: 'business' (work data, Team) or "
-            "'personal' (personal data, Household). Data is separate in each."
-            + ("" if len(workspaces) > 1 else f" Only '{workspaces[0]}' is allowed for this key.")
-        ),
-    }
-    schema["properties"] = properties
-    required = [r for r in schema.get("required") or [] if r != "workspace"]
-    if len(workspaces) > 1:
-        required.append("workspace")
-    schema["required"] = required
     return {
         "name": tool["name"],
         "description": tool.get("description", ""),
@@ -335,15 +285,7 @@ def handle_message(message: Any, user: dict) -> dict | None:
         return _result(msg_id, {})
     if method == "tools/list":
         read_names = _read_tool_names()
-        return _result(
-            msg_id,
-            {
-                "tools": [
-                    _mcp_tool(tool, workspaces, read_names)
-                    for tool, workspaces in _allowed_by_workspace(user).values()
-                ]
-            },
-        )
+        return _result(msg_id, {"tools": [_mcp_tool(t, read_names) for t in allowed_tools(user)]})
     if method == "tools/call":
         return _call_tool(msg_id, params, user)
     return _error(msg_id, METHOD_NOT_FOUND, f"Method not found: {method}")
@@ -357,40 +299,22 @@ def _call_tool(msg_id: Any, params: dict, user: dict) -> dict:
     arguments = params.get("arguments") or {}
     if not isinstance(name, str) or not isinstance(arguments, dict):
         return _error(msg_id, INVALID_PARAMS, "tools/call needs a name and an arguments object")
-    entry = _allowed_by_workspace(user).get(name)
-    if entry is None:
+    if name not in {t["name"] for t in allowed_tools(user)}:
         # Same message whether the tool doesn't exist, belongs to a disabled
         # module, or is outside this key's grants — don't map the registry.
         return _error(msg_id, INVALID_PARAMS, f"Unknown tool or not allowed for this key: {name}")
-    _tool, workspaces = entry
     arguments = dict(arguments)
-    workspace = arguments.pop("workspace", None)
-    if workspace is None:
-        if len(workspaces) > 1:
-            return _error(
-                msg_id,
-                INVALID_PARAMS,
-                f"Say which workspace to use for {name}: one of {', '.join(workspaces)}",
-            )
-        workspace = workspaces[0]
-    if workspace not in workspaces:
-        return _error(
-            msg_id,
-            INVALID_PARAMS,
-            f"{name} isn't allowed in the {workspace!r} workspace for this key "
-            f"(allowed: {', '.join(workspaces)})",
-        )
+    arguments.pop("workspace", None)  # older clients still send it; there is only one space now
 
-    acting = _context(user, workspace)
     if name not in _read_tool_names():
         key = user.get("_api_key", {})
         audit_log.record(
             user,
             "api_key.mcp_write",
             name,
-            {"key_id": key.get("id"), "key_name": key.get("name"), "workspace": workspace},
+            {"key_id": key.get("id"), "key_name": key.get("name")},
         )
-    output = _execute_tool(name, arguments, acting, workspace)
+    output = _execute_tool(name, arguments, user)
     is_error = isinstance(output, dict) and set(output) == {"error"}
     try:
         text = output if isinstance(output, str) else json.dumps(output, default=str)

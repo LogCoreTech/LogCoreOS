@@ -35,7 +35,7 @@ def test_household_event_matched_by_its_own_tag(member):
         member,
     )
 
-    results = _search_household_events("", ["home:cabin-ab12"], member, "personal")
+    results = _search_household_events("", ["home:cabin-ab12"], member)
 
     assert len(results) == 1
     assert results[0]["title"] == "Family dinner"
@@ -48,4 +48,4 @@ def test_household_event_not_matched_by_unrelated_tag(member):
         member,
     )
 
-    assert _search_household_events("", ["home:other-cd34"], member, "personal") == []
+    assert _search_household_events("", ["home:other-cd34"], member) == []

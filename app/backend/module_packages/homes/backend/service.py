@@ -2,7 +2,7 @@
 (nothing outside module_packages/homes/ needs a Home record directly) —
 same "no real external consumer" reasoning module_packages/goals/backend/
 service.py's own docstring uses. Pool (household/team) homes live under the
-existing `_household`/`_team` pseudo-users, exactly like pool goals/tasks —
+existing `_household` pseudo-user, exactly like pool goals/tasks —
 no separate pool store, just this same service pointed at the pseudo-user's
 name; pool resolution itself lives in router.py, mirroring Goals' own
 service/router split exactly.
@@ -65,9 +65,7 @@ def _generate_tag(name: str) -> str:
     return f"home:{_slugify(name)}-{uuid.uuid4().hex[:8]}"
 
 
-def _validate_variant_fields(
-    ownership_type: str, variant: dict, store_user: str, workspace: str
-) -> dict:
+def _validate_variant_fields(ownership_type: str, variant: dict, store_user: str) -> dict:
     """Validates and returns a clean variant dict for the given
     ownership_type. Raises ValueError (the router converts to 400) on any
     bad field — unknown keys are dropped silently (never persisted), not
@@ -104,7 +102,7 @@ def _validate_variant_fields(
                 raise ValueError(f"{key} must be a valid date (YYYY-MM-DD)")
         elif key in _CONTACT_ID_FIELDS:
             contact_id = str(value)
-            if contacts_service.get_contact(store_user, workspace, contact_id) is None:
+            if contacts_service.get_contact(store_user, contact_id) is None:
                 raise ValueError(f"{key} does not reference a contact you have access to")
             clean[key] = contact_id
         else:
@@ -114,19 +112,19 @@ def _validate_variant_fields(
     return clean
 
 
-def list_homes(store_user: str, workspace: str = "personal") -> list[dict]:
-    return read_json(homes_path(store_user, workspace), default={"homes": []}).get("homes", [])
+def list_homes(store_user: str) -> list[dict]:
+    return read_json(homes_path(store_user), default={"homes": []}).get("homes", [])
 
 
-def get_home(store_user: str, home_id: str, workspace: str = "personal") -> dict | None:
-    return next((h for h in list_homes(store_user, workspace) if h["id"] == home_id), None)
+def get_home(store_user: str, home_id: str) -> dict | None:
+    return next((h for h in list_homes(store_user) if h["id"] == home_id), None)
 
 
-def find_home(viewer: str, workspace: str, home_id: str) -> tuple[str, str, dict] | None:
+def find_home(viewer: str, home_id: str) -> tuple[str, dict] | None:
     """Locates a home the viewer can access — own store first, then the
-    workspace's household/team pool store. Two-tier only (Homes has no
+    household pool store. Two-tier only (Homes has no
     peer-sharing concept, unlike Assets'/Finance's three-tier own->pool->
-    sharers finders). Returns (store_user, store_workspace, home); pool
+    sharers finders). Returns (store_user, home); pool
     homes are already open to every pool member with the homes module
     active (same policy list_homes()/get_home() already apply), so no
     additional per-viewer gating happens here.
@@ -135,17 +133,17 @@ def find_home(viewer: str, workspace: str, home_id: str) -> tuple[str, str, dict
     ever carries a bare home_id and no already-resolved pool flag — unlike
     router.py's _store_for(pool: bool, ...), which requires the caller to
     already know personal-vs-pool up front."""
-    home = get_home(viewer, home_id, workspace)
+    home = get_home(viewer, home_id)
     if home is not None:
-        return viewer, workspace, home
-    pool_user = "_household" if workspace == "personal" else "_team"
-    pool_home = get_home(pool_user, home_id, "personal")
+        return viewer, home
+    pool_user = "_household"
+    pool_home = get_home(pool_user, home_id)
     if pool_home is not None:
-        return pool_user, "personal", pool_home
+        return pool_user, pool_home
     return None
 
 
-def create_home(store_user: str, data: dict, workspace: str = "personal") -> dict:
+def create_home(store_user: str, data: dict) -> dict:
     name = (data.get("name") or "").strip()[:_NAME_MAX_LEN]
     if not name:
         raise ValueError("name is required")
@@ -154,9 +152,7 @@ def create_home(store_user: str, data: dict, workspace: str = "personal") -> dic
     if ownership_type not in ("rent", "own"):
         raise ValueError("ownership_type must be 'rent' or 'own'")
 
-    variant = _validate_variant_fields(
-        ownership_type, data.get(ownership_type) or {}, store_user, workspace
-    )
+    variant = _validate_variant_fields(ownership_type, data.get(ownership_type) or {}, store_user)
     now = datetime.now(timezone.utc).isoformat()
     tag = _generate_tag(name)
 
@@ -180,19 +176,17 @@ def create_home(store_user: str, data: dict, workspace: str = "personal") -> dic
         store.setdefault("homes", []).append(home)
         return store
 
-    update_json(homes_path(store_user, workspace), _add, default={"homes": []})
+    update_json(homes_path(store_user), _add, default={"homes": []})
 
     # Registered immediately (not lazily on first tagged item) so the tag is
     # selectable in every other module's tag picker right away — same call
     # Goals already makes on create.
-    tags_service.register_tags(store_user, workspace, [tag])
+    tags_service.register_tags(store_user, [tag])
 
     return home
 
 
-def update_home(
-    store_user: str, home_id: str, updates: dict, workspace: str = "personal"
-) -> dict | None:
+def update_home(store_user: str, home_id: str, updates: dict) -> dict | None:
     """`tag` is never accepted here even if present in `updates` — it is
     server-generated once at creation and immutable. `ownership_type` MAY
     change (rent<->own), in which case the now-inactive variant is cleared
@@ -222,10 +216,7 @@ def update_home(
             variant_key = ownership_type
             if variant_key in updates or ownership_type != h["ownership_type"]:
                 variant = _validate_variant_fields(
-                    ownership_type,
-                    updates.get(variant_key) or h.get(variant_key) or {},
-                    store_user,
-                    workspace,
+                    ownership_type, updates.get(variant_key) or h.get(variant_key) or {}, store_user
                 )
                 h["rent"] = variant if ownership_type == "rent" else None
                 h["own"] = variant if ownership_type == "own" else None
@@ -236,11 +227,11 @@ def update_home(
             break
         return store
 
-    update_json(homes_path(store_user, workspace), _update, default={"homes": []})
+    update_json(homes_path(store_user), _update, default={"homes": []})
     return found
 
 
-def convert_to_pool(store_user: str, home_id: str, workspace: str, pool_user: str) -> dict | None:
+def convert_to_pool(store_user: str, home_id: str, pool_user: str) -> dict | None:
     """One-way move of a home from `store_user`'s own store into
     `pool_user`'s pool store — same "move the record, don't regenerate
     anything" shape as assets_service.convert_to_pool(), simplified since
@@ -248,7 +239,7 @@ def convert_to_pool(store_user: str, home_id: str, workspace: str, pool_user: st
     carry along. `id` AND `tag` are both preserved: the tag is already
     embedded on whatever else has been tagged with it, so regenerating it
     here would orphan every one of those items."""
-    home = get_home(store_user, home_id, workspace)
+    home = get_home(store_user, home_id)
     if home is None:
         return None
 
@@ -256,33 +247,30 @@ def convert_to_pool(store_user: str, home_id: str, workspace: str, pool_user: st
         store["homes"] = [h for h in store.get("homes", []) if h["id"] != home_id]
         return store
 
-    update_json(homes_path(store_user, workspace), _remove, default={"homes": []})
+    update_json(homes_path(store_user), _remove, default={"homes": []})
 
     def _add(store: dict) -> dict:
         store.setdefault("homes", []).append(home)
         return store
 
-    update_json(homes_path(pool_user, "personal"), _add, default={"homes": []})
+    update_json(homes_path(pool_user), _add, default={"homes": []})
 
     # Already registered in store_user's own vocabulary at creation time —
     # register it into the pool's own vocabulary too, so every other pool
     # member's tag picker offers it immediately (same call create_home()
     # already makes for the original owner).
-    tags_service.register_tags(pool_user, "personal", [home["tag"]])
+    tags_service.register_tags(pool_user, [home["tag"]])
 
     return home
 
 
-def delete_home(
-    store_user: str, home_id: str, workspace: str = "personal", deleted_by: str = ""
-) -> bool:
-    home = get_home(store_user, home_id, workspace)
+def delete_home(store_user: str, home_id: str, deleted_by: str = "") -> bool:
+    home = get_home(store_user, home_id)
     if home is None:
         return False
 
     trash_service.soft_delete(
         store_user=store_user,
-        workspace=workspace,
         module="homes",
         record_type="home",
         original_id=home_id,
@@ -296,5 +284,5 @@ def delete_home(
         store["homes"] = [h for h in store.get("homes", []) if h["id"] != home_id]
         return store
 
-    update_json(homes_path(store_user, workspace), _remove, default={"homes": []})
+    update_json(homes_path(store_user), _remove, default={"homes": []})
     return True

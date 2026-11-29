@@ -4,10 +4,10 @@
 import { get, post, del } from '../../../lib/api'
 
 export const chat = {
-  send:       (chatId, message, history, mode = 'approve', crossWorkspace = false, acceptOverage = false) => post('/chat', { chat_id: chatId, message, history, mode, cross_workspace: crossWorkspace, accept_overage: acceptOverage }),
+  send:       (chatId, message, history, mode = 'approve', acceptOverage = false) => post('/chat', { chat_id: chatId, message, history, mode, accept_overage: acceptOverage }),
   // Replays/answers a paused turn (approve/decline a pending write, or answer a
   // question) instead of sending a new message — see docs/MEMORY.md 2026-08-09.
-  resume:     (chatId, runId, decision, history, crossWorkspace = false, answer = null) => post('/chat', { chat_id: chatId, history, cross_workspace: crossWorkspace, resume: { run_id: runId, decision, answer } }),
+  resume:     (chatId, runId, decision, history, answer = null) => post('/chat', { chat_id: chatId, history, resume: { run_id: runId, decision, answer } }),
   saveMemory: (history, target = 'short') => post('/chat/save-memory',  { history, target }),
   saveChat:   (history, name = '', filename = '') => post('/chat/save', { history, name, filename }),
   listSaved:  ()                          => get('/chat/saved'),

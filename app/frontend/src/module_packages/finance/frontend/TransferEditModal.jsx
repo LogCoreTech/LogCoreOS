@@ -6,10 +6,10 @@ import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
 
-// Edits or deletes both legs of a Transfer together. `book`/`workspace` are
+// Edits or deletes both legs of a Transfer together. `book` is
 // the side the row was clicked from; the peer side comes denormalized on the
 // leg itself (transfer_peer_*) — no cross-book lookup needed to render this.
-export default function TransferEditModal({ book, workspace, tx, onClose, onSaved, onDeleted }) {
+export default function TransferEditModal({ book, tx, onClose, onSaved, onDeleted }) {
   const isFromLeg = tx.amount_cents < 0
   const fromLabel = isFromLeg ? `${book.name} — this account` : `${tx.transfer_peer_book_name} — ${tx.transfer_peer_account_name}`
   const toLabel = isFromLeg ? `${tx.transfer_peer_book_name} — ${tx.transfer_peer_account_name}` : `${book.name} — this account`
@@ -27,14 +27,8 @@ export default function TransferEditModal({ book, workspace, tx, onClose, onSave
 
   function legIds() {
     return isFromLeg
-      ? {
-          from_book_id: book.id, from_workspace: workspace,
-          to_book_id: tx.transfer_peer_book_id, to_workspace: tx.transfer_peer_workspace,
-        }
-      : {
-          from_book_id: tx.transfer_peer_book_id, from_workspace: tx.transfer_peer_workspace,
-          to_book_id: book.id, to_workspace: workspace,
-        }
+      ? { from_book_id: book.id, to_book_id: tx.transfer_peer_book_id }
+      : { from_book_id: tx.transfer_peer_book_id, to_book_id: book.id }
   }
 
   async function submit(e) {

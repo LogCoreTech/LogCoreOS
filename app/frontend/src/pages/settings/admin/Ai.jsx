@@ -112,7 +112,6 @@ function AiUsageSection() {
   const [rows, setRows] = useState([])
   const [edits, setEdits] = useState({})
   const [defaults, setDefaults] = useState({ period: 'monthly', message_limit: '', token_limit: '', warn_pct: 80 })
-  const [businessEnabled, setBusinessEnabled] = useState(true)
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
 
@@ -152,9 +151,6 @@ function AiUsageSection() {
       token_limit: d.token_limit ?? '',
       warn_pct: d.warn_pct ?? 80,
     })).catch(() => {})
-    adminApi.getSettings().then(s => {
-      setBusinessEnabled((s.enabled_workspaces || ['personal', 'business']).includes('business'))
-    }).catch(() => {})
   }, [])
 
   async function saveDefaults() {
@@ -215,10 +211,8 @@ function AiUsageSection() {
       )}
 
       {overview && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <StatCard label={`Instance total — ${month}`} messages={overview.total.messages} inputTokens={overview.total.input_tokens} outputTokens={overview.total.output_tokens} />
-          <StatCard label="Personal" messages={overview.personal.messages} inputTokens={overview.personal.input_tokens} outputTokens={overview.personal.output_tokens} />
-          <StatCard label="Business" messages={overview.business.messages} inputTokens={overview.business.input_tokens} outputTokens={overview.business.output_tokens} dimmed={!businessEnabled} />
+        <div className="grid grid-cols-1 gap-3">
+          <StatCard label={`Household total — ${month}`} messages={overview.total.messages} inputTokens={overview.total.input_tokens} outputTokens={overview.total.output_tokens} />
         </div>
       )}
 
@@ -265,10 +259,7 @@ function AiUsageSection() {
                   <span className={`badge shrink-0 ${STATUS_STYLE[r.status] || ''}`}>{r.status}</span>
                 </div>
                 <div className="text-xs text-charcoal-500 dark:text-charcoal-400">
-                  Personal: {fmtNum(r.personal.messages)} msgs · {fmtNum(r.personal.input_tokens + r.personal.output_tokens)} tok
-                  {businessEnabled && (
-                    <> — Business: {fmtNum(r.business.messages)} msgs · {fmtNum(r.business.input_tokens + r.business.output_tokens)} tok</>
-                  )}
+                  {fmtNum(r.usage.messages)} msgs · {fmtNum(r.usage.input_tokens + r.usage.output_tokens)} tok
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <select className="input" value={e.mode || 'off'} onChange={ev => updateEdit(r.user_id, 'mode', ev.target.value)}>

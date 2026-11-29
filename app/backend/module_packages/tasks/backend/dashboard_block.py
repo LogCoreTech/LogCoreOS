@@ -19,7 +19,7 @@ def resolve_top3(ctx: BlockRenderCtx) -> BlockRenderResult:
     if target is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
     sort_mode = ctx.config.get("sort_mode", "priority")
-    tasks = priority_service.get_top3(target, ctx.workspace, sort_mode=sort_mode)
+    tasks = priority_service.get_top3(target, sort_mode=sort_mode)
     return BlockRenderResult(ok=True, data={"tasks": tasks})
 
 
@@ -30,10 +30,10 @@ def resolve_due_today(ctx: BlockRenderCtx) -> BlockRenderResult:
     from services.auth_service import today_for_user
 
     today_str = today_for_user(target).isoformat()
-    all_tasks = task_service.list_tasks(target, ctx.workspace)
+    all_tasks = task_service.list_tasks(target)
     due = [t for t in all_tasks if t.get("status") == "pending" and t.get("due_date") == today_str]
     sort_mode = ctx.config.get("sort_mode", "priority")
-    order = get_priority_order(target, ctx.workspace)
+    order = get_priority_order(target)
     due = priority_service.sort_tasks(due, order, today_str, sort_mode)
     return BlockRenderResult(ok=True, data={"tasks": due})
 
@@ -42,7 +42,7 @@ def resolve_streaks(ctx: BlockRenderCtx) -> BlockRenderResult:
     target = scoped_target(ctx)
     if target is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    all_tasks = task_service.list_tasks(target, ctx.workspace)
+    all_tasks = task_service.list_tasks(target)
     streaks = sorted(
         [t for t in all_tasks if t.get("type") == "recurring" and (t.get("streak_count") or 0) > 0],
         key=lambda t: t.get("streak_count", 0),
@@ -56,7 +56,7 @@ def resolve_single_task(ctx: BlockRenderCtx) -> BlockRenderResult:
     task_id = ctx.config.get("task_id")
     if target is None or not task_id:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    task = task_service.get_task(target, task_id, ctx.workspace)
+    task = task_service.get_task(target, task_id)
     if task is None:
         return BlockRenderResult(ok=False, locked_reason="not_found")
     return BlockRenderResult(ok=True, data={"task": task})

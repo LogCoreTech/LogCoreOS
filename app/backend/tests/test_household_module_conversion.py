@@ -48,16 +48,14 @@ def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     assert task_service.list_tasks("_household")[0]["title"] == "Dishes"
 
 
-def test_m023_renames_pool_tasks_by_dashboard_workspace(brain):
-    """A dashboard already carrying a pool_tasks block gets renamed based
-    on THAT dashboard's own workspace — the real reason this couldn't be a
-    flat 1:1 rename like home_assistant's m018."""
+def test_m023_renames_pool_tasks_to_household_tasks(brain):
+    """A dashboard already carrying a pool_tasks block gets renamed."""
     from services import auth_service, dashboards_service
     from services.file_service import dashboards_path, read_json, write_json
 
     auth_service.create_user("alice@example.com", "password123", "Alice")
 
-    personal_path = dashboards_path("Alice", "personal")
+    personal_path = dashboards_path("Alice")
     write_json(
         personal_path,
         {
@@ -70,28 +68,12 @@ def test_m023_renames_pool_tasks_by_dashboard_workspace(brain):
             ]
         },
     )
-    business_path = dashboards_path("Alice", "business")
-    write_json(
-        business_path,
-        {
-            "dashboards": [
-                {
-                    "id": "d2",
-                    "owner": "Alice",
-                    "blocks": [{"id": "b2", "type": "pool_tasks", "config": {}}],
-                }
-            ]
-        },
-    )
-
     from module_packages.household.manifest import m023_rename_pool_tasks_block_type
 
     m023_rename_pool_tasks_block_type(brain)
 
     personal_data = read_json(personal_path, default={})
-    business_data = read_json(business_path, default={})
     assert personal_data["dashboards"][0]["blocks"][0]["type"] == "household_tasks"
-    assert business_data["dashboards"][0]["blocks"][0]["type"] == "team_tasks"
 
 
 def test_m023_leaves_unrelated_block_types_untouched(brain):
@@ -99,7 +81,7 @@ def test_m023_leaves_unrelated_block_types_untouched(brain):
     from services.file_service import dashboards_path, read_json, write_json
 
     auth_service.create_user("alice@example.com", "password123", "Alice")
-    path = dashboards_path("Alice", "personal")
+    path = dashboards_path("Alice")
     write_json(
         path,
         {
@@ -126,7 +108,7 @@ def test_m023_is_idempotent(brain):
     from services.file_service import dashboards_path, read_json, write_json
 
     auth_service.create_user("alice@example.com", "password123", "Alice")
-    path = dashboards_path("Alice", "personal")
+    path = dashboards_path("Alice")
     write_json(
         path,
         {

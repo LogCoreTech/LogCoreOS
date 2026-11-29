@@ -33,7 +33,7 @@ def _share_targets(dashboards: list[dict]) -> list[str]:
     return sorted(targets)
 
 
-def _refs_for_dashboard(store_user: str, workspace: str, dashboard: dict) -> list[tuple[str, str]]:
+def _refs_for_dashboard(store_user: str, dashboard: dict) -> list[tuple[str, str]]:
     """Return [(module, record_id), ...] this dashboard's blocks point at,
     using each block type's declared record_ref_fields — never per-type
     hardcoded here."""
@@ -62,34 +62,30 @@ def _refs_for_dashboard(store_user: str, workspace: str, dashboard: dict) -> lis
 
 
 def rebuild_index() -> dict:
-    """Full rescan of all real users x both workspaces x both pools."""
+    """Full rescan of all real users and the household pool."""
     from services.auth_service import list_users
-    from services.dashboards_service import POOL_HOUSEHOLD, POOL_TEAM, list_dashboards
+    from services.dashboards_service import POOL_HOUSEHOLD, list_dashboards
 
-    owners: dict[str, dict] = {}
+    owners: dict[str, list[str]] = {}
     refs: dict[str, dict[str, list[dict]]] = {}
 
-    stores: list[tuple[str, str]] = []
-    for u in list_users():
-        stores.append((u["name"], "personal"))
-        stores.append((u["name"], "business"))
-    stores.extend([(POOL_HOUSEHOLD, "personal"), (POOL_TEAM, "personal")])
+    stores: list[str] = [u["name"] for u in list_users()]
+    stores.append(POOL_HOUSEHOLD)
 
-    for store_user, workspace in stores:
-        dashboards = list_dashboards(store_user, workspace)
+    for store_user in stores:
+        dashboards = list_dashboards(store_user)
         if not dashboards:
             continue
         targets = _share_targets(dashboards)
         if targets:
-            owners.setdefault(store_user, {})[workspace] = targets
+            owners[store_user] = targets
         for dashboard in dashboards:
-            for module, record_id in _refs_for_dashboard(store_user, workspace, dashboard):
+            for module, record_id in _refs_for_dashboard(store_user, dashboard):
                 entry = {
                     "dashboard_id": dashboard["id"],
                     "dashboard_name": dashboard.get("name", ""),
                     "owner": dashboard.get("owner", store_user),
                     "store_user": store_user,
-                    "workspace": workspace,
                 }
                 refs.setdefault(module, {}).setdefault(record_id, []).append(entry)
 
@@ -104,26 +100,21 @@ def _ensure() -> dict:
     return _load()
 
 
-def reindex_dashboard(store_user: str, workspace: str, dashboard: dict) -> None:
+def reindex_dashboard(store_user: str, dashboard: dict) -> None:
     """Recompute one dashboard's share-routing + ref entries. Cheaper than a
     full rebuild for the common case of a single dashboard being saved."""
     index = _ensure()
     owners = index.setdefault("owners", {})
     refs = index.setdefault("refs", {})
 
-    # Share routing: recompute this store+workspace's whole target set (still
-    # cheap — one file read) rather than trying to diff a single dashboard.
+    # Share routing: recompute this store's whole target set (still cheap —
+    # one file read) rather than trying to diff a single dashboard.
     from services.dashboards_service import list_dashboards
 
-    all_in_store = list_dashboards(store_user, workspace)
+    all_in_store = list_dashboards(store_user)
     targets = _share_targets(all_in_store)
-    ws_map = owners.get(store_user, {})
     if targets:
-        ws_map[workspace] = targets
-    else:
-        ws_map.pop(workspace, None)
-    if ws_map:
-        owners[store_user] = ws_map
+        owners[store_user] = targets
     else:
         owners.pop(store_user, None)
 
@@ -138,20 +129,19 @@ def reindex_dashboard(store_user: str, workspace: str, dashboard: dict) -> None:
         if not by_record:
             refs.pop(module, None)
 
-    for module, record_id in _refs_for_dashboard(store_user, workspace, dashboard):
+    for module, record_id in _refs_for_dashboard(store_user, dashboard):
         entry = {
             "dashboard_id": dashboard["id"],
             "dashboard_name": dashboard.get("name", ""),
             "owner": dashboard.get("owner", store_user),
             "store_user": store_user,
-            "workspace": workspace,
         }
         refs.setdefault(module, {}).setdefault(record_id, []).append(entry)
 
     write_json(_index_path(), index)
 
 
-def remove_dashboard(store_user: str, workspace: str, dashboard_id: str) -> None:
+def remove_dashboard(store_user: str, dashboard_id: str) -> None:
     """Strip a deleted dashboard's ref/share entries without a full rebuild."""
     index = _ensure()
     refs = index.setdefault("refs", {})
@@ -168,36 +158,30 @@ def remove_dashboard(store_user: str, workspace: str, dashboard_id: str) -> None
     from services.dashboards_service import list_dashboards
 
     owners = index.setdefault("owners", {})
-    targets = _share_targets(list_dashboards(store_user, workspace))
-    ws_map = owners.get(store_user, {})
+    targets = _share_targets(list_dashboards(store_user))
     if targets:
-        ws_map[workspace] = targets
-    else:
-        ws_map.pop(workspace, None)
-    if ws_map:
-        owners[store_user] = ws_map
+        owners[store_user] = targets
     else:
         owners.pop(store_user, None)
 
     write_json(_index_path(), index)
 
 
-def sharers_for(viewer: str, workspace: str) -> list[str]:
-    """Owners who share at least one dashboard with `viewer` in this workspace."""
-    group = "team" if workspace == "business" else "household"
+def sharers_for(viewer: str) -> list[str]:
+    """Owners who share at least one dashboard with `viewer`."""
+    group = "household"
     index = _ensure()
     result = []
-    for owner, ws_map in index.get("owners", {}).items():
+    for owner, targets in index.get("owners", {}).items():
         if owner == viewer:
             continue
-        targets = ws_map.get(workspace, [])
         if viewer in targets or group in targets:
             result.append(owner)
     return result
 
 
 def references_for(
-    module: str, record_id: str, viewer: str, viewer_role: str, is_admin: bool, workspace: str
+    module: str, record_id: str, viewer: str, viewer_role: str, is_admin: bool
 ) -> list[dict]:
     """ "Referenced by N dashboards" — filtered through find_dashboard() again so
     a viewer never learns a dashboard exists/its name unless they can see it."""
@@ -211,7 +195,7 @@ def references_for(
         dash_id = entry["dashboard_id"]
         if dash_id in seen_ids:
             continue
-        found = find_dashboard(viewer, viewer_role, is_admin, entry["workspace"], dash_id)
+        found = find_dashboard(viewer, viewer_role, is_admin, dash_id)
         if found is None:
             continue
         seen_ids.add(dash_id)

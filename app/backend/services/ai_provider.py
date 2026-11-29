@@ -92,13 +92,12 @@ async def chat_completion(
     max_tokens: int = 1024,
     *,
     user_name: str,
-    workspace: str = "personal",
 ) -> str:
     """Send a chat request and return the text response."""
     text, input_tokens, output_tokens = await asyncio.to_thread(
         _dispatch, system, messages, max_tokens
     )
-    _record(user_name, workspace, input_tokens, output_tokens)
+    _record(user_name, input_tokens, output_tokens)
     return text
 
 
@@ -109,20 +108,19 @@ async def agent_completion(
     max_tokens: int = 4096,
     *,
     user_name: str,
-    workspace: str = "personal",
 ) -> AgentResponse:
     """Send a tool-enabled request and return an AgentResponse."""
     response = await asyncio.to_thread(_dispatch_agent, system, messages, tools, max_tokens)
-    _record(user_name, workspace, response.input_tokens, response.output_tokens)
+    _record(user_name, response.input_tokens, response.output_tokens)
     return response
 
 
-def _record(user_name: str, workspace: str, input_tokens: int, output_tokens: int) -> None:
+def _record(user_name: str, input_tokens: int, output_tokens: int) -> None:
     """Best-effort usage metering — must never break a real AI call."""
     try:
         from services.ai_usage_service import record_tokens
 
-        record_tokens(user_name, workspace, input_tokens, output_tokens)
+        record_tokens(user_name, input_tokens, output_tokens)
     except Exception:
         logger.exception("ai_usage_service.record_tokens failed for %s", user_name)
 

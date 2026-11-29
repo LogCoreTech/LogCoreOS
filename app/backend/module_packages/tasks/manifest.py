@@ -3,15 +3,15 @@ conversion. See module_registry.py for the ModuleManifest contract and
 docs/MEMORY.md's 2026-08-25 entry for the full design, including:
 - why services/task_service.py, services/priority_service.py,
   routers/_task_models.py, services/recurring_service.py all stay in core —
-  routers/shared.py (Household) and routers/team.py import task_service and
-  _task_models directly for their own pool tasks, and agent_service.py/
+  routers/shared.py (Household) imports task_service and
+  _task_models directly for its own pool tasks, and agent_service.py/
   suggestions_service.py/dashboard_blocks/{_actions,_assets,_pool}.py all
   depend on task_service directly too, none of them ever converting;
 - why the 5 household-pool AI tools (list_shared_tasks, add_shared_task,
   update_shared_task, delete_shared_task, complete_shared_task) stay in
   agent_service.py's core tool set rather than moving here — same reasoning
   as dashboard_blocks/_pool.py's PoolTasksBlock staying core and unowned
-  until Household/Team's own future conversion: conceptually Household's
+  until Household's own future conversion: conceptually Household's
   domain, just implemented via task_service against "_household";
 - Goals (/goals) rode this module's own permission gate from 2026-08-25
   (when Tasks itself converted) until 2026-08-28, when it converted into
@@ -37,11 +37,11 @@ def _get_router():
     return router
 
 
-def _search_tasks(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_tasks(query: str, tags: list[str], user: dict) -> list[dict]:
     from services import task_service
 
     results = []
-    for t in task_service.list_tasks(user["name"], workspace):
+    for t in task_service.list_tasks(user["name"]):
         haystack = " ".join(filter(None, [t.get("title"), t.get("notes"), t.get("category")]))
         if not search_match(query, tags, haystack, t.get("tags") or []):
             continue
@@ -81,7 +81,7 @@ def m032_migrate_recurrence_to_structured_rule(brain: Path) -> None:
     (the pre-2026-08-30 model) into the structured RecurrenceRule shape
     (routers/_task_models.py), deriving the weekday/day-of-month from the task's own
     due_date so its actual next-occurrence behavior doesn't change on upgrade. Covers
-    every real user (both workspaces) plus the _household/_team pool stores, same
+    every real user plus the _household pool store, same
     iteration pattern as goals/manifest.py's own m031. The isinstance(str) check makes
     this naturally idempotent on top of the migration ledger's own once-only guarantee.
     See services/recurrence_engine.py's legacy_recurrence_to_rule() for the mapping.
@@ -102,15 +102,11 @@ def m032_migrate_recurrence_to_structured_rule(brain: Path) -> None:
     from services.file_service import read_json, tasks_path, write_json
     from services.recurrence_engine import legacy_recurrence_to_rule
 
-    stores: list[tuple[str, str]] = []
-    for u in list_users():
-        stores.append((u["name"], "personal"))
-        stores.append((u["name"], "business"))
-    stores.append(("_household", "personal"))
-    stores.append(("_team", "personal"))
+    stores: list[str] = [u["name"] for u in list_users()]
+    stores.append("_household")
 
-    for store_user, workspace in stores:
-        tpath = tasks_path(store_user, workspace)
+    for store_user in stores:
+        tpath = tasks_path(store_user)
         tdata = read_json(tpath, default={"tasks": []})
         changed = False
         for t in tdata.get("tasks", []):
@@ -192,7 +188,7 @@ MODULE = ModuleManifest(
             'Set Type to "Recurring" for repeating tasks, then pick the pattern: choose Daily/Weekly/Monthly/Yearly and an "Every N" count (every 2 weeks, every 3 days, etc.), then, for Weekly, tap which weekdays it repeats on, or for Monthly/Yearly, choose either a fixed day of the month (or "Last day of month") or "On the Nth weekday" for a pattern like "the 2nd Tuesday." Completing it on schedule builds a streak.',
             'Use the "Sort by" control above the list to switch between Priority score (default — ranks every task against every other one, regardless of category), Date/Time, and Alphabetical; your choice is remembered.',
             "Check a task off to complete it. Non-recurring done tasks move to History during the nightly tidy-up.",
-            "Tasks assigned to you from a shared Household or Team pool show up here with a 🏠 badge.",
+            "Tasks assigned to you from the shared Household pool show up here with a 🏠 badge.",
             "Add tags to group tasks beyond category — click a tag anywhere to filter the list down to just that tag.",
             "Click any task's card to open its full detail — recurring tasks show a real calendar of which days were completed or missed. Edit from there if you need to change something.",
         ],

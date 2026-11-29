@@ -20,20 +20,20 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     return title, subtitle
 
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     event = entry["payload"]
-    if get_event(store_user, event["id"], workspace) is not None:
+    if get_event(store_user, event["id"]) is not None:
         raise ValueError(
             "An event with this ID already exists — it may have already been restored."
         )
 
-    events = list_events(store_user, workspace)
+    events = list_events(store_user)
     events.append(event)
-    write_json(events_path(store_user, workspace), {"events": events})
+    write_json(events_path(store_user), {"events": events})
     return event
 
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """list_trash_for_user() only ever reads from the caller's own store or
     an enabled pool's store (see trash_service.py), and event visibility has
     no finer per-item permission than that on either surface today — so

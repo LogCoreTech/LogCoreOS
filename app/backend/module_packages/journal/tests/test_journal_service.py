@@ -150,7 +150,7 @@ def test_set_entry_tags_registers_shared_vocabulary(journal_dir):
     svc.upsert_entry(USER, "2024-06-01", "content")
     svc.set_entry_tags(USER, "2024-06-01", ["gratitude", "travel"])
     assert set(svc.get_entry_tags(USER, "2024-06-01")) == {"gratitude", "travel"}
-    assert set(tags_service.get_tags(USER, "personal")) == {"gratitude", "travel"}
+    assert set(tags_service.get_tags(USER)) == {"gratitude", "travel"}
 
 
 def test_entry_with_no_tags_has_empty_list(journal_dir):

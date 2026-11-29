@@ -46,9 +46,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _book_file(store_user: str, workspace: str, book_id: str, name: str):
-    ws = finance_service.store_workspace(store_user, workspace)
-    return finance_book_dir(store_user, book_id, ws) / name
+def _book_file(store_user: str, book_id: str, name: str):
+    return finance_book_dir(store_user, book_id) / name
 
 
 # ---------------------------------------------------------------------------
@@ -89,15 +88,15 @@ def _notify(recipients: list[str], title: str, body: str, book_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def get_budgets(store_user: str, workspace: str, book_id: str) -> dict:
+def get_budgets(store_user: str, book_id: str) -> dict:
     return read_json(
-        _book_file(store_user, workspace, book_id, "budgets.json"),
+        _book_file(store_user, book_id, "budgets.json"),
         default={"budgets": [], "alert_state": {}},
     )
 
 
-def set_budgets(store_user: str, workspace: str, book: dict, budgets: list[dict]) -> list[dict]:
-    book = finance_service.fresh_book(store_user, workspace, book)
+def set_budgets(store_user: str, book: dict, budgets: list[dict]) -> list[dict]:
+    book = finance_service.fresh_book(store_user, book)
     valid_categories = {c["name"] for c in book.get("categories", [])}
     cleaned = []
     seen = set()
@@ -112,22 +111,21 @@ def set_budgets(store_user: str, workspace: str, book: dict, budgets: list[dict]
             raise ValueError("monthly_limit_cents must be a positive integer")
         seen.add(category)
         cleaned.append({"category": category, "monthly_limit_cents": limit})
-    data = get_budgets(store_user, workspace, book["id"])
+    data = get_budgets(store_user, book["id"])
     data["budgets"] = cleaned
-    write_json(_book_file(store_user, workspace, book["id"], "budgets.json"), data)
+    write_json(_book_file(store_user, book["id"], "budgets.json"), data)
     return cleaned
 
 
-def budget_status(store_user: str, workspace: str, book: dict, month: str) -> list[dict]:
+def budget_status(store_user: str, book: dict, month: str) -> list[dict]:
     """Spent/remaining/pct per budgeted category for one month — computed on read."""
-    book = finance_service.fresh_book(store_user, workspace, book)
-    budgets = get_budgets(store_user, workspace, book["id"]).get("budgets", [])
+    book = finance_service.fresh_book(store_user, book)
+    budgets = get_budgets(store_user, book["id"]).get("budgets", [])
     if not budgets:
         return []
 
     items, _total = finance_service.list_transactions(
         store_user,
-        workspace,
         book["id"],
         date_from=f"{month}-01",
         date_to=month_end(int(month[:4]), int(month[5:7])),
@@ -154,16 +152,16 @@ def budget_status(store_user: str, workspace: str, book: dict, month: str) -> li
     return out
 
 
-def check_budget_alerts(store_user: str, workspace: str, book: dict, month: str) -> None:
+def check_budget_alerts(store_user: str, book: dict, month: str) -> None:
     """Notify on none→warn and →over escalations, once per state per month."""
-    book = finance_service.fresh_book(store_user, workspace, book)
-    data = get_budgets(store_user, workspace, book["id"])
+    book = finance_service.fresh_book(store_user, book)
+    data = get_budgets(store_user, book["id"])
     if not data.get("budgets"):
         return
     warn_pct = book.get("budget_warn_pct", 80)
     state = data.setdefault("alert_state", {}).setdefault(month, {})
     changed = False
-    for status in budget_status(store_user, workspace, book, month):
+    for status in budget_status(store_user, book, month):
         cat, pct = status["category"], status["pct"]
         new_state = "over" if pct >= 100 else "warn" if pct >= warn_pct else None
         old_state = state.get(cat)
@@ -187,7 +185,7 @@ def check_budget_alerts(store_user: str, workspace: str, book: dict, month: str)
             )
         _notify(_alert_recipients(store_user), title, body, book["id"])
     if changed:
-        write_json(_book_file(store_user, workspace, book["id"], "budgets.json"), data)
+        write_json(_book_file(store_user, book["id"], "budgets.json"), data)
 
 
 def _fmt(cents: int) -> str:
@@ -200,14 +198,14 @@ def _fmt(cents: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-def list_recurring(store_user: str, workspace: str, book_id: str) -> list[dict]:
-    return read_json(
-        _book_file(store_user, workspace, book_id, "recurring.json"), default={"items": []}
-    ).get("items", [])
+def list_recurring(store_user: str, book_id: str) -> list[dict]:
+    return read_json(_book_file(store_user, book_id, "recurring.json"), default={"items": []}).get(
+        "items", []
+    )
 
 
-def _save_recurring(store_user: str, workspace: str, book_id: str, items: list[dict]) -> None:
-    write_json(_book_file(store_user, workspace, book_id, "recurring.json"), {"items": items})
+def _save_recurring(store_user: str, book_id: str, items: list[dict]) -> None:
+    write_json(_book_file(store_user, book_id, "recurring.json"), {"items": items})
 
 
 def _validate_recurring(book: dict, data: dict, partial: bool = False) -> dict:
@@ -248,18 +246,11 @@ def _validate_recurring(book: dict, data: dict, partial: bool = False) -> dict:
         out["autopay"] = bool(data["autopay"])
     if "active" in data:
         out["active"] = bool(data["active"])
-    if "deductible" in data:
-        out["deductible"] = bool(data["deductible"])
-    if "tax_category" in data:
-        tc = (data.get("tax_category") or "").strip()
-        if tc and tc not in book.get("tax_categories", []):
-            raise ValueError(f"Unknown tax bucket: {tc!r}")
-        out["tax_category"] = tc or None
     return out
 
 
-def add_recurring(store_user: str, workspace: str, book: dict, data: dict, created_by: str) -> dict:
-    book = finance_service.fresh_book(store_user, workspace, book)
+def add_recurring(store_user: str, book: dict, data: dict, created_by: str) -> dict:
+    book = finance_service.fresh_book(store_user, book)
     fields = _validate_recurring(book, data)
     item = {
         "id": str(uuid.uuid4()),
@@ -267,23 +258,19 @@ def add_recurring(store_user: str, workspace: str, book: dict, data: dict, creat
         "active": True,
         "last_paid": None,
         "missed_notified_for": None,
-        "deductible": False,
-        "tax_category": None,
         "created_by": created_by,
         "created_at": _now(),
         **fields,
     }
-    items = list_recurring(store_user, workspace, book["id"])
+    items = list_recurring(store_user, book["id"])
     items.append(item)
-    _save_recurring(store_user, workspace, book["id"], items)
+    _save_recurring(store_user, book["id"], items)
     return item
 
 
-def update_recurring(
-    store_user: str, workspace: str, book: dict, item_id: str, updates: dict
-) -> dict | None:
-    book = finance_service.fresh_book(store_user, workspace, book)
-    items = list_recurring(store_user, workspace, book["id"])
+def update_recurring(store_user: str, book: dict, item_id: str, updates: dict) -> dict | None:
+    book = finance_service.fresh_book(store_user, book)
+    items = list_recurring(store_user, book["id"])
     for i, item in enumerate(items):
         if item["id"] != item_id:
             continue
@@ -291,15 +278,13 @@ def update_recurring(
         if "next_due" in fields:
             fields["missed_notified_for"] = None
         items[i] = {**item, **fields}
-        _save_recurring(store_user, workspace, book["id"], items)
+        _save_recurring(store_user, book["id"], items)
         return items[i]
     return None
 
 
-def delete_recurring(
-    store_user: str, workspace: str, book_id: str, item_id: str, deleted_by: str = ""
-) -> bool:
-    items = list_recurring(store_user, workspace, book_id)
+def delete_recurring(store_user: str, book_id: str, item_id: str, deleted_by: str = "") -> bool:
+    items = list_recurring(store_user, book_id)
     item = next((i for i in items if i["id"] == item_id), None)
     if item is None:
         return False
@@ -310,7 +295,6 @@ def delete_recurring(
     title, subtitle = trash_handlers.describe("recurring", item)
     trash_service.soft_delete(
         store_user=store_user,
-        workspace=workspace,
         module="finance",
         record_type="recurring",
         original_id=item_id,
@@ -321,7 +305,7 @@ def delete_recurring(
         original_location={"book_id": book_id},
     )
 
-    _save_recurring(store_user, workspace, book_id, [i for i in items if i["id"] != item_id])
+    _save_recurring(store_user, book_id, [i for i in items if i["id"] != item_id])
     return True
 
 
@@ -340,12 +324,12 @@ def advance_due(next_due: str, cadence: str) -> str:
     return date(year, d.month, day).isoformat()
 
 
-def match_bill(store_user: str, workspace: str, book: dict, tx: dict) -> dict | None:
+def match_bill(store_user: str, book: dict, tx: dict) -> dict | None:
     """If a landing transaction pays a recurring bill, mark it and advance.
 
     Match: same account, same sign, amount within ±max(3%, $2), date within
     ±4 days of next_due."""
-    items = list_recurring(store_user, workspace, book["id"])
+    items = list_recurring(store_user, book["id"])
     tx_amount = tx.get("amount_cents", 0)
     tx_date = date.fromisoformat(tx["date"])
     for i, item in enumerate(items):
@@ -367,31 +351,18 @@ def match_bill(store_user: str, workspace: str, book: dict, tx: dict) -> dict | 
         item["next_due"] = advance_due(item["next_due"], item.get("cadence", "monthly"))
         item["missed_notified_for"] = None
         items[i] = item
-        _save_recurring(store_user, workspace, book["id"], items)
-        # Carry the recurring item's tax flags onto the matched tx if it lacks them.
-        prop: dict = {}
-        if item.get("deductible") and not tx.get("deductible"):
-            prop["deductible"] = True
-        if item.get("tax_category") and not tx.get("tax_category"):
-            prop["tax_category"] = item["tax_category"]
-        if prop:
-            try:
-                finance_service.update_transaction(
-                    store_user, workspace, book["id"], tx["id"], prop
-                )
-            except Exception:
-                logger.exception("recurring tax propagation failed")
+        _save_recurring(store_user, book["id"], items)
         return item
     return None
 
 
-def upcoming_recurring(store_user: str, workspace: str, book_id: str, days: int = 30) -> dict:
+def upcoming_recurring(store_user: str, book_id: str, days: int = 30) -> dict:
     """Upcoming + missed bills for the UI."""
     today = date.today()
     horizon = today + timedelta(days=days)
     upcoming = []
     missed = []
-    for item in list_recurring(store_user, workspace, book_id):
+    for item in list_recurring(store_user, book_id):
         if not item.get("active", True):
             continue
         try:
@@ -407,9 +378,9 @@ def upcoming_recurring(store_user: str, workspace: str, book_id: str, days: int 
     return {"upcoming": upcoming, "missed": missed}
 
 
-def check_missed_bills(store_user: str, workspace: str, book: dict) -> None:
+def check_missed_bills(store_user: str, book: dict) -> None:
     """Nightly: notify once per missed due date per item."""
-    items = list_recurring(store_user, workspace, book["id"])
+    items = list_recurring(store_user, book["id"])
     today = date.today()
     changed = False
     for i, item in enumerate(items):
@@ -434,7 +405,7 @@ def check_missed_bills(store_user: str, workspace: str, book: dict) -> None:
             book["id"],
         )
     if changed:
-        _save_recurring(store_user, workspace, book["id"], items)
+        _save_recurring(store_user, book["id"], items)
 
 
 # ---------------------------------------------------------------------------
@@ -442,18 +413,18 @@ def check_missed_bills(store_user: str, workspace: str, book: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
-def list_planned(store_user: str, workspace: str, book_id: str) -> list[dict]:
-    return read_json(
-        _book_file(store_user, workspace, book_id, "planned.json"), default={"items": []}
-    ).get("items", [])
+def list_planned(store_user: str, book_id: str) -> list[dict]:
+    return read_json(_book_file(store_user, book_id, "planned.json"), default={"items": []}).get(
+        "items", []
+    )
 
 
-def _save_planned(store_user: str, workspace: str, book_id: str, items: list[dict]) -> None:
-    write_json(_book_file(store_user, workspace, book_id, "planned.json"), {"items": items})
+def _save_planned(store_user: str, book_id: str, items: list[dict]) -> None:
+    write_json(_book_file(store_user, book_id, "planned.json"), {"items": items})
 
 
-def add_planned(store_user: str, workspace: str, book: dict, data: dict, created_by: str) -> dict:
-    book = finance_service.fresh_book(store_user, workspace, book)
+def add_planned(store_user: str, book: dict, data: dict, created_by: str) -> dict:
+    book = finance_service.fresh_book(store_user, book)
     name = (data.get("name") or "").strip()
     if not name or len(name) > 80:
         raise ValueError("Planned item name must be 1-80 characters")
@@ -466,10 +437,6 @@ def add_planned(store_user: str, workspace: str, book: dict, data: dict, created
         item_date = date.fromisoformat(data.get("date") or "").isoformat()
     except (TypeError, ValueError):
         raise ValueError("date must be YYYY-MM-DD")
-    deductible = bool(data.get("deductible", False))
-    tax_category = (data.get("tax_category") or "").strip() or None
-    if tax_category and tax_category not in book.get("tax_categories", []):
-        raise ValueError(f"Unknown tax bucket: {tax_category!r}")
     item = {
         "id": str(uuid.uuid4()),
         "name": name,
@@ -477,22 +444,18 @@ def add_planned(store_user: str, workspace: str, book: dict, data: dict, created
         "amount_cents": amount,
         "account_id": data["account_id"],
         "done": False,
-        "deductible": deductible,
-        "tax_category": tax_category,
         "created_by": created_by,
         "created_at": _now(),
     }
-    items = list_planned(store_user, workspace, book["id"])
+    items = list_planned(store_user, book["id"])
     items.append(item)
-    _save_planned(store_user, workspace, book["id"], items)
+    _save_planned(store_user, book["id"], items)
     return item
 
 
-def update_planned(
-    store_user: str, workspace: str, book: dict, item_id: str, updates: dict
-) -> dict | None:
-    book = finance_service.fresh_book(store_user, workspace, book)
-    items = list_planned(store_user, workspace, book["id"])
+def update_planned(store_user: str, book: dict, item_id: str, updates: dict) -> dict | None:
+    book = finance_service.fresh_book(store_user, book)
+    items = list_planned(store_user, book["id"])
     for i, item in enumerate(items):
         if item["id"] != item_id:
             continue
@@ -518,23 +481,14 @@ def update_planned(
             allowed["account_id"] = updates["account_id"]
         if "done" in updates:
             allowed["done"] = bool(updates["done"])
-        if "deductible" in updates:
-            allowed["deductible"] = bool(updates["deductible"])
-        if "tax_category" in updates:
-            tc = (updates["tax_category"] or "").strip() or None
-            if tc and tc not in book.get("tax_categories", []):
-                raise ValueError(f"Unknown tax bucket: {tc!r}")
-            allowed["tax_category"] = tc
         items[i] = {**item, **allowed}
-        _save_planned(store_user, workspace, book["id"], items)
+        _save_planned(store_user, book["id"], items)
         return items[i]
     return None
 
 
-def delete_planned(
-    store_user: str, workspace: str, book_id: str, item_id: str, deleted_by: str = ""
-) -> bool:
-    items = list_planned(store_user, workspace, book_id)
+def delete_planned(store_user: str, book_id: str, item_id: str, deleted_by: str = "") -> bool:
+    items = list_planned(store_user, book_id)
     item = next((i for i in items if i["id"] == item_id), None)
     if item is None:
         return False
@@ -545,7 +499,6 @@ def delete_planned(
     title, subtitle = trash_handlers.describe("planned", item)
     trash_service.soft_delete(
         store_user=store_user,
-        workspace=workspace,
         module="finance",
         record_type="planned",
         original_id=item_id,
@@ -556,7 +509,7 @@ def delete_planned(
         original_location={"book_id": book_id},
     )
 
-    _save_planned(store_user, workspace, book_id, [i for i in items if i["id"] != item_id])
+    _save_planned(store_user, book_id, [i for i in items if i["id"] != item_id])
     return True
 
 
@@ -565,10 +518,8 @@ def delete_planned(
 # ---------------------------------------------------------------------------
 
 
-def project_balance(
-    store_user: str, workspace: str, book: dict, account_id: str, target_date: str
-) -> dict:
-    book = finance_service.fresh_book(store_user, workspace, book)
+def project_balance(store_user: str, book: dict, account_id: str, target_date: str) -> dict:
+    book = finance_service.fresh_book(store_user, book)
     try:
         target = date.fromisoformat(target_date)
     except (TypeError, ValueError):
@@ -577,11 +528,11 @@ def project_balance(
         raise ValueError("Unknown account")
     today = date.today()
 
-    balances = finance_service.account_balances(store_user, workspace, book)
+    balances = finance_service.account_balances(store_user, book)
     current = balances.get(account_id, 0)
 
     future_items: list[dict] = []
-    for item in list_recurring(store_user, workspace, book["id"]):
+    for item in list_recurring(store_user, book["id"]):
         if not item.get("active", True) or item.get("account_id") != account_id:
             continue
         try:
@@ -603,7 +554,7 @@ def project_balance(
             due = date.fromisoformat(advance_due(due.isoformat(), cadence))
             count += 1
 
-    for item in list_planned(store_user, workspace, book["id"]):
+    for item in list_planned(store_user, book["id"]):
         if item.get("done") or item.get("account_id") != account_id:
             continue
         try:
@@ -636,11 +587,11 @@ def project_balance(
 # ---------------------------------------------------------------------------
 
 
-def check_deviation(store_user: str, workspace: str, book: dict) -> None:
+def check_deviation(store_user: str, book: dict) -> None:
     """Compare each account's bank-reported balance against the ledger balance.
     Alert when the drift exceeds the account's threshold. Deduped per day,
     re-alerting only when the delta changes by >10%."""
-    balances = finance_service.account_balances(store_user, workspace, book)
+    balances = finance_service.account_balances(store_user, book)
     today = date.today().isoformat()
     for account in book.get("accounts", []):
         threshold = account.get("deviation_threshold_cents")
@@ -657,7 +608,7 @@ def check_deviation(store_user: str, workspace: str, book: dict) -> None:
             if prev_delta and abs(delta - prev_delta) <= abs(prev_delta) * 0.1:
                 continue
         finance_service.set_deviation_alert_state(
-            store_user, workspace, book["id"], account["id"], {"date": today, "delta_cents": delta}
+            store_user, book["id"], account["id"], {"date": today, "delta_cents": delta}
         )
         direction = "more" if delta > 0 else "less"
         _notify(
@@ -675,18 +626,18 @@ def check_deviation(store_user: str, workspace: str, book: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
-def on_transactions_added(store_user: str, workspace: str, book_id: str, txs: list[dict]) -> None:
+def on_transactions_added(store_user: str, book_id: str, txs: list[dict]) -> None:
     """Post-write hook (manual add, sync, CSV): bill matching + budget alerts.
     Never raises — planning must not break the write path."""
     try:
-        book = finance_service.get_book(store_user, workspace, book_id)
+        book = finance_service.get_book(store_user, book_id)
         if not book:
             return
         for tx in txs:
-            match_bill(store_user, workspace, book, tx)
+            match_bill(store_user, book, tx)
         months = {t["date"][:7] for t in txs}
         for month in months:
-            check_budget_alerts(store_user, workspace, book, month)
+            check_budget_alerts(store_user, book, month)
     except Exception:
         logger.exception("finance planning hook failed")
 
@@ -695,22 +646,18 @@ def run_nightly() -> None:
     """Missed bills + budget alerts + deviation checks across every store."""
     from services import auth_service
 
-    stores: list[tuple[str, str]] = [
-        (finance_service.POOL_HOUSEHOLD, "personal"),
-        (finance_service.POOL_TEAM, "business"),
-    ]
+    stores: list[str] = [finance_service.POOL_HOUSEHOLD]
     for user in auth_service.list_users():
-        for ws in user.get("workspaces", ["personal"]):
-            stores.append((user["name"], ws))
+        stores.append(user["name"])
 
     month = date.today().isoformat()[:7]
-    for store_user, ws in stores:
+    for store_user in stores:
         try:
-            for book in finance_service.list_books(store_user, ws):
+            for book in finance_service.list_books(store_user):
                 if book.get("archived"):
                     continue
-                check_missed_bills(store_user, ws, book)
-                check_budget_alerts(store_user, ws, book, month)
-                check_deviation(store_user, ws, book)
+                check_missed_bills(store_user, book)
+                check_budget_alerts(store_user, book, month)
+                check_deviation(store_user, book)
         except Exception:
-            logger.exception("finance nightly failed for %s/%s", store_user, ws)
+            logger.exception("finance nightly failed for %s", store_user)

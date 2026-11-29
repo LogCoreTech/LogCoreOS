@@ -7,7 +7,7 @@ exactly like Goals'/Household's/Team's own existing write endpoints.
 
 IDOR note: every id-taking endpoint resolves to exactly one of two stores —
 the caller's own (`current_user["name"]`, never client-supplied) or the
-workspace's pool (only if pool-installed, and only if the caller actually
+household pool (only if pool-installed, and only if the caller actually
 has pool_edit/admin for WRITES) — there is no third "look up any home_id
 anywhere" path, so a bare home_id can never be used to probe a different,
 unrelated user's personal store."""
@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from module_packages.homes.backend import service as homes_service
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services import search_service
 from services.rate_limiter import rate_limit
 
@@ -30,32 +30,32 @@ _items_limit = rate_limit(30, 60)  # the aggregation endpoint fans out across ev
 router = APIRouter()
 
 
-def _pool_user(workspace: str) -> str:
-    return "_household" if workspace == "personal" else "_team"
+def _pool_user() -> str:
+    return "_household"
 
 
-def _pool_id(workspace: str) -> str:
-    return "household" if workspace == "personal" else "team"
+def _pool_id() -> str:
+    return "household"
 
 
-def _pool_installed(workspace: str) -> bool:
+def _pool_installed() -> bool:
     from services import mod_store_service
 
-    return mod_store_service.is_installed(_pool_id(workspace))
+    return mod_store_service.is_installed(_pool_id())
 
 
-def _require_pool_write(workspace: str, current_user: dict) -> None:
+def _require_pool_write(current_user: dict) -> None:
     if current_user.get("role") == "admin":
         return
-    if _pool_id(workspace) in (current_user.get("pool_edit") or []):
+    if _pool_id() in (current_user.get("pool_edit") or []):
         return
     raise HTTPException(status_code=403, detail="You don't have permission to make changes here.")
 
 
-def _store_for(pool: bool, workspace: str, current_user: dict) -> tuple[str, str]:
+def _store_for(pool: bool, current_user: dict) -> str:
     if pool:
-        return _pool_user(workspace), "personal"
-    return current_user["name"], workspace
+        return _pool_user()
+    return current_user["name"]
 
 
 def _validate_id(home_id: str) -> str:
@@ -96,23 +96,19 @@ class BulkDeleteRequest(BaseModel):
 @router.get("")
 def list_homes(
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    """Caller's own homes + the workspace's pool homes if that pool module
+    """Caller's own homes + the household pool's homes if that pool module
     is installed — matches Goals'/Tasks'/Notes' own default (visible to
     every member, not gated behind a contributors list). Pool homes carry
-    an `_owner` label ("household"/"team") for the frontend chip badge —
+    an `_owner` label ("household") for the frontend chip badge —
     own-store homes carry none, matching Finance's own book-list
     convention (absence of `_owner` means "mine")."""
-    own = homes_service.list_homes(current_user["name"], workspace)
-    if not _pool_installed(workspace):
+    own = homes_service.list_homes(current_user["name"])
+    if not _pool_installed():
         return own
-    pool_user = _pool_user(workspace)
-    pool_homes = [
-        {**h, "_owner": _pool_id(workspace)}
-        for h in homes_service.list_homes(pool_user, "personal")
-    ]
+    pool_user = _pool_user()
+    pool_homes = [{**h, "_owner": _pool_id()} for h in homes_service.list_homes(pool_user)]
     return own + pool_homes
 
 
@@ -120,16 +116,15 @@ def list_homes(
 def create_home(
     req: HomeCreate,
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     if req.pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(req.pool, workspace, current_user)
+        _require_pool_write(current_user)
+    store_user = _store_for(req.pool, current_user)
     payload = req.model_dump(exclude={"pool"})
     payload["created_by"] = current_user["name"]
     try:
-        return homes_service.create_home(store_user, payload, store_ws)
+        return homes_service.create_home(store_user, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -139,14 +134,13 @@ def get_home(
     home_id: str,
     pool: bool = False,
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     _validate_id(home_id)
-    if pool and not _pool_installed(workspace):
+    if pool and not _pool_installed():
         raise HTTPException(status_code=404, detail="Home not found")
-    store_user, store_ws = _store_for(pool, workspace, current_user)
-    home = homes_service.get_home(store_user, home_id, store_ws)
+    store_user = _store_for(pool, current_user)
+    home = homes_service.get_home(store_user, home_id)
     if home is None:
         raise HTTPException(status_code=404, detail="Home not found")
     return home
@@ -157,18 +151,17 @@ def update_home(
     home_id: str,
     req: HomeUpdate,
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_id(home_id)
     if req.pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(req.pool, workspace, current_user)
+        _require_pool_write(current_user)
+    store_user = _store_for(req.pool, current_user)
     # `tag` is deliberately not a field on HomeUpdate at all — there is no
     # request-body key to strip here, it simply cannot be sent.
     updates = req.model_dump(exclude_unset=True, exclude={"pool"})
     try:
-        result = homes_service.update_home(store_user, home_id, updates, store_ws)
+        result = homes_service.update_home(store_user, home_id, updates)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if result is None:
@@ -181,16 +174,13 @@ def delete_home(
     home_id: str,
     pool: bool = False,
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     _validate_id(home_id)
     if pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(pool, workspace, current_user)
-    if not homes_service.delete_home(
-        store_user, home_id, store_ws, deleted_by=current_user["name"]
-    ):
+        _require_pool_write(current_user)
+    store_user = _store_for(pool, current_user)
+    if not homes_service.delete_home(store_user, home_id, deleted_by=current_user["name"]):
         raise HTTPException(status_code=404, detail="Home not found")
 
 
@@ -198,21 +188,18 @@ def delete_home(
 def bulk_delete_homes(
     req: BulkDeleteRequest,
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     if req.pool:
-        _require_pool_write(workspace, current_user)
-    store_user, store_ws = _store_for(req.pool, workspace, current_user)
+        _require_pool_write(current_user)
+    store_user = _store_for(req.pool, current_user)
 
     deleted: list[str] = []
     failed: list[dict] = []
     for home_id in req.ids:
         try:
             _validate_id(home_id)
-            if not homes_service.delete_home(
-                store_user, home_id, store_ws, deleted_by=current_user["name"]
-            ):
+            if not homes_service.delete_home(store_user, home_id, deleted_by=current_user["name"]):
                 failed.append({"id": home_id, "error": "Home not found"})
                 continue
             deleted.append(home_id)
@@ -225,7 +212,6 @@ def bulk_delete_homes(
 def convert_home_to_pool(
     home_id: str,
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """One-way, self-service personal → household/team pool move — same
@@ -237,14 +223,14 @@ def convert_home_to_pool(
     needs to come back out of the pool is deleted (Trash-recoverable) and
     recreated personal."""
     _validate_id(home_id)
-    if not _pool_installed(workspace):
+    if not _pool_installed():
         raise HTTPException(status_code=404, detail="Home not found")
-    _require_pool_write(workspace, current_user)
-    pool_user = _pool_user(workspace)
-    converted = homes_service.convert_to_pool(current_user["name"], home_id, workspace, pool_user)
+    _require_pool_write(current_user)
+    pool_user = _pool_user()
+    converted = homes_service.convert_to_pool(current_user["name"], home_id, pool_user)
     if converted is None:
         raise HTTPException(status_code=404, detail="Home not found")
-    return {**converted, "_owner": _pool_id(workspace)}
+    return {**converted, "_owner": _pool_id()}
 
 
 @router.get("/{home_id}/items")
@@ -252,31 +238,29 @@ def get_home_items(
     home_id: str,
     pool: bool = False,
     current_user: dict = Depends(_require_homes),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_items_limit),
 ):
     """Everything tagged with this home's own tag, across every active
     module — resolves the home (and therefore access to it) FIRST, then
-    searches scoped to that same (store_user, store_workspace); never
+    searches scoped to that same store_user; never
     fans out across a store the caller didn't already have access to just
     by resolving the home itself."""
     _validate_id(home_id)
-    if pool and not _pool_installed(workspace):
+    if pool and not _pool_installed():
         raise HTTPException(status_code=404, detail="Home not found")
-    store_user, store_ws = _store_for(pool, workspace, current_user)
-    home = homes_service.get_home(store_user, home_id, store_ws)
+    store_user = _store_for(pool, current_user)
+    home = homes_service.get_home(store_user, home_id)
     if home is None:
         raise HTTPException(status_code=404, detail="Home not found")
 
-    # search_service.search() is always called with the REAL caller + the
-    # REAL requested workspace, exactly like routers/search.py's own thin
-    # wrapper — pool visibility is already handled inside each provider
-    # (household's/team's own providers hardcode their own pseudo-user
+    # search_service.search() is always called with the REAL caller, exactly
+    # like routers/search.py's own thin wrapper — pool visibility is already
+    # handled inside each provider (household's own providers hardcode their own pseudo-user
     # store regardless of which `user` is passed; Finance/Contacts/Assets/
     # Notes fold pool visibility into their own single provider via their
     # existing list_visible_*() access checks). No per-request user
     # substitution needed or correct here.
     results = search_service.search(
-        "", [home["tag"]], current_user, workspace, per_provider_cap=50, total_cap=200
+        "", [home["tag"]], current_user, per_provider_cap=50, total_cap=200
     )
     return {"home": home, "items": results}

@@ -196,7 +196,7 @@ def test_invalid_paths_rejected(notes_root, bad_path):
 
 def test_archived_note_hidden_by_default_shown_with_flag(notes_root):
     svc.create_note(USER, "hello", "hi")
-    svc.set_archived(USER, "personal", "hello", True)
+    svc.set_archived(USER, "hello", True)
     assert svc.list_notes(USER) == []
     shown = svc.list_notes(USER, include_archived=True)
     assert len(shown) == 1
@@ -205,8 +205,8 @@ def test_archived_note_hidden_by_default_shown_with_flag(notes_root):
 
 def test_unarchive_restores_visibility(notes_root):
     svc.create_note(USER, "hello", "hi")
-    svc.set_archived(USER, "personal", "hello", True)
-    svc.set_archived(USER, "personal", "hello", False)
+    svc.set_archived(USER, "hello", True)
+    svc.set_archived(USER, "hello", False)
     items = svc.list_notes(USER)
     assert len(items) == 1
     assert items[0]["archived"] is False
@@ -223,7 +223,7 @@ def test_archiving_folder_cascades_to_contents(notes_root):
     svc.create_note(USER, "Projects/readme", "hi")
     svc.create_folder(USER, "Projects/Sub")
     svc.create_note(USER, "Projects/Sub/deep", "deeper")
-    svc.set_archived(USER, "personal", "Projects", True)
+    svc.set_archived(USER, "Projects", True)
 
     assert svc.list_notes(USER) == []
     shown = {i["path"]: i["archived"] for i in svc.list_notes(USER, include_archived=True)}
@@ -236,25 +236,25 @@ def test_archiving_folder_cascades_to_contents(notes_root):
 def test_unarchiving_folder_restores_cascaded_children(notes_root):
     svc.create_folder(USER, "Projects")
     svc.create_note(USER, "Projects/readme", "hi")
-    svc.set_archived(USER, "personal", "Projects", True)
-    svc.set_archived(USER, "personal", "Projects", False)
+    svc.set_archived(USER, "Projects", True)
+    svc.set_archived(USER, "Projects", False)
     items = svc.list_notes(USER)
     assert {i["path"] for i in items} == {"Projects", "Projects/readme"}
 
 
 def test_delete_note_clears_archive_entry(notes_root):
     svc.create_note(USER, "hello", "hi")
-    svc.set_archived(USER, "personal", "hello", True)
+    svc.set_archived(USER, "hello", True)
     svc.delete_note(USER, "hello")
-    assert svc.load_archived(USER, "personal") == []
+    assert svc.load_archived(USER) == []
 
 
 def test_delete_folder_clears_nested_archive_entries(notes_root):
     svc.create_folder(USER, "Projects")
     svc.create_note(USER, "Projects/readme", "hi")
-    svc.set_archived(USER, "personal", "Projects/readme", True)
+    svc.set_archived(USER, "Projects/readme", True)
     svc.delete_folder(USER, "Projects")
-    assert svc.load_archived(USER, "personal") == []
+    assert svc.load_archived(USER) == []
 
 
 # ---------------------------------------------------------------------------
@@ -269,19 +269,19 @@ def test_set_note_tags_registers_shared_vocabulary(notes_root):
     from services import tags_service
 
     svc.create_note(USER, "hello", "hi")
-    svc.set_note_tags(USER, "personal", "hello", ["idea", "draft"])
-    assert set(svc.get_note_tags(USER, "personal", "hello")) == {"idea", "draft"}
-    assert set(tags_service.get_tags(USER, "personal")) == {"idea", "draft"}
+    svc.set_note_tags(USER, "hello", ["idea", "draft"])
+    assert set(svc.get_note_tags(USER, "hello")) == {"idea", "draft"}
+    assert set(tags_service.get_tags(USER)) == {"idea", "draft"}
 
 
 def test_note_with_no_tags_has_empty_list(notes_root):
     svc.create_note(USER, "hello", "hi")
-    assert svc.get_note_tags(USER, "personal", "hello") == []
+    assert svc.get_note_tags(USER, "hello") == []
 
 
 def test_set_note_tags_appears_in_list_notes(notes_root):
     svc.create_note(USER, "hello", "hi")
-    svc.set_note_tags(USER, "personal", "hello", ["idea"])
+    svc.set_note_tags(USER, "hello", ["idea"])
     items = svc.list_notes(USER)
     hello = next(i for i in items if i["path"] == "hello")
     assert hello["tags"] == ["idea"]
@@ -289,24 +289,24 @@ def test_set_note_tags_appears_in_list_notes(notes_root):
 
 def test_set_note_tags_to_empty_removes_entry(notes_root):
     svc.create_note(USER, "hello", "hi")
-    svc.set_note_tags(USER, "personal", "hello", ["idea"])
-    svc.set_note_tags(USER, "personal", "hello", [])
-    assert svc.get_note_tags(USER, "personal", "hello") == []
+    svc.set_note_tags(USER, "hello", ["idea"])
+    svc.set_note_tags(USER, "hello", [])
+    assert svc.get_note_tags(USER, "hello") == []
 
 
 def test_delete_note_clears_tags_entry(notes_root):
     svc.create_note(USER, "hello", "hi")
-    svc.set_note_tags(USER, "personal", "hello", ["idea"])
+    svc.set_note_tags(USER, "hello", ["idea"])
     svc.delete_note(USER, "hello")
-    assert svc.load_note_tags(USER, "personal") == {}
+    assert svc.load_note_tags(USER) == {}
 
 
 def test_delete_folder_clears_nested_tags_entries(notes_root):
     svc.create_folder(USER, "Projects")
     svc.create_note(USER, "Projects/readme", "hi")
-    svc.set_note_tags(USER, "personal", "Projects/readme", ["idea"])
+    svc.set_note_tags(USER, "Projects/readme", ["idea"])
     svc.delete_folder(USER, "Projects")
-    assert svc.load_note_tags(USER, "personal") == {}
+    assert svc.load_note_tags(USER) == {}
 
 
 def test_transfer_ownership_carries_archived_flag(notes_root):
@@ -314,8 +314,8 @@ def test_transfer_ownership_carries_archived_flag(notes_root):
 
     auth_service.create_user("bob@example.com", "password123", "Bob")
     svc.create_note(USER, "hello", "hi")
-    svc.set_archived(USER, "personal", "hello", True)
-    svc.transfer_ownership(USER, "personal", "hello", "note", new_owner="Bob", by=USER)
-    assert "hello" in svc.load_archived("Bob", "personal")
-    assert svc.load_archived(USER, "personal") == []
+    svc.set_archived(USER, "hello", True)
+    svc.transfer_ownership(USER, "hello", "note", new_owner="Bob", by=USER)
+    assert "hello" in svc.load_archived("Bob")
+    assert svc.load_archived(USER) == []
     auth_service._revoked_jtis.clear()

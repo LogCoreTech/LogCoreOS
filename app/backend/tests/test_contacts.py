@@ -12,21 +12,21 @@ def users(brain, monkeypatch):
     from services import auth_service
 
     roster = [
-        {"name": "Owner", "role": "admin", "workspaces": ["personal", "business"]},
-        {"name": "Worker", "role": "member", "workspaces": ["personal", "business"]},
-        {"name": "Spouse", "role": "member", "workspaces": ["personal"]},
+        {"name": "Owner", "role": "admin"},
+        {"name": "Worker", "role": "member"},
+        {"name": "Spouse", "role": "member"},
     ]
     monkeypatch.setattr(auth_service, "list_users", lambda: roster)
     return roster
 
 
-def _contact(store="Owner", ws="personal", **kw):
+def _contact(store="Owner", **kw):
     data = {"name": kw.pop("name", "Acme Co"), **kw}
-    return crm.create_contact(store, ws, data, created_by=store)
+    return crm.create_contact(store, data, created_by=store)
 
 
-def _access(viewer, contact_id, role="member", admin=False, ws="personal"):
-    found = crm.find_contact(viewer, role, admin, ws, contact_id)
+def _access(viewer, contact_id, role="member", admin=False):
+    found = crm.find_contact(viewer, role, admin, contact_id)
     return found[2] if found else None
 
 
@@ -37,25 +37,23 @@ def test_create_and_get(brain):
     c = _contact(name="Jane Doe", type="person", emails=["jane@x.com"], tags=["client"])
     assert c["name"] == "Jane Doe"
     assert c["emails"] == ["jane@x.com"]
-    got = crm.get_contact("Owner", "personal", c["id"])
+    got = crm.get_contact("Owner", c["id"])
     assert got["id"] == c["id"]
 
 
 def test_update_and_archive(brain):
     c = _contact(name="Bob")
-    crm.update_contact(
-        "Owner", "personal", c["id"], {"status": "lead", "phones": [{"number": "5551234567"}]}
-    )
-    got = crm.get_contact("Owner", "personal", c["id"])
+    crm.update_contact("Owner", c["id"], {"status": "lead", "phones": [{"number": "5551234567"}]})
+    got = crm.get_contact("Owner", c["id"])
     assert got["status"] == "lead"
     assert got["phones"] == [{"country_code": "1", "number": "5551234567", "extension": ""}]
-    crm.set_archived("Owner", "personal", c["id"], True)
-    assert crm.get_contact("Owner", "personal", c["id"])["archived"] is True
+    crm.set_archived("Owner", c["id"], True)
+    assert crm.get_contact("Owner", c["id"])["archived"] is True
 
 
 def test_phones_wrap_legacy_plain_strings(brain):
     c = _contact(name="Legacy")
-    updated = crm.update_contact("Owner", "personal", c["id"], {"phones": ["555-123-4567"]})
+    updated = crm.update_contact("Owner", c["id"], {"phones": ["555-123-4567"]})
     assert updated["phones"] == [{"country_code": "1", "number": "5551234567", "extension": ""}]
 
 
@@ -63,7 +61,6 @@ def test_phones_support_country_code_and_extension(brain):
     c = _contact(name="Intl")
     updated = crm.update_contact(
         "Owner",
-        "personal",
         c["id"],
         {"phones": [{"country_code": "44", "number": "2079460958", "extension": "12"}]},
     )
@@ -73,22 +70,20 @@ def test_phones_support_country_code_and_extension(brain):
 def test_invalid_email_rejected(brain):
     c = _contact(name="Bad Email")
     with pytest.raises(ValueError):
-        crm.update_contact("Owner", "personal", c["id"], {"emails": ["not-an-email"]})
+        crm.update_contact("Owner", c["id"], {"emails": ["not-an-email"]})
 
 
 def test_valid_email_accepted(brain):
     c = _contact(name="Good Email")
-    updated = crm.update_contact("Owner", "personal", c["id"], {"emails": ["a@b.com"]})
+    updated = crm.update_contact("Owner", c["id"], {"emails": ["a@b.com"]})
     assert updated["emails"] == ["a@b.com"]
 
 
-def test_delete_cascades_interactions_and_deals(brain):
+def test_delete_cascades_interactions(brain):
     c = _contact()
-    crm.add_interaction("Owner", "personal", c["id"], {"summary": "hi"}, "Owner")
-    crm.add_deal("Owner", "personal", c["id"], {"title": "Big deal"}, "Owner")
-    assert crm.delete_contact("Owner", "personal", c["id"]) is True
-    assert crm.list_interactions("Owner", "personal", c["id"]) == []
-    assert crm.list_deals("Owner", "personal", c["id"]) == []
+    crm.add_interaction("Owner", c["id"], {"summary": "hi"}, "Owner")
+    assert crm.delete_contact("Owner", c["id"]) is True
+    assert crm.list_interactions("Owner", c["id"]) == []
 
 
 # --- Custom fields ---------------------------------------------------------
@@ -220,41 +215,16 @@ def test_self_contact_cannot_be_switched_to_company(brain):
     self_c = crm.create_self_contact("Owner")
     assert self_c["type"] == "person"
     with pytest.raises(ValueError, match="must stay a person"):
-        crm.update_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"], {"type": "company"})
+        crm.update_contact(crm.POOL_HOUSEHOLD, self_c["id"], {"type": "company"})
     # Re-sending the same value (a no-op from the UI's own toggle) is fine.
-    unchanged = crm.update_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"], {"type": "person"})
+    unchanged = crm.update_contact(crm.POOL_HOUSEHOLD, self_c["id"], {"type": "person"})
     assert unchanged["type"] == "person"
 
 
 def test_ordinary_contact_can_still_change_type(brain):
     c = _contact(name="Ambiguous", type="person")
-    updated = crm.update_contact("Owner", "personal", c["id"], {"type": "company"})
+    updated = crm.update_contact("Owner", c["id"], {"type": "company"})
     assert updated["type"] == "company"
-
-
-# --- Pipeline + deals ------------------------------------------------------
-
-
-def test_pipeline_default_and_set(brain):
-    assert crm.get_pipeline("Owner", "personal")[0] == "Lead"
-    crm.set_pipeline("Owner", "personal", ["New", "Won", "Lost"])
-    assert crm.get_pipeline("Owner", "personal") == ["New", "Won", "Lost"]
-
-
-def test_deal_stage_validation_and_won(brain):
-    c = _contact()
-    d = crm.add_deal(
-        "Owner",
-        "personal",
-        c["id"],
-        {"title": "Sale", "value_cents": 5000, "stage": "Lead"},
-        "Owner",
-    )
-    assert d["stage"] == "Lead" and not crm.is_won(d)
-    d2 = crm.update_deal("Owner", "personal", d["id"], {"stage": "Won"})
-    assert crm.is_won(d2)
-    with pytest.raises(ValueError):
-        crm.add_deal("Owner", "personal", c["id"], {"title": "X", "stage": "Nonsense"}, "Owner")
 
 
 # --- Interactions + follow-ups ---------------------------------------------
@@ -264,14 +234,13 @@ def test_interactions_and_followups(brain):
     c = _contact()
     crm.add_interaction(
         "Owner",
-        "personal",
         c["id"],
         {"type": "call", "summary": "called", "follow_up": "2026-01-01"},
         "Owner",
     )
-    items = crm.list_interactions("Owner", "personal", c["id"])
+    items = crm.list_interactions("Owner", c["id"])
     assert len(items) == 1 and items[0]["type"] == "call"
-    due = crm.due_followups("Owner", "personal", "2026-06-01")
+    due = crm.due_followups("Owner", "2026-06-01")
     assert any(x["kind"] == "interaction" for x in due)
 
 
@@ -280,9 +249,9 @@ def test_interactions_and_followups(brain):
 
 def test_find_match_by_name_and_email(brain):
     c = _contact(name="Zeta LLC", emails=["z@zeta.com"])
-    assert crm.find_match("Owner", "personal", name="zeta llc")["id"] == c["id"]
-    assert crm.find_match("Owner", "personal", email="Z@ZETA.COM")["id"] == c["id"]
-    assert crm.find_match("Owner", "personal", name="nobody") is None
+    assert crm.find_match("Owner", name="zeta llc")["id"] == c["id"]
+    assert crm.find_match("Owner", email="Z@ZETA.COM")["id"] == c["id"]
+    assert crm.find_match("Owner", name="nobody") is None
 
 
 # --- Sharing ---------------------------------------------------------------
@@ -291,15 +260,15 @@ def test_find_match_by_name_and_email(brain):
 def test_personal_share_requires_handshake(brain):
     c = _contact()
     _rec, notify = crm.update_access(
-        "Owner", "personal", c["id"], shared_with=[{"target": "Worker", "access": "read"}]
+        "Owner", c["id"], shared_with=[{"target": "Worker", "access": "read"}]
     )
     assert "Worker" in notify
     # Not visible until accepted
     assert _access("Worker", c["id"]) is None
-    crm.respond_share("Worker", "Owner", "personal", c["id"], accept=True)
+    crm.respond_share("Worker", "Owner", c["id"], accept=True)
     assert _access("Worker", c["id"]) == "read"
     # Decline drops the by-name entry
-    crm.respond_share("Worker", "Owner", "personal", c["id"], accept=False)
+    crm.respond_share("Worker", "Owner", c["id"], accept=False)
     assert _access("Worker", c["id"]) is None
 
 
@@ -307,14 +276,13 @@ def test_by_name_overrides_group(brain):
     c = _contact()
     crm.update_access(
         "Owner",
-        "personal",
         c["id"],
         shared_with=[
             {"target": "household", "access": "edit"},
             {"target": "Worker", "access": "read"},
         ],
     )
-    crm.respond_share("Worker", "Owner", "personal", c["id"], accept=True)
+    crm.respond_share("Worker", "Owner", c["id"], accept=True)
     # by-name read overrides the household edit
     assert _access("Worker", c["id"]) == "read"
 
@@ -323,24 +291,22 @@ def test_hidden_from_beats_share(brain):
     c = _contact()
     crm.update_access(
         "Owner",
-        "personal",
         c["id"],
         shared_with=[{"target": "household", "access": "edit"}],
         hidden_from=["Worker"],
     )
-    crm.respond_share("Worker", "Owner", "personal", c["id"], accept=True)
+    crm.respond_share("Worker", "Owner", c["id"], accept=True)
     assert _access("Worker", c["id"]) is None
 
 
 def test_pool_contributors_and_admin(brain):
-    c = _contact(store="_household", ws="personal", name="Family Doctor")
+    c = _contact(store="_household", name="Family Doctor")
     # Admin edits pool; plain member reads
     assert _access("Owner", c["id"], admin=True) == "edit"
     assert _access("Worker", c["id"]) == "read"
     # Contributor grant lifts a member to contribute
     crm.update_access(
         "_household",
-        "personal",
         c["id"],
         contributors=[{"target": "Worker", "access": "contribute"}],
     )
@@ -348,89 +314,18 @@ def test_pool_contributors_and_admin(brain):
     # shared_with is rejected on pool contacts
     with pytest.raises(ValueError):
         crm.update_access(
-            "_household", "personal", c["id"], shared_with=[{"target": "Worker", "access": "read"}]
+            "_household", c["id"], shared_with=[{"target": "Worker", "access": "read"}]
         )
 
 
 def test_share_index_routes_visibility(brain):
     contacts_index.rebuild_share_index()
     c = _contact()
-    crm.update_access(
-        "Owner", "personal", c["id"], shared_with=[{"target": "Worker", "access": "read"}]
-    )
-    crm.respond_share("Worker", "Owner", "personal", c["id"], accept=True)
+    crm.update_access("Owner", c["id"], shared_with=[{"target": "Worker", "access": "read"}])
+    crm.respond_share("Worker", "Owner", c["id"], accept=True)
     # Worker's visible list includes the shared contact via the index
-    visible = crm.list_visible_contacts("Worker", "member", False, "personal")
+    visible = crm.list_visible_contacts("Worker", "member", False)
     assert any(x["id"] == c["id"] for x in visible)
-
-
-# --- Deal asset linking ----------------------------------------------------
-
-
-def test_deal_link_unlink_asset_idempotent(brain):
-    c = _contact()
-    d = crm.add_deal("Owner", "personal", c["id"], {"title": "Job"}, "Owner")
-    assert d["linked_asset_ids"] == []
-    assert crm.link_asset("Owner", "personal", d["id"], "asset-1")["linked_asset_ids"] == [
-        "asset-1"
-    ]
-    # Linking twice never duplicates
-    assert crm.link_asset("Owner", "personal", d["id"], "asset-1")["linked_asset_ids"] == [
-        "asset-1"
-    ]
-    assert crm.link_asset("Owner", "personal", d["id"], "asset-2")["linked_asset_ids"] == [
-        "asset-1",
-        "asset-2",
-    ]
-    assert crm.unlink_asset("Owner", "personal", d["id"], "asset-1")["linked_asset_ids"] == [
-        "asset-2"
-    ]
-    # Unknown deal → None (router turns this into a 404)
-    assert crm.link_asset("Owner", "personal", "nope", "x") is None
-    assert crm.unlink_asset("Owner", "personal", "nope", "x") is None
-
-
-def test_deal_linked_assets_survive_partial_update(brain):
-    c = _contact()
-    d = crm.add_deal("Owner", "personal", c["id"], {"title": "Job"}, "Owner")
-    crm.link_asset("Owner", "personal", d["id"], "asset-1")
-    updated = crm.update_deal("Owner", "personal", d["id"], {"title": "Renamed"})
-    assert updated["linked_asset_ids"] == ["asset-1"]
-
-
-def test_link_asset_on_legacy_deal_without_field(brain):
-    """Deals created before asset linking have no linked_asset_ids key."""
-    c = _contact()
-    d = crm.add_deal("Owner", "personal", c["id"], {"title": "Old"}, "Owner")
-    items = crm._list_deals("Owner", "personal")
-    for it in items:
-        it.pop("linked_asset_ids", None)
-    crm._save_deals("Owner", "personal", items)
-    updated = crm.link_asset("Owner", "personal", d["id"], "a1")
-    assert updated["linked_asset_ids"] == ["a1"]
-
-
-# --- Deal lookup by id (find_deal) ----------------------------------------
-
-
-def test_find_deal_inherits_contact_access(brain):
-    c = _contact()
-    d = crm.add_deal("Owner", "personal", c["id"], {"title": "Job"}, "Owner")
-    found = crm.find_deal("Owner", "member", False, "personal", d["id"])
-    assert found is not None
-    store, deal, contact, access = found
-    assert store == "Owner" and deal["id"] == d["id"]
-    assert contact["id"] == c["id"] and access == "edit"
-    # Another user's personal deal stays invisible
-    assert crm.find_deal("Worker", "member", False, "personal", d["id"]) is None
-
-
-def test_find_deal_pool_readable_by_members(brain):
-    pc = crm.create_contact("_household", "personal", {"name": "Pool Co"}, "Owner")
-    pd = crm.add_deal("_household", "personal", pc["id"], {"title": "Pool job"}, "Owner")
-    found = crm.find_deal("Worker", "member", False, "personal", pd["id"])
-    assert found is not None
-    assert found[3] == "read"
 
 
 # --- Self-contact (Profile/Contacts merge) ---------------------------------
@@ -442,14 +337,11 @@ def test_create_self_contact_is_idempotent(brain):
     assert c1["id"] == c2["id"]
     assert c2["occupation"] == "Electrician"
     assert c2["self_of"] == "Owner"
-    assert c2["cross_workspace"] is True
     # Only one self-contact ever exists for a user, and it lives in the
     # household pool (2026-08-17), not the user's own store.
-    matches = [
-        x for x in crm.list_contacts(crm.POOL_HOUSEHOLD, "personal") if x.get("self_of") == "Owner"
-    ]
+    matches = [x for x in crm.list_contacts(crm.POOL_HOUSEHOLD) if x.get("self_of") == "Owner"]
     assert len(matches) == 1
-    assert crm.list_contacts("Owner", "personal") == []
+    assert crm.list_contacts("Owner") == []
 
 
 def test_get_self_contact_lazy_create(brain):
@@ -469,7 +361,7 @@ def test_list_visible_contacts_marks_own_self_contact_pinned(brain):
     # to include it exactly once, correctly marked.
     _contact(name="Zack the client")
     self_c = crm.create_self_contact("Owner")
-    visible = crm.list_visible_contacts("Owner", "member", False, "personal")
+    visible = crm.list_visible_contacts("Owner", "member", False)
     mine = [v for v in visible if v["id"] == self_c["id"]]
     assert len(mine) == 1
     assert mine[0].get("_pinned") is True
@@ -478,27 +370,25 @@ def test_list_visible_contacts_marks_own_self_contact_pinned(brain):
 
 
 def test_list_visible_contacts_lazily_creates_self_contact(brain):
-    visible = crm.list_visible_contacts("Owner", "member", False, "personal")
+    visible = crm.list_visible_contacts("Owner", "member", False)
     assert any(v.get("self_of") == "Owner" for v in visible)
 
 
-def test_self_contact_resolves_across_workspaces(brain):
+def test_self_contact_resolves_from_the_household_pool(brain):
     self_c = crm.create_self_contact("Owner")
-    # find_contact in the BUSINESS workspace still resolves the household-pool self-contact
-    found = crm.find_contact("Owner", "member", False, "business", self_c["id"])
+    found = crm.find_contact("Owner", "member", False, self_c["id"])
     assert found is not None
-    store_user, contact, access = found
+    store_user, _contact, access = found
     assert store_user == crm.POOL_HOUSEHOLD and access == "edit"
-    assert crm.effective_workspace(store_user, contact, "business") == "personal"
 
 
 def test_self_contact_visible_to_other_household_members_but_not_pinned_for_them(brain):
-    # Owner item #3: "Each user's own contact permanently on both household
-    # and team, everyone can find them." A household member other than the
+    # Owner item #3: "Each user's own contact permanently on the household,
+    # everyone can find them." A household member other than the
     # owner now sees it too (it's an ordinary pool record from their
     # perspective) — just not marked _pinned, since that's self_of == viewer.
     self_c = crm.create_self_contact("Owner")
-    visible_to_worker = crm.list_visible_contacts("Worker", "member", False, "personal")
+    visible_to_worker = crm.list_visible_contacts("Worker", "member", False)
     mine = [v for v in visible_to_worker if v["id"] == self_c["id"]]
     assert len(mine) == 1
     assert mine[0].get("_pinned") is not True
@@ -510,17 +400,16 @@ def test_private_fields_stripped_for_non_owner_but_visible_to_owner(brain):
     self_c = crm.create_self_contact("Owner")
     crm.update_contact(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         {"conditions": "asthma", "income_range": "$100k+"},
     )
     # No explicit share/accept needed — it's a pool record, visible to every
     # household member by default (Worker included, per the fixture roster).
 
-    owner_view = crm.find_contact("Owner", "member", False, "personal", self_c["id"])
+    owner_view = crm.find_contact("Owner", "member", False, self_c["id"])
     assert owner_view[1]["conditions"] == "asthma"
 
-    worker_view = crm.find_contact("Worker", "member", False, "personal", self_c["id"])
+    worker_view = crm.find_contact("Worker", "member", False, self_c["id"])
     assert "conditions" not in worker_view[1]
     assert "income_range" not in worker_view[1]
 
@@ -531,7 +420,7 @@ def test_private_fields_stripped_for_non_owner_but_visible_to_owner(brain):
 def test_private_fields_stripped_on_ordinary_shared_contact_too(brain):
     # The stripping rule is general (store_user == viewer), not self-contact-specific.
     c = _contact()
-    c = crm.update_contact("Owner", "personal", c["id"], {"conditions": "n/a"})
+    c = crm.update_contact("Owner", c["id"], {"conditions": "n/a"})
     annotated = crm.annotate(c, "Owner", "Worker", "read")
     assert "conditions" not in annotated
     same_owner = crm.annotate(c, "Owner", "Owner", "edit")
@@ -541,60 +430,41 @@ def test_private_fields_stripped_on_ordinary_shared_contact_too(brain):
 def test_hidden_from_can_never_include_self_contact_owner(brain):
     self_c = crm.create_self_contact("Owner")
     with pytest.raises(ValueError):
-        crm.update_access(crm.POOL_HOUSEHOLD, "personal", self_c["id"], hidden_from=["Owner"])
+        crm.update_access(crm.POOL_HOUSEHOLD, self_c["id"], hidden_from=["Owner"])
 
 
 def test_admin_cannot_delete_archive_or_transfer_self_contact(brain):
     self_c = crm.create_self_contact("Owner")
     with pytest.raises(ValueError):
-        crm.delete_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"])
+        crm.delete_contact(crm.POOL_HOUSEHOLD, self_c["id"])
     with pytest.raises(ValueError):
-        crm.set_archived(crm.POOL_HOUSEHOLD, "personal", self_c["id"], True)
+        crm.set_archived(crm.POOL_HOUSEHOLD, self_c["id"], True)
     with pytest.raises(ValueError):
-        crm.transfer_ownership(crm.POOL_HOUSEHOLD, "personal", self_c["id"], new_owner="Worker")
+        crm.transfer_ownership(crm.POOL_HOUSEHOLD, self_c["id"], new_owner="Worker")
     # Untouched — still there, still not archived
-    assert crm.get_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"])["archived"] is False
-
-
-def test_priority_order_workspace_keyed_validation(brain):
-    self_c = crm.create_self_contact("Owner")
-    updated = crm.update_contact(
-        crm.POOL_HOUSEHOLD,
-        "personal",
-        self_c["id"],
-        {"priority_order": {"personal": ["Health", "Family"], "business": ["Revenue"]}},
-    )
-    assert updated["priority_order"] == {"personal": ["Health", "Family"], "business": ["Revenue"]}
-    with pytest.raises(ValueError):
-        crm.update_contact(
-            crm.POOL_HOUSEHOLD, "personal", self_c["id"], {"priority_order": ["not", "a", "dict"]}
-        )
+    assert crm.get_contact(crm.POOL_HOUSEHOLD, self_c["id"])["archived"] is False
 
 
 def test_affiliated_contact_ids_never_settable_via_update_contact(brain):
     c = _contact()
-    updated = crm.update_contact(
-        "Owner", "personal", c["id"], {"affiliated_contact_ids": ["x", "y"]}
-    )
+    updated = crm.update_contact("Owner", c["id"], {"affiliated_contact_ids": ["x", "y"]})
     assert updated["affiliated_contact_ids"] == []
 
 
 def test_self_of_never_settable_via_update_contact(brain):
     c = _contact()
-    updated = crm.update_contact("Owner", "personal", c["id"], {"self_of": "Owner"})
+    updated = crm.update_contact("Owner", c["id"], {"self_of": "Owner"})
     assert updated.get("self_of") is None
 
 
 def test_link_and_unlink_affiliation_is_symmetric(brain):
     self_c = crm.create_self_contact("Owner")
     partner = _contact(name="Partner")
-    a, b = crm.link_affiliation("Owner", "member", False, "personal", self_c["id"], partner["id"])
+    a, b = crm.link_affiliation("Owner", "member", False, self_c["id"], partner["id"])
     assert partner["id"] in a["affiliated_contact_ids"]
     assert self_c["id"] in b["affiliated_contact_ids"]
 
-    a2, b2 = crm.unlink_affiliation(
-        "Owner", "member", False, "personal", self_c["id"], partner["id"]
-    )
+    a2, b2 = crm.unlink_affiliation("Owner", "member", False, self_c["id"], partner["id"])
     assert partner["id"] not in a2["affiliated_contact_ids"]
     assert self_c["id"] not in b2["affiliated_contact_ids"]
 
@@ -603,21 +473,21 @@ def test_link_affiliation_requires_edit_on_both_ends(brain):
     self_c = crm.create_self_contact("Owner")
     other_self = crm.create_self_contact("Worker")
     with pytest.raises(ValueError):
-        crm.link_affiliation("Owner", "member", False, "personal", self_c["id"], other_self["id"])
+        crm.link_affiliation("Owner", "member", False, self_c["id"], other_self["id"])
 
 
 def test_link_affiliation_rejects_self_link(brain):
     self_c = crm.create_self_contact("Owner")
     with pytest.raises(ValueError):
-        crm.link_affiliation("Owner", "member", False, "personal", self_c["id"], self_c["id"])
+        crm.link_affiliation("Owner", "member", False, self_c["id"], self_c["id"])
 
 
 def test_delete_contact_strips_dangling_affiliation_refs(brain):
     self_c = crm.create_self_contact("Owner")
     partner = _contact(name="Partner")
-    crm.link_affiliation("Owner", "member", False, "personal", self_c["id"], partner["id"])
-    crm.delete_contact("Owner", "personal", partner["id"])
-    refreshed = crm.get_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"])
+    crm.link_affiliation("Owner", "member", False, self_c["id"], partner["id"])
+    crm.delete_contact("Owner", partner["id"])
+    refreshed = crm.get_contact(crm.POOL_HOUSEHOLD, self_c["id"])
     assert refreshed["affiliated_contact_ids"] == []
 
 
@@ -643,7 +513,6 @@ def test_hidden_sections_strips_matching_fields_for_non_owner_but_visible_to_own
     self_c = crm.create_self_contact("Owner")
     crm.update_contact(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         {
             "career_history": [{"title": "Engineer", "archived": False}],
@@ -652,11 +521,11 @@ def test_hidden_sections_strips_matching_fields_for_non_owner_but_visible_to_own
         },
     )
 
-    owner_view = crm.find_contact("Owner", "member", False, "personal", self_c["id"])
+    owner_view = crm.find_contact("Owner", "member", False, self_c["id"])
     assert owner_view[1]["career_history"][0]["title"] == "Engineer"
     assert owner_view[1]["address"] == "123 Main St"
 
-    worker_view = crm.find_contact("Worker", "member", False, "personal", self_c["id"])
+    worker_view = crm.find_contact("Worker", "member", False, self_c["id"])
     assert "career_history" not in worker_view[1]
     assert "address" not in worker_view[1]
     # A section NOT in hidden_sections stays visible as normal.
@@ -666,9 +535,7 @@ def test_hidden_sections_strips_matching_fields_for_non_owner_but_visible_to_own
 def test_hidden_sections_rejects_unknown_key(brain):
     self_c = crm.create_self_contact("Owner")
     with pytest.raises(ValueError, match="Unknown section"):
-        crm.update_contact(
-            crm.POOL_HOUSEHOLD, "personal", self_c["id"], {"hidden_sections": ["not_a_section"]}
-        )
+        crm.update_contact(crm.POOL_HOUSEHOLD, self_c["id"], {"hidden_sections": ["not_a_section"]})
 
 
 def test_update_contact_strips_hidden_sections_when_viewer_is_not_owner(brain):
@@ -679,13 +546,11 @@ def test_update_contact_strips_hidden_sections_when_viewer_is_not_owner(brain):
     self_c = crm.create_self_contact("Owner")
     crm.update_access(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         contributors=[{"target": "Worker", "access": "contribute"}],
     )
     updated = crm.update_contact(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         {"hidden_sections": ["career"]},
         viewer="Worker",
@@ -694,7 +559,6 @@ def test_update_contact_strips_hidden_sections_when_viewer_is_not_owner(brain):
     # The owner, acting as themselves, can still set it normally.
     updated2 = crm.update_contact(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         {"hidden_sections": ["career"]},
         viewer="Owner",
@@ -707,20 +571,14 @@ def test_update_contact_strips_private_fields_when_viewer_is_not_owner(brain):
     # self-contacts can no longer be shared at edit level at all (see
     # test_self_contact_sharing_capped_below_edit).
     c = _contact(name="Ordinary")
-    crm.update_access(
-        "Owner", "personal", c["id"], shared_with=[{"target": "Worker", "access": "edit"}]
-    )
-    crm.respond_share("Worker", "Owner", "personal", c["id"], accept=True)
+    crm.update_access("Owner", c["id"], shared_with=[{"target": "Worker", "access": "edit"}])
+    crm.respond_share("Worker", "Owner", c["id"], accept=True)
     # Worker has edit access but must never be able to inject private data,
     # even though they can't read it back themselves.
-    updated = crm.update_contact(
-        "Owner", "personal", c["id"], {"conditions": "sneaky"}, viewer="Worker"
-    )
+    updated = crm.update_contact("Owner", c["id"], {"conditions": "sneaky"}, viewer="Worker")
     assert updated.get("conditions") in (None, "")
     # The owner, acting as themselves, can still set it normally.
-    updated2 = crm.update_contact(
-        "Owner", "personal", c["id"], {"conditions": "asthma"}, viewer="Owner"
-    )
+    updated2 = crm.update_contact("Owner", c["id"], {"conditions": "asthma"}, viewer="Owner")
     assert updated2["conditions"] == "asthma"
 
 
@@ -732,7 +590,6 @@ def test_self_contact_sharing_capped_below_edit(brain):
     with pytest.raises(ValueError):
         crm.update_access(
             crm.POOL_HOUSEHOLD,
-            "personal",
             self_c["id"],
             contributors=[{"target": "Worker", "access": "edit"}],
         )
@@ -740,7 +597,6 @@ def test_self_contact_sharing_capped_below_edit(brain):
     # but sharing basic info / allowing interactions+deals still works.
     rec, _ = crm.update_access(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         contributors=[{"target": "Worker", "access": "contribute"}],
     )
@@ -750,8 +606,8 @@ def test_self_contact_sharing_capped_below_edit(brain):
 def test_gender_validation(brain):
     c = _contact(name="G")
     with pytest.raises(ValueError):
-        crm.update_contact("Owner", "personal", c["id"], {"gender": "other"})
-    updated = crm.update_contact("Owner", "personal", c["id"], {"gender": "female"})
+        crm.update_contact("Owner", c["id"], {"gender": "other"})
+    updated = crm.update_contact("Owner", c["id"], {"gender": "female"})
     assert updated["gender"] == "female"
 
 
@@ -759,38 +615,36 @@ def test_height_weight_validation(brain):
     c = _contact(name="H")
     updated = crm.update_contact(
         "Owner",
-        "personal",
         c["id"],
         {"height_cm": 180, "height_unit": "cm", "weight_kg": 75, "weight_unit": "kg"},
     )
     assert updated["height_cm"] == 180 and updated["weight_kg"] == 75
     with pytest.raises(ValueError):
-        crm.update_contact("Owner", "personal", c["id"], {"height_cm": 999})
+        crm.update_contact("Owner", c["id"], {"height_cm": 999})
     with pytest.raises(ValueError):
-        crm.update_contact("Owner", "personal", c["id"], {"height_unit": "miles"})
+        crm.update_contact("Owner", c["id"], {"height_unit": "miles"})
 
 
 def test_blood_type_validation(brain):
     c = _contact(name="B")
     with pytest.raises(ValueError):
-        crm.update_contact("Owner", "personal", c["id"], {"blood_type": "Z+"})
-    updated = crm.update_contact("Owner", "personal", c["id"], {"blood_type": "O-"})
+        crm.update_contact("Owner", c["id"], {"blood_type": "Z+"})
+    updated = crm.update_contact("Owner", c["id"], {"blood_type": "O-"})
     assert updated["blood_type"] == "O-"
 
 
 def test_time_field_validation(brain):
     c = _contact(name="T")
-    updated = crm.update_contact("Owner", "personal", c["id"], {"wake_weekday": "06:30"})
+    updated = crm.update_contact("Owner", c["id"], {"wake_weekday": "06:30"})
     assert updated["wake_weekday"] == "06:30"
     with pytest.raises(ValueError):
-        crm.update_contact("Owner", "personal", c["id"], {"bedtime": "not-a-time"})
+        crm.update_contact("Owner", c["id"], {"bedtime": "not-a-time"})
 
 
 def test_career_history_add_and_archive_flow(brain):
     c = _contact(name="Career")
     updated = crm.update_contact(
         "Owner",
-        "personal",
         c["id"],
         {
             "career_history": [
@@ -809,7 +663,6 @@ def test_career_history_add_and_archive_flow(brain):
     # Archive it and add a new current role.
     updated2 = crm.update_contact(
         "Owner",
-        "personal",
         c["id"],
         {
             "career_history": [
@@ -829,7 +682,6 @@ def test_career_history_rejects_unknown_education(brain):
     with pytest.raises(ValueError):
         crm.update_contact(
             "Owner",
-            "personal",
             c["id"],
             {"career_history": [{"title": "X", "education": "Made Up Degree"}]},
         )
@@ -837,9 +689,9 @@ def test_career_history_rejects_unknown_education(brain):
 
 def test_set_and_clear_contact_photo(brain):
     c = _contact(name="Photo")
-    updated = crm.set_contact_photo("Owner", "personal", c["id"], "jpg")
+    updated = crm.set_contact_photo("Owner", c["id"], "jpg")
     assert updated["photo_ext"] == "jpg"
-    cleared = crm.clear_contact_photo("Owner", "personal", c["id"])
+    cleared = crm.clear_contact_photo("Owner", c["id"])
     assert cleared["photo_ext"] is None
 
 
@@ -848,60 +700,9 @@ def test_format_profile_text_includes_populated_sections_only(brain):
     text = crm.format_profile_text(self_c)
     assert "Baker" in text
     assert "## Health" not in text
-    crm.update_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"], {"conditions": "none"})
-    refreshed = crm.get_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"])
+    crm.update_contact(crm.POOL_HOUSEHOLD, self_c["id"], {"conditions": "none"})
+    refreshed = crm.get_contact(crm.POOL_HOUSEHOLD, self_c["id"])
     assert "## Health" in crm.format_profile_text(refreshed)
-
-
-# --- Cross-workspace contacts (2026-08-17) ----------------------------------
-
-
-def test_cross_workspace_contact_visible_from_the_opposite_tab(brain):
-    c = _contact(name="Dual", cross_workspace=True)
-    visible_business = crm.list_visible_contacts("Owner", "member", False, "business")
-    assert any(v["id"] == c["id"] for v in visible_business)
-    found = crm.find_contact("Owner", "member", False, "business", c["id"])
-    assert found is not None
-    assert found[2] == "edit"
-
-
-def test_ordinary_contact_not_visible_cross_workspace_by_default(brain):
-    c = _contact(name="Personal Only")
-    assert c["cross_workspace"] is False
-    visible_business = crm.list_visible_contacts("Owner", "member", False, "business")
-    assert not any(v["id"] == c["id"] for v in visible_business)
-    assert crm.find_contact("Owner", "member", False, "business", c["id"]) is None
-
-
-def test_effective_workspace_resolves_to_the_true_home_store(brain):
-    personal_contact = _contact(name="Lives In Personal", cross_workspace=True)
-    business_contact = _contact(name="Lives In Business", ws="business", cross_workspace=True)
-    assert crm.effective_workspace("Owner", personal_contact, "business") == "personal"
-    assert crm.effective_workspace("Owner", business_contact, "personal") == "business"
-    # Non-cross_workspace contacts are unaffected — always the ambient workspace.
-    plain = _contact(name="Plain")
-    assert crm.effective_workspace("Owner", plain, "business") == "business"
-
-
-def test_editing_a_cross_workspace_contact_from_the_other_tab_updates_the_same_record(brain):
-    c = _contact(name="Dual Edit", cross_workspace=True)
-    found = crm.find_contact("Owner", "member", False, "business", c["id"])
-    store_user, contact, _access = found
-    ws = crm.effective_workspace(store_user, contact, "business")
-    crm.update_contact(store_user, ws, c["id"], {"status": "edited from business tab"})
-    # No duplicate was created in the business store — it landed on the one
-    # real record, still only reachable in its true home (personal).
-    assert crm.get_contact("Owner", "business", c["id"]) is None
-    updated = crm.get_contact("Owner", "personal", c["id"])
-    assert updated["status"] == "edited from business tab"
-
-
-def test_pool_contact_default_and_flipping_cross_workspace(brain):
-    pool_c = crm.create_contact(
-        "_household", "personal", {"name": "Family Vet", "cross_workspace": True}, "Owner"
-    )
-    visible_from_team = crm.list_visible_contacts("Owner", "member", False, "business")
-    assert any(v["id"] == pool_c["id"] for v in visible_from_team)
 
 
 # --- Pool contact creation opened to non-admins (2026-08-17) ----------------
@@ -913,7 +714,7 @@ def test_pool_contact_creator_gets_edit_not_just_read(brain):
     # what they made, same as creating a personal contact already implies —
     # without this, a non-admin creator would only get "read" like everyone
     # else in the pool.
-    pool_c = crm.create_contact("_household", "personal", {"name": "Plumber"}, "Worker")
+    pool_c = crm.create_contact("_household", {"name": "Plumber"}, "Worker")
     access = _access("Worker", pool_c["id"])
     assert access == "edit"
     # A different, non-creator household member still only gets read by default.
@@ -922,22 +723,15 @@ def test_pool_contact_creator_gets_edit_not_just_read(brain):
     assert _access("Owner", pool_c["id"], admin=True) == "edit"
 
 
-# --- Security must-pass: household AND team/business pool viewers ----------
+# --- Security must-pass: household pool viewers -----------------------------
 
 
-@pytest.mark.parametrize("viewer_workspace", ["personal", "business"])
-def test_self_contact_private_fields_stripped_for_any_pool_viewer(brain, viewer_workspace):
+def test_self_contact_private_fields_stripped_for_any_pool_viewer(brain):
     """Owner security ask: pool visibility must never leak a contact's
-    sensitive data to other household/team members. Checked from BOTH the
-    household angle (personal workspace) and the team/business angle
-    (business workspace) — self-contacts are forced cross_workspace, so a
-    business-only viewer reaches the same household-pool record via the
-    opposite-pool scan, and must get the identical stripping, not a weaker
-    path on that side."""
+    sensitive data to other household members."""
     self_c = crm.create_self_contact("Owner")
     crm.update_contact(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         {
             "conditions": "asthma",
@@ -948,32 +742,29 @@ def test_self_contact_private_fields_stripped_for_any_pool_viewer(brain, viewer_
             "blood_type": "O-",
         },
     )
-    found = crm.find_contact("Worker", "member", False, viewer_workspace, self_c["id"])
+    found = crm.find_contact("Worker", "member", False, self_c["id"])
     assert found is not None
     _store_user, contact, access = found
     assert access == "read"
     for key in sorted(crm._PRIVATE_FIELDS):
         assert key not in contact, f"{key!r} leaked to a non-owner pool viewer"
 
-    # The owner, from either workspace, still sees everything and can update it.
-    owner_found = crm.find_contact("Owner", "member", False, viewer_workspace, self_c["id"])
+    # The owner still sees everything and can update it.
+    owner_found = crm.find_contact("Owner", "member", False, self_c["id"])
     assert owner_found[1]["conditions"] == "asthma"
     restored = crm.update_contact(
-        crm.POOL_HOUSEHOLD, "personal", self_c["id"], {"conditions": "resolved"}, viewer="Owner"
+        crm.POOL_HOUSEHOLD, self_c["id"], {"conditions": "resolved"}, viewer="Owner"
     )
     assert restored["conditions"] == "resolved"
 
 
-@pytest.mark.parametrize("viewer_workspace", ["personal", "business"])
-def test_self_contact_hidden_sections_stripped_for_any_pool_viewer(brain, viewer_workspace):
+def test_self_contact_hidden_sections_stripped_for_any_pool_viewer(brain):
     """Same must-pass shape as the private-fields test above, for the new
     owner-toggleable hidden_sections mechanism instead of the fixed
-    _PRIVATE_FIELDS set — checked from both the household and team/business
-    angle so there's no weaker path on either side."""
+    _PRIVATE_FIELDS set."""
     self_c = crm.create_self_contact("Owner")
     crm.update_contact(
         crm.POOL_HOUSEHOLD,
-        "personal",
         self_c["id"],
         {
             "core_values": ["Honesty"],
@@ -981,25 +772,25 @@ def test_self_contact_hidden_sections_stripped_for_any_pool_viewer(brain, viewer
             "hidden_sections": ["values_principles"],
         },
     )
-    found = crm.find_contact("Worker", "member", False, viewer_workspace, self_c["id"])
+    found = crm.find_contact("Worker", "member", False, self_c["id"])
     assert found is not None
     _store_user, contact, _access = found
     for key in crm._HIDEABLE_SECTIONS["values_principles"]:
         assert key not in contact, f"{key!r} leaked to a non-owner pool viewer"
 
-    owner_found = crm.find_contact("Owner", "member", False, viewer_workspace, self_c["id"])
+    owner_found = crm.find_contact("Owner", "member", False, self_c["id"])
     assert owner_found[1]["core_values"] == ["Honesty"]
 
 
 def test_hidden_from_blocks_a_specific_pool_viewer_from_a_self_contact(brain):
     self_c = crm.create_self_contact("Owner")
-    crm.update_access(crm.POOL_HOUSEHOLD, "personal", self_c["id"], hidden_from=["Worker"])
-    assert crm.find_contact("Worker", "member", False, "personal", self_c["id"]) is None
+    crm.update_access(crm.POOL_HOUSEHOLD, self_c["id"], hidden_from=["Worker"])
+    assert crm.find_contact("Worker", "member", False, self_c["id"]) is None
     # The owner's own access is never affected by a hidden_from entry that
     # doesn't name them.
-    assert crm.find_contact("Owner", "member", False, "personal", self_c["id"])[2] == "edit"
+    assert crm.find_contact("Owner", "member", False, self_c["id"])[2] == "edit"
     # An uninvolved household member is unaffected too.
-    assert crm.find_contact("Spouse", "member", False, "personal", self_c["id"])[2] == "read"
+    assert crm.find_contact("Spouse", "member", False, self_c["id"])[2] == "read"
 
 
 # --- Concurrency (2026-08-17) ------------------------------------------------
@@ -1031,7 +822,7 @@ def test_concurrent_self_contact_creation_does_not_lose_a_record(brain):
         t.join()
 
     assert errors == []
-    household = crm.list_contacts(crm.POOL_HOUSEHOLD, "personal")
+    household = crm.list_contacts(crm.POOL_HOUSEHOLD)
     survived = {c["self_of"] for c in household if c.get("self_of") in names}
     assert survived == set(names)
 
@@ -1050,40 +841,48 @@ def test_m013_moves_existing_self_contact_and_its_data_into_household_pool(brain
     from services.file_service import contact_photo_path
 
     old_contact = crm.create_contact(
-        "Migrate", "personal", {"name": "Migrate", "type": "person"}, created_by="Migrate"
+        "Migrate", {"name": "Migrate", "type": "person"}, created_by="Migrate"
     )
-    contacts = crm.list_contacts("Migrate", "personal")
+    contacts = crm.list_contacts("Migrate")
     for c in contacts:
         if c["id"] == old_contact["id"]:
             c["self_of"] = "Migrate"
             c["shared_with"] = [{"target": "Worker", "access": "read", "accepted": []}]
-    crm._save_contacts("Migrate", "personal", contacts)
-    crm.add_interaction("Migrate", "personal", old_contact["id"], {"summary": "hi"}, "Migrate")
-    crm.add_deal("Migrate", "personal", old_contact["id"], {"title": "Deal"}, "Migrate")
-    photo_path = contact_photo_path("Migrate", "personal", old_contact["id"], "jpg")
+    crm._save_contacts("Migrate", contacts)
+    crm.add_interaction("Migrate", old_contact["id"], {"summary": "hi"}, "Migrate")
+    # A leftover deals.json from before the deals pipeline was removed must
+    # still travel with the self-contact (the migration moves it untouched).
+    from services.file_service import read_json, user_path, write_json
+
+    old_deals = user_path("Migrate") / "Contacts" / "deals.json"
+    old_deals.parent.mkdir(parents=True, exist_ok=True)
+    write_json(
+        old_deals, {"deals": [{"id": "d1", "contact_id": old_contact["id"], "title": "Deal"}]}
+    )
+    photo_path = contact_photo_path("Migrate", old_contact["id"], "jpg")
     photo_path.parent.mkdir(parents=True, exist_ok=True)
     photo_path.write_bytes(b"fake-jpeg-bytes")
-    crm.set_contact_photo("Migrate", "personal", old_contact["id"], "jpg")
+    crm.set_contact_photo("Migrate", old_contact["id"], "jpg")
 
     m013_move_self_contacts_to_household_pool(brain)
 
-    assert crm.list_contacts("Migrate", "personal") == []
+    assert crm.list_contacts("Migrate") == []
     moved = crm.get_self_contact("Migrate")
     assert moved is not None
     assert moved["id"] == old_contact["id"]
-    assert moved["cross_workspace"] is True
     assert moved["shared_with"] == []
     assert moved["contributors"] == [{"target": "Worker", "access": "read"}]
-    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, "personal", old_contact["id"])) == 1
-    assert len(crm.list_deals(crm.POOL_HOUSEHOLD, "personal", old_contact["id"])) == 1
-    new_photo = contact_photo_path(crm.POOL_HOUSEHOLD, "personal", old_contact["id"], "jpg")
+    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, old_contact["id"])) == 1
+    moved_deals = user_path(crm.POOL_HOUSEHOLD) / "Contacts" / "deals.json"
+    assert len(read_json(moved_deals)["deals"]) == 1
+    new_photo = contact_photo_path(crm.POOL_HOUSEHOLD, old_contact["id"], "jpg")
     assert new_photo.exists()
     assert not photo_path.exists()
 
     # Idempotent — a second run is a clean no-op (get_self_contact already
     # finds it in the household pool, so the per-user loop skips it).
     m013_move_self_contacts_to_household_pool(brain)
-    assert len(crm.list_contacts(crm.POOL_HOUSEHOLD, "personal")) == 1
+    assert len(crm.list_contacts(crm.POOL_HOUSEHOLD)) == 1
 
 
 def test_m013_skips_users_with_no_self_contact(brain):
@@ -1091,32 +890,32 @@ def test_m013_skips_users_with_no_self_contact(brain):
 
     _contact(store="NoProfile", name="Just an ordinary contact")
     m013_move_self_contacts_to_household_pool(brain)  # must not raise
-    assert crm.list_contacts(crm.POOL_HOUSEHOLD, "personal") == []
+    assert crm.list_contacts(crm.POOL_HOUSEHOLD) == []
 
 
 # --- Migration m014: core_values string -> list -----------------------------
 
 
-def _force_core_values(store, workspace, contact_id, raw_value):
+def _force_core_values(store, contact_id, raw_value):
     """Simulate a pre-2026-08-17 record whose core_values is still the old
     plain string — bypasses _validate_core_values, which would otherwise
     normalize it before it ever reaches storage."""
-    contacts = crm.list_contacts(store, workspace)
+    contacts = crm.list_contacts(store)
     for c in contacts:
         if c["id"] == contact_id:
             c["core_values"] = raw_value
-    crm._save_contacts(store, workspace, contacts)
+    crm._save_contacts(store, contacts)
 
 
 def test_m014_converts_string_core_values_to_list(brain):
     from migrations.runner import m014_core_values_to_list
 
     c = _contact(name="Legacy")
-    _force_core_values("Owner", "personal", c["id"], "Honesty, Growth,  Growth ")
+    _force_core_values("Owner", c["id"], "Honesty, Growth,  Growth ")
 
     m014_core_values_to_list(brain)
 
-    converted = crm.get_contact("Owner", "personal", c["id"])
+    converted = crm.get_contact("Owner", c["id"])
     assert converted["core_values"] == ["Honesty", "Growth"]
 
 
@@ -1125,14 +924,14 @@ def test_m014_leaves_list_core_values_untouched(brain):
 
     c = _contact(name="AlreadyMigrated", core_values=["Honesty"])
     m014_core_values_to_list(brain)
-    assert crm.get_contact("Owner", "personal", c["id"])["core_values"] == ["Honesty"]
+    assert crm.get_contact("Owner", c["id"])["core_values"] == ["Honesty"]
 
 
 def test_m014_covers_the_household_pool_store_too(brain):
     from migrations.runner import m014_core_values_to_list
 
     self_c = crm.create_self_contact("Owner")
-    _force_core_values(crm.POOL_HOUSEHOLD, "personal", self_c["id"], "Family first")
+    _force_core_values(crm.POOL_HOUSEHOLD, self_c["id"], "Family first")
 
     m014_core_values_to_list(brain)
 
@@ -1143,16 +942,15 @@ def test_m014_covers_the_household_pool_store_too(brain):
 
 
 def test_link_self_contact_marks_an_existing_household_contact(brain):
-    pool_c = crm.create_contact("_household", "personal", {"name": "Future User"}, "Owner")
+    pool_c = crm.create_contact("_household", {"name": "Future User"}, "Owner")
     linked = crm.link_self_contact(pool_c["id"], "NewPerson")
     assert linked["self_of"] == "NewPerson"
-    assert linked["cross_workspace"] is True
     assert linked["type"] == "person"
     assert crm.get_self_contact("NewPerson")["id"] == pool_c["id"]
 
 
 def test_link_self_contact_rejects_already_linked_contact(brain):
-    pool_c = crm.create_contact("_household", "personal", {"name": "Taken"}, "Owner")
+    pool_c = crm.create_contact("_household", {"name": "Taken"}, "Owner")
     crm.link_self_contact(pool_c["id"], "FirstUser")
     with pytest.raises(ValueError, match="already linked"):
         crm.link_self_contact(pool_c["id"], "SecondUser")
@@ -1164,10 +962,9 @@ def test_link_self_contact_rejects_unknown_contact(brain):
 
 
 def test_link_self_contact_downgrades_existing_edit_contributors(brain):
-    pool_c = crm.create_contact("_household", "personal", {"name": "Had Edit"}, "Owner")
+    pool_c = crm.create_contact("_household", {"name": "Had Edit"}, "Owner")
     crm.update_access(
         "_household",
-        "personal",
         pool_c["id"],
         contributors=[{"target": "Worker", "access": "edit"}],
     )
@@ -1180,15 +977,12 @@ def test_link_self_contact_downgrades_existing_edit_contributors(brain):
 
 def test_release_self_contact_clears_self_of_but_keeps_the_record(brain):
     self_c = crm.create_self_contact("Departing")
-    crm.add_interaction(
-        crm.POOL_HOUSEHOLD, "personal", self_c["id"], {"summary": "hi"}, "Departing"
-    )
+    crm.add_interaction(crm.POOL_HOUSEHOLD, self_c["id"], {"summary": "hi"}, "Departing")
     crm.release_self_contact("Departing")
-    released = crm.get_contact(crm.POOL_HOUSEHOLD, "personal", self_c["id"])
+    released = crm.get_contact(crm.POOL_HOUSEHOLD, self_c["id"])
     assert released is not None
     assert released.get("self_of") is None
-    assert released["cross_workspace"] is True  # least-surprise, stays as before
-    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, "personal", self_c["id"])) == 1
+    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, self_c["id"])) == 1
     assert crm.get_self_contact("Departing") is None
 
 
@@ -1231,19 +1025,36 @@ def test_create_contact_registers_tags_into_shared_vocabulary(brain):
     from services import tags_service
 
     _contact(name="Jane Doe", tags=["client", "vip"])
-    assert set(tags_service.get_tags("Owner", "personal")) == {"client", "vip"}
+    assert set(tags_service.get_tags("Owner")) == {"client", "vip"}
 
 
 def test_create_contact_with_no_tags_registers_nothing(brain):
     from services import tags_service
 
     _contact(name="No Tags Here")
-    assert tags_service.get_tags("Owner", "personal") == []
+    assert tags_service.get_tags("Owner") == []
 
 
 def test_update_contact_registers_new_tags(brain):
     from services import tags_service
 
     c = _contact(name="Jane Doe")
-    crm.update_contact("Owner", "personal", c["id"], {"tags": ["prospect"]})
-    assert "prospect" in tags_service.get_tags("Owner", "personal")
+    crm.update_contact("Owner", c["id"], {"tags": ["prospect"]})
+    assert "prospect" in tags_service.get_tags("Owner")
+
+
+def test_priority_order_validation(brain):
+    self_c = crm.create_self_contact("Owner")
+    updated = crm.update_contact(
+        crm.POOL_HOUSEHOLD, self_c["id"], {"priority_order": ["Health", " Family ", ""]}
+    )
+    assert updated["priority_order"] == ["Health", "Family"]
+    # Older clients still send the per-workspace shape — only personal is kept.
+    older = crm.update_contact(
+        crm.POOL_HOUSEHOLD,
+        self_c["id"],
+        {"priority_order": {"personal": ["Money"], "business": ["Revenue"]}},
+    )
+    assert older["priority_order"] == ["Money"]
+    with pytest.raises(ValueError):
+        crm.update_contact(crm.POOL_HOUSEHOLD, self_c["id"], {"priority_order": "not-a-list"})

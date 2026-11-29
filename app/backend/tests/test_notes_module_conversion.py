@@ -47,7 +47,7 @@ def test_m026_installs_notes_on_fresh_install(brain):
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     from services import notes_service
 
-    notes_service.create_note("dana", "Recipe", "eggs", "personal")
+    notes_service.create_note("dana", "Recipe", "eggs")
 
     mod_store_service.mark_installed("notes", by="tester")
     assert mod_store_service.is_installed("notes")
@@ -55,11 +55,11 @@ def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
     mod_store_service.mark_uninstalled("notes", by="tester")
     assert not mod_store_service.is_installed("notes")
     # data untouched even while "uninstalled"
-    assert notes_service.get_note("dana", "Recipe", "personal")["content"] == "eggs"
+    assert notes_service.get_note("dana", "Recipe")["content"] == "eggs"
 
     mod_store_service.mark_installed("notes", by="tester")
     assert mod_store_service.is_installed("notes")
-    assert notes_service.get_note("dana", "Recipe", "personal")["content"] == "eggs"
+    assert notes_service.get_note("dana", "Recipe")["content"] == "eggs"
 
 
 def test_notes_ai_tools_hidden_when_module_disabled(brain):

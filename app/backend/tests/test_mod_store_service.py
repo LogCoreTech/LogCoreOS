@@ -16,13 +16,10 @@ def _reset_catalog_cache():
     mod_store_service._cache = None
 
 
-def test_catalog_has_field_ops_entry_coming_soon():
-    catalog = mod_store_service.get_catalog()
-    entry = next((e for e in catalog if e["id"] == "field_ops"), None)
-    assert entry is not None
-    assert entry["status"] == "coming_soon"
-    assert entry["installed"] is False
-    assert entry["uninstallable"] is False
+def test_catalog_has_no_business_entries():
+    ids = {e["id"] for e in mod_store_service.get_catalog()}
+    assert not ids & {"team", "field_ops"}
+    assert all(e.get("category") != "business" for e in mod_store_service.get_catalog())
 
 
 def test_install_uninstall_round_trip(brain):

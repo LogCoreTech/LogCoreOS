@@ -4,13 +4,9 @@ import { finance as financeApi } from '../../module_packages/finance/frontend/ap
 import { fmtMoney } from '../finance/money'
 import ConfirmDialog from '../ConfirmDialog'
 
-const POOL_WORKSPACE = { household: 'personal', team: 'business' }
-
-// Team and Household each render their own independent instance of this —
-// intentionally not a combined/shared summary between the two pools.
+// Rendered for the household pool (Admin → Household).
 export default function PoolBankConnections({ pool, accountLabel }) {
   const [rows, setRows] = useState(null) // null = loading
-  const workspace = POOL_WORKSPACE[pool]
 
   const [status, setStatus] = useState(null) // null = loading
   const [bankAccounts, setBankAccounts] = useState(null)
@@ -35,7 +31,7 @@ export default function PoolBankConnections({ pool, accountLabel }) {
       setSelections(initial)
       const [accounts, allBooks] = await Promise.all([
         financeApi.sfPoolAccounts(pool).catch(err => { setError(err.message); return [] }),
-        financeApi.listBooksForWorkspace(workspace).catch(() => []),
+        financeApi.listBooks().catch(() => []),
       ])
       setBankAccounts(accounts)
       setBooks((allBooks || []).filter(b => b._owner === pool))
@@ -134,7 +130,7 @@ export default function PoolBankConnections({ pool, accountLabel }) {
             simplefin_account_id: sfId,
             bank_name: byId[sfId]?.org || '',
             account_name: byId[sfId]?.name || '',
-            target: { store: pool, workspace, book_id: bookId, account_id: accountId },
+            target: { store: pool, book_id: bookId, account_id: accountId },
             enabled: true,
           }
         })

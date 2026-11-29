@@ -9,7 +9,6 @@ import useBulkSelect from '../../../lib/useBulkSelect'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { contacts as contactsApi } from './api'
 import { useAuth } from '../../../lib/auth'
-import { useWorkspace } from '../../../lib/workspace'
 import ContactDetail from './ContactDetail'
 import ContactModal from './ContactModal'
 import ContactAvatar from './ContactAvatar'
@@ -28,11 +27,9 @@ const TYPE_FILTERS = [
 export default function Contacts() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const { workspace } = useWorkspace()
   const toast = useToast()
   const [items, setItems] = useState([])
   const [fields, setFields] = useState([])
-  const [pipeline, setPipeline] = useState(['Lead', 'Contacted', 'Proposal', 'Negotiation', 'Won', 'Lost'])
   const [loading, setLoading] = useState(true)
   const loadGeneration = useRef(0)
   const [search, setSearch] = useState('')
@@ -78,16 +75,14 @@ export default function Contacts() {
     const myGeneration = ++loadGeneration.current
     setLoading(true)
     try {
-      const [list, f, p] = await Promise.all([
+      const [list, f] = await Promise.all([
         contactsApi.list(showArchived),
         contactsApi.fields().catch(() => []),
-        contactsApi.pipeline().catch(() => ({ stages: [] })),
       ])
       if (loadGeneration.current !== myGeneration) return
       const cleanList = Array.isArray(list) ? list : []
       setItems(cleanList)
       setFields(Array.isArray(f) ? f : [])
-      if (p?.stages?.length) setPipeline(p.stages)
       // Re-sync the open detail panel (if any) — load() previously only ever
       // touched `items`, so a contact left open in the detail view (presence
       // dot included) went stale forever until manually reopened. NOT a
@@ -106,12 +101,7 @@ export default function Contacts() {
     } finally {
       if (loadGeneration.current === myGeneration) setLoading(false)
     }
-    // `workspace` isn't referenced in this callback's own body (the active
-    // workspace flows through api.js's request header instead) — it's kept
-    // as a dependency deliberately, purely so `load` gets a new reference
-    // (and the effect below re-runs) when the workspace switches.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace, showArchived])
+  }, [showArchived])
   useEffect(() => { load() }, [load])
 
   // Presence (and anything else time-sensitive) goes stale while this page
@@ -133,7 +123,7 @@ export default function Contacts() {
     }
   }, [load])
 
-  // ?contact=<id> deep link (from asset contact fields, invoice/tx source chips)
+  // ?contact=<id> deep link (from asset contact fields and Finance payee chips)
   const [searchParams, setSearchParams] = useSearchParams()
   useEffect(() => {
     const target = searchParams.get('contact')
@@ -224,7 +214,7 @@ export default function Contacts() {
   const pull = usePullToRefresh(load)
 
   return (
-    <div key={workspace} className="w-full max-w-3xl mx-auto space-y-4">
+    <div className="w-full max-w-3xl mx-auto space-y-4">
       <PullToRefreshIndicator {...pull} />
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Contacts</h1><HelpButton section="contacts" /><TrashLink module="contacts" /></span>
@@ -238,7 +228,7 @@ export default function Contacts() {
           <button onClick={() => setShowArchived(s => !s)} className="btn-ghost text-sm">{showArchived ? 'Hide archived' : 'Show archived'}</button>
           {eligibleForConvert.length > 0 && (
             <button onClick={() => setShowBulkConvert(true)} className="btn-ghost text-sm">
-              → {workspace === 'business' ? 'Team' : 'Household'} ({eligibleForConvert.length})
+              → Household ({eligibleForConvert.length})
             </button>
           )}
           <label className="btn-ghost text-sm cursor-pointer">Import
@@ -250,8 +240,8 @@ export default function Contacts() {
       </div>
 
       <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
-        Your {workspace} people & organizations — clients, leads, vendors, friends. Track details,
-        conversations, and deals; Finance links a contact to their money.
+        Your people & organizations — family, friends, neighbors, and the services you use. Track details,
+        and conversations; Finance links a contact to their money.
       </p>
 
       <BulkActionBar
@@ -344,7 +334,7 @@ export default function Contacts() {
       {confirmBulkDelete && (
         <ConfirmDialog
           title="Delete selected contacts?"
-          message={`${bulkSelect.count} contact${bulkSelect.count === 1 ? '' : 's'} will be moved to Trash and can be restored within 30 days. Interactions and deals logged on ${bulkSelect.count === 1 ? 'it' : 'them'} will be permanently deleted and can't be recovered.`}
+          message={`${bulkSelect.count} contact${bulkSelect.count === 1 ? '' : 's'} will be moved to Trash and can be restored within 30 days. Interactions logged on ${bulkSelect.count === 1 ? 'it' : 'them'} will be permanently deleted and can't be recovered.`}
           danger
           confirmLabel="Delete"
           onConfirm={handleBulkDelete}
@@ -364,7 +354,6 @@ export default function Contacts() {
       {showBulkConvert && (
         <BulkConvertContactsModal
           contacts={eligibleForConvert}
-          workspace={workspace}
           onClose={() => setShowBulkConvert(false)}
           onDone={res => {
             setShowBulkConvert(false)
@@ -377,7 +366,6 @@ export default function Contacts() {
         <ContactDetail
           contact={detail}
           fields={fields}
-          pipeline={pipeline}
           user={user}
           onClose={() => setDetail(null)}
           onEdit={() => { setModal({ contact: detail }); setDetail(null) }}

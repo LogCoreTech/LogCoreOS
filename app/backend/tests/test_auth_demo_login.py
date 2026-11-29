@@ -66,7 +66,6 @@ def test_calls_setup_user_with_default_priorities_and_requested_timezone(brain, 
     req, current_user = calls[0]
     assert req.priority_order == ["Religion", "Family", "Job", "Personal Growth", "Hobbies"]
     assert req.timezone == "America/Chicago"
-    assert req.profile == "personal"
     assert current_user["name"] == auth_service.list_users()[0]["name"]
 
 

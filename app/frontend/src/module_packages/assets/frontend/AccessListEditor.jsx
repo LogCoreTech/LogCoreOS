@@ -5,7 +5,7 @@ import { CapsSelector } from '../../../components/assetDisplay'
 // section. Two mutually exclusive audience models depending on ownership:
 // a personal asset uses `shared_with` (share requests, any access level;
 // a contribute-level entry gets its own CapsSelector for exactly which
-// fields/actions it grants), while a pool (household/team) asset uses
+// fields/actions it grants), while a pool (household) asset uses
 // `contributors` instead (individual members granted contribute-level caps
 // directly — no accept step, no access-level picker, since it's always
 // "contribute"). `hidden_from` and the apply-to-descendants scope toggle are
@@ -54,7 +54,7 @@ export default function AccessListEditor({
                   className="input !py-1 flex-1"
                 >
                   <option value="">— pick —</option>
-                  <option value={groupTarget}>{groupTarget === 'team' ? '🧑‍🤝‍🧑 Whole team' : '🏠 Whole household'}</option>
+                  <option value={groupTarget}>🏠 Whole household</option>
                   {members.filter(m => m !== currentUserName).map(m => <option key={m} value={m}>{m}</option>)}
                 </select>
                 <select
@@ -95,7 +95,7 @@ export default function AccessListEditor({
                   className="input !py-1 flex-1"
                 >
                   <option value="">— pick —</option>
-                  <option value={groupTarget}>{groupTarget === 'team' ? '🧑‍🤝‍🧑 Whole team' : '🏠 Whole household'}</option>
+                  <option value={groupTarget}>🏠 Whole household</option>
                   {members.filter(m => m !== currentUserName).map(m => <option key={m} value={m}>{m}</option>)}
                 </select>
                 <button type="button" onClick={() => onChange(a => ({ ...a, contributors: a.contributors.filter((_, j) => j !== i) }))} aria-label="Remove" className="text-red-400 hover:text-red-500">✕</button>

@@ -9,7 +9,7 @@ import { contacts as contactsApi } from '../../module_packages/contacts/frontend
  * Props: value {name, contactId}, onChange(name, contactId), label, placeholder,
  * pool (optional bool) — where a brand-new contact created from "+ Create
  * contact" lands. Omitted by default, which leaves the backend's own
- * default (`pool: true`, household/team pool) untouched for every existing
+ * default (`pool: true`, household pool) untouched for every existing
  * caller. A caller that validates the picked contact against one specific
  * store — Homes' landlord/lender fields do, since a personal home's variant
  * fields resolve against the caller's own personal store, not the pool —

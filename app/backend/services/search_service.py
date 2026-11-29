@@ -14,8 +14,8 @@ Each module owns its own SearchProviderSpec.resolve() (declared on that
 module's own manifest.py) — this file contains zero module-specific
 logic, only discovery + generic fan-out + disabled-module filtering.
 
-2026-09-04 UX Polish Batch item #10 (fast-follow): cross-workspace search
-and per-provider "show more" pagination, added via new keyword-only params
+2026-09-04 UX Polish Batch item #10 (fast-follow): per-provider "show more"
+pagination, added via new keyword-only params
 that all default to the pre-existing behavior — `search()` still returns a
 plain `list[dict]` unless `with_totals=True` is passed, so every existing
 caller/test is unaffected. Real relevance ranking across providers is
@@ -45,9 +45,6 @@ def search(
     query: str,
     tags: list[str],
     user: dict,
-    workspace: str,
-    *,
-    cross_workspace: bool = False,
     provider: str | None = None,
     with_totals: bool = False,
     per_provider_cap: int | None = None,
@@ -66,14 +63,6 @@ def search(
     `{"results": [...], "provider_totals": {namespaced_key: total}}` — the
     "show more" affordance needs to know each provider's real total, not
     just the capped count returned.
-
-    Every result carries its own `_workspace` — always the single searched
-    `workspace` unless `cross_workspace=True`, in which case every
-    workspace the user has access to (`user["workspaces"]`) is searched and
-    tagged with which one it came from, each provider run once per
-    workspace (a provider's own resolve() already scopes its data reads by
-    the workspace string passed to it, so this can't double-count within
-    one workspace).
 
     `provider` (a namespaced key like "tasks:tasks") narrows to just that
     one provider at a higher cap (`_SHOW_MORE_CAP`, not `_TOTAL_CAP`) — the
@@ -94,30 +83,24 @@ def search(
         return empty
 
     disabled = set(user.get("disabled_modules") or [])
-    workspaces = user.get("workspaces", ["personal"]) if cross_workspace else [workspace]
 
     results: list[dict] = []
     provider_totals: dict[str, int] = {}
-    for ws in workspaces:
-        for namespaced_key, spec in module_registry.search_providers().items():
-            if provider and namespaced_key != provider:
-                continue
-            owning_module = namespaced_key.split(":", 1)[0]
-            if owning_module in disabled:
-                continue
-            try:
-                provider_results = spec.resolve(query, tags, user, ws)
-            except Exception:
-                logger.exception("search provider %s failed", namespaced_key)
-                continue
-            cap = _SHOW_MORE_CAP if provider else (per_provider_cap or _PER_PROVIDER_CAP)
-            provider_totals[namespaced_key] = provider_totals.get(namespaced_key, 0) + len(
-                provider_results
-            )
-            for r in provider_results[:cap]:
-                results.append(
-                    {**r, "_module": owning_module, "_workspace": ws, "_provider": namespaced_key}
-                )
+    for namespaced_key, spec in module_registry.search_providers().items():
+        if provider and namespaced_key != provider:
+            continue
+        owning_module = namespaced_key.split(":", 1)[0]
+        if owning_module in disabled:
+            continue
+        try:
+            provider_results = spec.resolve(query, tags, user)
+        except Exception:
+            logger.exception("search provider %s failed", namespaced_key)
+            continue
+        cap = _SHOW_MORE_CAP if provider else (per_provider_cap or _PER_PROVIDER_CAP)
+        provider_totals[namespaced_key] = len(provider_results)
+        for r in provider_results[:cap]:
+            results.append({**r, "_module": owning_module, "_provider": namespaced_key})
 
     capped = results if provider else results[: (total_cap or _TOTAL_CAP)]
     if with_totals:

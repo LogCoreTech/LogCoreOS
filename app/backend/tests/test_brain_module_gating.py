@@ -6,7 +6,7 @@ then-closed pairs, not just "closed" assertions."""
 from fastapi import HTTPException
 
 from routers import brain as brain_router
-from services.file_service import write_markdown, ws_path
+from services.file_service import user_path, write_markdown
 
 _MANIFEST_SRC = """
 from module_registry import ModuleManifest
@@ -35,52 +35,50 @@ def _user(name: str, disabled_modules: list[str]) -> dict:
 
 def test_owned_path_hidden_from_listing_when_module_disabled(fake_module, brain):
     fake_module("t_brain_gate", _MANIFEST_SRC)
-    base = ws_path("alice", "personal") / "TestOwned"
+    base = user_path("alice") / "TestOwned"
     base.mkdir(parents=True)
     write_markdown(base / "entry.md", "some data")
 
-    listing = brain_router.list_files(_user("alice", ["t_brain_gate"]), workspace="personal")
+    listing = brain_router.list_files(_user("alice", ["t_brain_gate"]))
     assert "TestOwned/entry.md" not in {f["path"] for f in listing}
 
 
 def test_owned_path_visible_in_listing_when_module_enabled(fake_module, brain):
     fake_module("t_brain_gate", _MANIFEST_SRC)
-    base = ws_path("alice", "personal") / "TestOwned"
+    base = user_path("alice") / "TestOwned"
     base.mkdir(parents=True)
     write_markdown(base / "entry.md", "some data")
 
-    listing = brain_router.list_files(_user("alice", []), workspace="personal")
+    listing = brain_router.list_files(_user("alice", []))
     assert "TestOwned/entry.md" in {f["path"] for f in listing}
 
 
 def test_owned_path_read_blocked_when_module_disabled(fake_module, brain):
     fake_module("t_brain_gate", _MANIFEST_SRC)
-    base = ws_path("alice", "personal") / "TestOwned"
+    base = user_path("alice") / "TestOwned"
     base.mkdir(parents=True)
     write_markdown(base / "entry.md", "some data")
 
     import pytest
 
     with pytest.raises(HTTPException) as exc:
-        brain_router.get_file(
-            "TestOwned/entry.md", _user("alice", ["t_brain_gate"]), workspace="personal"
-        )
+        brain_router.get_file("TestOwned/entry.md", _user("alice", ["t_brain_gate"]))
     assert exc.value.status_code == 403
 
 
 def test_owned_path_read_allowed_when_module_enabled(fake_module, brain):
     fake_module("t_brain_gate", _MANIFEST_SRC)
-    base = ws_path("alice", "personal") / "TestOwned"
+    base = user_path("alice") / "TestOwned"
     base.mkdir(parents=True)
     write_markdown(base / "entry.md", "some data")
 
-    result = brain_router.get_file("TestOwned/entry.md", _user("alice", []), workspace="personal")
+    result = brain_router.get_file("TestOwned/entry.md", _user("alice", []))
     assert result["content"] == "some data"
 
 
 def test_owned_path_write_blocked_when_module_disabled(fake_module, brain):
     fake_module("t_brain_gate", _MANIFEST_SRC)
-    base = ws_path("alice", "personal") / "TestOwned"
+    base = user_path("alice") / "TestOwned"
     base.mkdir(parents=True)
     write_markdown(base / "entry.md", "original")
 
@@ -91,7 +89,6 @@ def test_owned_path_write_blocked_when_module_disabled(fake_module, brain):
             "TestOwned/entry.md",
             brain_router.SaveRequest(content="hacked"),
             _user("alice", ["t_brain_gate"]),
-            workspace="personal",
         )
     assert exc.value.status_code == 403
     assert (base / "entry.md").read_text() == "original"

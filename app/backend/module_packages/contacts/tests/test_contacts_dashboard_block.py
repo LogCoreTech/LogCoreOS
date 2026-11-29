@@ -2,7 +2,7 @@
 when contacts/ converted (2026-08-28), since resolve_contacts_list() moved
 into module_packages/contacts/backend/dashboard_block.py (from the old,
 shared dashboard_blocks/_contacts.py), gaining module="contacts" gating
-for the first time. linked_deals/linked_assets moved into the same file
+for the first time. linked_assets moved into the same file
 but had no existing test coverage to move — see
 module_packages/contacts/tests/test_contacts_router.py for router-level
 coverage of the underlying data those two resolvers read."""
@@ -30,23 +30,20 @@ def users(brain):
     auth_service._revoked_jtis.clear()
 
 
-def _ctx(viewer="Alice", config=None, workspace="personal", is_admin=False, owner="Alice"):
+def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
     return BlockRenderCtx(
         viewer=viewer,
         viewer_role="member",
         is_admin=is_admin,
-        workspace=workspace,
         config=config or {},
         dashboard_owner=owner,
     )
 
 
 def test_contacts_list_returns_visible_contacts_alphabetically(users):
+    contacts_service.create_contact("Alice", {"type": "person", "name": "Zeb"}, created_by="Alice")
     contacts_service.create_contact(
-        "Alice", "personal", {"type": "person", "name": "Zeb"}, created_by="Alice"
-    )
-    contacts_service.create_contact(
-        "Alice", "personal", {"type": "company", "name": "Acme Co"}, created_by="Alice"
+        "Alice", {"type": "company", "name": "Acme Co"}, created_by="Alice"
     )
     result = resolve_contacts_list(_ctx())
     assert result.ok is True
@@ -57,7 +54,7 @@ def test_contacts_list_returns_visible_contacts_alphabetically(users):
 
 def test_contacts_list_scoped_to_viewer_visibility(users):
     contacts_service.create_contact(
-        "Alice", "personal", {"type": "person", "name": "Alice-only"}, created_by="Alice"
+        "Alice", {"type": "person", "name": "Alice-only"}, created_by="Alice"
     )
     result = resolve_contacts_list(_ctx(viewer="Bob"))
     assert result.ok is True
@@ -69,7 +66,7 @@ def test_contacts_list_scoped_to_viewer_visibility(users):
 def test_contacts_list_caps_at_ten(users):
     for i in range(15):
         contacts_service.create_contact(
-            "Alice", "personal", {"type": "person", "name": f"Contact {i:02d}"}, created_by="Alice"
+            "Alice", {"type": "person", "name": f"Contact {i:02d}"}, created_by="Alice"
         )
     result = resolve_contacts_list(_ctx())
     assert len(result.data["contacts"]) == 10

@@ -28,11 +28,9 @@ def users(brain):
 
 
 def test_list_finance_books_tool_includes_balances(users):
-    finance_service.create_book("Alice", "personal", name="Main", created_by="Alice")
+    finance_service.create_book("Alice", name="Main", created_by="Alice")
 
-    result = agent_service._execute_tool(
-        "list_finance_books", {}, users["alice"], workspace="personal"
-    )
+    result = agent_service._execute_tool("list_finance_books", {}, users["alice"])
 
     assert any(b["name"] == "Main" for b in result)
     assert "balances" in result[0]
@@ -40,71 +38,63 @@ def test_list_finance_books_tool_includes_balances(users):
 
 def test_list_finance_transactions_tool_returns_error_for_missing_book(users):
     result = agent_service._execute_tool(
-        "list_finance_transactions",
-        {"book_id": "does-not-exist"},
-        users["alice"],
-        workspace="personal",
+        "list_finance_transactions", {"book_id": "does-not-exist"}, users["alice"]
     )
     assert "error" in result
 
 
 def test_add_finance_transaction_tool_logs_expense(users):
-    book = finance_service.create_book("Alice", "personal", name="Ledger", created_by="Alice")
+    book = finance_service.create_book("Alice", name="Ledger", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
 
     result = agent_service._execute_tool(
         "add_finance_transaction",
         {"book_id": book["id"], "account_id": account["id"], "amount_cents": -2500},
         users["alice"],
-        workspace="personal",
     )
 
     assert result["amount_cents"] == -2500
 
 
 def test_add_finance_transaction_tool_blocks_read_only_access(users):
-    book = finance_service.create_book("Alice", "personal", name="Private", created_by="Alice")
+    book = finance_service.create_book("Alice", name="Private", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
     finance_service.update_access(
         "Alice",
-        "personal",
         book["id"],
         shared_with=[{"target": "Bob", "access": "read"}],
     )
-    finance_service.respond_share("Bob", "Alice", "personal", book["id"], True)
+    finance_service.respond_share("Bob", "Alice", book["id"], True)
 
     result = agent_service._execute_tool(
         "add_finance_transaction",
         {"book_id": book["id"], "account_id": account["id"], "amount_cents": -1000},
         users["bob"],
-        workspace="personal",
     )
     assert "error" in result
 
 
 def test_add_finance_transaction_tool_contribute_expense_only_cap(users):
-    book = finance_service.create_book("Alice", "personal", name="Capped", created_by="Alice")
+    book = finance_service.create_book("Alice", name="Capped", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
     finance_service.update_access(
         "Alice",
-        "personal",
         book["id"],
         shared_with=[{"target": "Bob", "access": "contribute", "caps": {"add": ["expense"]}}],
     )
-    finance_service.respond_share("Bob", "Alice", "personal", book["id"], True)
+    finance_service.respond_share("Bob", "Alice", book["id"], True)
 
     # Allowed: an expense.
     result = agent_service._execute_tool(
         "add_finance_transaction",
         {"book_id": book["id"], "account_id": account["id"], "amount_cents": -500},
         users["bob"],
-        workspace="personal",
     )
     assert result["amount_cents"] == -500
 
@@ -113,19 +103,17 @@ def test_add_finance_transaction_tool_contribute_expense_only_cap(users):
         "add_finance_transaction",
         {"book_id": book["id"], "account_id": account["id"], "amount_cents": 500},
         users["bob"],
-        workspace="personal",
     )
     assert "error" in result
 
 
 def test_categorize_transaction_tool_learns_rule_for_imported_tx(users):
-    book = finance_service.create_book("Alice", "personal", name="Ledger2", created_by="Alice")
+    book = finance_service.create_book("Alice", name="Ledger2", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
     tx = finance_service.add_transaction(
         "Alice",
-        "personal",
         book,
         {
             "date": "2026-08-28",
@@ -141,40 +129,34 @@ def test_categorize_transaction_tool_learns_rule_for_imported_tx(users):
         "categorize_transaction",
         {"book_id": book["id"], "tx_id": tx["id"], "category": "Dining"},
         users["alice"],
-        workspace="personal",
     )
 
     assert result["category"] == "Dining"
 
 
 def test_get_finance_report_tool_returns_monthly_report(users):
-    book = finance_service.create_book("Alice", "personal", name="ReportBook", created_by="Alice")
+    book = finance_service.create_book("Alice", name="ReportBook", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
     finance_service.add_transaction(
         "Alice",
-        "personal",
         book,
         {"date": "2026-08-01", "amount_cents": -100, "account_id": account["id"]},
         created_by="Alice",
     )
 
     result = agent_service._execute_tool(
-        "get_finance_report",
-        {"book_id": book["id"], "month": "2026-08"},
-        users["alice"],
-        workspace="personal",
+        "get_finance_report", {"book_id": book["id"], "month": "2026-08"}, users["alice"]
     )
 
     assert result["expense_cents"] == -100
 
 
 def test_get_balance_projection_tool_returns_itemized_breakdown(users):
-    book = finance_service.create_book("Alice", "personal", name="ProjBook", created_by="Alice")
+    book = finance_service.create_book("Alice", name="ProjBook", created_by="Alice")
     account = finance_service.add_account(
         "Alice",
-        "personal",
         book["id"],
         {"name": "Checking", "type": "checking", "opening_balance_cents": 10000},
     )
@@ -183,7 +165,6 @@ def test_get_balance_projection_tool_returns_itemized_breakdown(users):
         "get_balance_projection",
         {"book_id": book["id"], "account_id": account["id"], "date": "2026-12-01"},
         users["alice"],
-        workspace="personal",
     )
 
     assert "projected_cents" in result
@@ -191,71 +172,6 @@ def test_get_balance_projection_tool_returns_itemized_breakdown(users):
 
 def test_get_budget_status_tool_returns_error_for_missing_book(users):
     result = agent_service._execute_tool(
-        "get_budget_status",
-        {"book_id": "does-not-exist"},
-        users["alice"],
-        workspace="personal",
+        "get_budget_status", {"book_id": "does-not-exist"}, users["alice"]
     )
     assert "error" in result
-
-
-def test_create_invoice_tool_requires_edit_access(users):
-    book = finance_service.create_book("Alice", "personal", name="InvBook", created_by="Alice")
-    finance_service.update_access(
-        "Alice",
-        "personal",
-        book["id"],
-        shared_with=[{"target": "Bob", "access": "read"}],
-    )
-    finance_service.respond_share("Bob", "Alice", "personal", book["id"], True)
-
-    result = agent_service._execute_tool(
-        "create_invoice",
-        {
-            "book_id": book["id"],
-            "due_date": "2026-09-15",
-            "line_items": [{"description": "Work", "unit_cents": 10000}],
-        },
-        users["bob"],
-        workspace="personal",
-    )
-    assert "error" in result
-
-
-def test_create_invoice_tool_creates_draft_for_owner(users):
-    book = finance_service.create_book("Alice", "personal", name="InvBook2", created_by="Alice")
-
-    result = agent_service._execute_tool(
-        "create_invoice",
-        {
-            "book_id": book["id"],
-            "due_date": "2026-09-15",
-            "line_items": [{"description": "Work", "unit_cents": 10000}],
-        },
-        users["alice"],
-        workspace="personal",
-    )
-
-    assert result["status"] == "draft"
-
-
-def test_mark_invoice_paid_tool_records_full_payment(users):
-    book = finance_service.create_book("Alice", "personal", name="InvBook3", created_by="Alice")
-    from services import finance_invoice_service
-
-    invoice = finance_invoice_service.create_invoice(
-        "Alice",
-        "personal",
-        book["id"],
-        {"due_date": "2026-09-15", "line_items": [{"description": "Work", "unit_cents": 5000}]},
-        created_by="Alice",
-    )
-
-    result = agent_service._execute_tool(
-        "mark_invoice_paid",
-        {"book_id": book["id"], "invoice_id": invoice["id"]},
-        users["alice"],
-        workspace="personal",
-    )
-
-    assert result["status"] == "paid"

@@ -8,7 +8,7 @@ parent asset) — only the top-level asset record itself is trashable.
 
 from services import assets_index
 from services.assets_service import _by_id, _load, _save
-from services.file_service import assets_files_path, ws_path
+from services.file_service import assets_files_path, user_path
 
 RECORD_TYPES = ["asset"]
 
@@ -19,9 +19,9 @@ def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     return title, "Assets"
 
 
-def restore(store_user: str, workspace: str, entry: dict) -> dict:
+def restore(store_user: str, entry: dict) -> dict:
     asset = dict(entry["payload"])
-    store = _load(store_user, workspace)
+    store = _load(store_user)
     if _by_id(store["assets"]).get(asset["id"]) is not None:
         raise ValueError(
             "An asset with this ID already exists — it may have already been restored."
@@ -38,20 +38,20 @@ def restore(store_user: str, workspace: str, entry: dict) -> dict:
 
     file_ref = entry.get("file_ref")
     if file_ref:
-        src = ws_path(store_user, workspace) / file_ref
-        dest = assets_files_path(store_user, workspace) / asset["id"]
+        src = user_path(store_user) / file_ref
+        dest = assets_files_path(store_user) / asset["id"]
         if src.exists() and not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
             src.rename(dest)
 
     store["assets"].append(asset)
-    _save(store_user, workspace, store)
-    assets_index.reindex_owner(store_user, workspace)
+    _save(store_user, store)
+    assets_index.reindex_owner(store_user)
 
     return {**asset, "_warning": warning} if warning else asset
 
 
-def access_check(user: dict, workspace: str, entry: dict) -> bool:
+def access_check(user: dict, entry: dict) -> bool:
     """list_trash_for_user() only ever reads from the caller's own store or
     an enabled (admin-only) pool's store, and pool asset deletion is already
     admin-only (see the router's own can_delete gate) — so every entry that

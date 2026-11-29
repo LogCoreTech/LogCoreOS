@@ -32,7 +32,6 @@ def _clean_rate_limits():
 @pytest.fixture()
 def admin(brain):
     user = auth_service.create_user("owner@example.com", "password123", "Owner", role="admin")
-    auth_service.update_user(user["id"], {"workspaces": ["personal", "business"]})
     return auth_service.get_user_by_id(user["id"])
 
 
@@ -42,10 +41,8 @@ def _everything(level):
 
 def _key_user(admin, access=None, overrides=None, grants=None):
     grants = grants or {
-        "personal": {
-            "access": _everything("read") if access is None else access,
-            "tool_overrides": overrides or {},
-        }
+        "access": _everything("read") if access is None else access,
+        "tool_overrides": overrides or {},
     }
     meta = api_key_service.invite_mcp_key(admin, admin, "Claude", grants, None)
     _meta, key = api_key_service.accept_invite(meta["id"], admin)
@@ -247,14 +244,6 @@ def test_get_is_405():
     assert mcp_no_stream(None).status_code == 405
 
 
-def test_integration_key_is_refused(admin):
-    _meta, key = api_key_service.create_integration_key(admin, "form", "_team", None)
-    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=key)
-    with pytest.raises(HTTPException) as exc:
-        require_api_key("mcp")(creds)
-    assert exc.value.status_code == 403
-
-
 # --- per-key access -------------------------------------------------------------
 
 
@@ -295,10 +284,8 @@ def test_catalog_never_offers_admin_chat_only_or_metered_tools(brain):
 
 
 def test_grant_validation_rejects_unknown_and_empty(brain):
-    both = ["business", "personal"]
-
-    def _v(grant, allowed=both):
-        return mcp_service.validate_grants({"business": grant}, allowed)
+    def _v(grant):
+        return mcp_service.validate_grants(grant)
 
     with pytest.raises(ValueError):
         _v({"access": {"nope": "read"}})
@@ -306,10 +293,8 @@ def test_grant_validation_rejects_unknown_and_empty(brain):
         _v({"tool_overrides": {"list_users": True}})  # admin tool: not grantable
     with pytest.raises(ValueError):
         _v({"access": {"tasks": "none"}})
-    with pytest.raises(ValueError):
-        _v({"access": {"tasks": "read"}}, allowed=["personal"])
     clean = _v({"access": {"tasks": "read", "core": "none"}})
-    assert clean == {"business": {"access": {"tasks": "read"}, "tool_overrides": {}}}
+    assert clean == {"access": {"tasks": "read"}, "tool_overrides": {}}
 
 
 def test_member_key_never_reaches_beyond_the_member(admin):
@@ -319,7 +304,7 @@ def test_member_key_never_reaches_beyond_the_member(admin):
     auth_service.update_user(member["id"], {"disabled_modules": ["tasks"]})
     member = auth_service.get_user_by_id(member["id"])
     meta = api_key_service.invite_mcp_key(
-        admin, member, "Claude", {"personal": {"access": _everything("write")}}, None
+        admin, member, "Claude", {"access": _everything("write")}, None
     )
     _meta, key = api_key_service.accept_invite(meta["id"], member)
     user = require_api_key("mcp")(HTTPAuthorizationCredentials(scheme="Bearer", credentials=key))
@@ -328,17 +313,7 @@ def test_member_key_never_reaches_beyond_the_member(admin):
     assert "get_priorities" in names
 
 
-# --- per-workspace grants: the `workspace` argument -------------------------------
-
-
-def _both(admin, business=None, personal=None):
-    return _key_user(
-        admin,
-        grants={
-            "business": {"access": business or {"tasks": "write"}},
-            "personal": {"access": personal or {"tasks": "read"}},
-        },
-    )
+# --- tools carry no workspace argument ---------------------------------------------
 
 
 def _schema(user, name):
@@ -346,56 +321,36 @@ def _schema(user, name):
     return next(t for t in tools if t["name"] == name)["inputSchema"]
 
 
-def test_each_tool_lists_exactly_its_allowed_workspaces(admin):
-    user = _both(admin)
-    list_schema = _schema(user, "list_tasks")
-    assert list_schema["properties"]["workspace"]["enum"] == ["business", "personal"]
-    assert "workspace" in list_schema["required"]
-    add_schema = _schema(user, "add_task")  # write: business only
-    assert add_schema["properties"]["workspace"]["enum"] == ["business"]
-    assert "workspace" not in add_schema["required"]
+def test_tools_have_no_workspace_argument(admin):
+    user = _key_user(admin, access={"tasks": "write"})
+    assert "workspace" not in _schema(user, "list_tasks").get("properties", {})
+    assert "workspace" not in _schema(user, "add_task").get("properties", {})
 
 
-def test_ambiguous_or_disallowed_workspace_is_refused(admin):
-    user = _both(admin)
-    missing = _rpc(user, "tools/call", {"name": "list_tasks", "arguments": {}})
-    assert missing["error"]["code"] == mcp_service.INVALID_PARAMS
-    assert "workspace" in missing["error"]["message"]
-    wrong = _rpc(
-        user,
-        "tools/call",
-        {"name": "add_task", "arguments": {"title": "x", "category": "c", "workspace": "personal"}},
-    )
-    assert wrong["error"]["code"] == mcp_service.INVALID_PARAMS
-
-
-def test_calls_land_in_the_chosen_workspaces_data(admin):
-    user = _both(admin)
+def test_an_older_client_sending_a_workspace_argument_still_works(admin):
+    user = _key_user(admin, access={"tasks": "write"})
     added = _rpc(
         user,
         "tools/call",
-        {"name": "add_task", "arguments": {"title": "Work thing", "category": "Work"}},
+        {
+            "name": "add_task",
+            "arguments": {"title": "Chore", "category": "Home", "workspace": "personal"},
+        },
     )["result"]
-    assert added["isError"] is False  # one allowed workspace → no need to say which
-
-    def _titles(workspace):
-        res = _rpc(
-            user, "tools/call", {"name": "list_tasks", "arguments": {"workspace": workspace}}
-        )["result"]
-        return res["content"][0]["text"]
-
-    assert "Work thing" in _titles("business")
-    assert "Work thing" not in _titles("personal")
+    assert added["isError"] is False
+    listed = _rpc(user, "tools/call", {"name": "list_tasks", "arguments": {}})["result"]
+    assert "Chore" in listed["content"][0]["text"]
 
 
-def test_write_audit_records_the_workspace(admin):
-    user = _both(admin)
+def test_write_audit_records_the_key_but_no_workspace(admin):
+    user = _key_user(admin, access={"tasks": "write"})
     _rpc(user, "tools/call", {"name": "add_task", "arguments": {"title": "t", "category": "c"}})
     [entry] = [e for e in audit_log.list_entries(20) if e["action"] == "api_key.mcp_write"]
-    assert entry["details"]["workspace"] == "business"
+    assert entry["details"]["key_name"] == "Claude"
+    assert "workspace" not in entry["details"]
 
 
-def test_module_disabled_in_one_workspace_only_drops_it_there(admin):
-    auth_service.update_user(admin["id"], {"disabled_modules": {"personal": ["tasks"]}})
-    user = _both(admin, personal={"tasks": "write"})
-    assert _schema(user, "list_tasks")["properties"]["workspace"]["enum"] == ["business"]
+def test_module_disabled_for_the_person_drops_its_tools(admin):
+    auth_service.update_user(admin["id"], {"disabled_modules": ["tasks"]})
+    user = _key_user(admin, access={"tasks": "write", "core": "read"})
+    assert "list_tasks" not in _tool_names(user)

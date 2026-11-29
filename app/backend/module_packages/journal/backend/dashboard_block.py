@@ -16,7 +16,7 @@ def resolve_journal_entry(ctx: BlockRenderCtx) -> BlockRenderResult:
     entry_date = ctx.config.get("date")
     if target is None or not entry_date:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    entry = journal_service.get_entry(target, entry_date, ctx.workspace)
+    entry = journal_service.get_entry(target, entry_date)
     if entry is None:
         return BlockRenderResult(ok=False, locked_reason="not_found")
     content = entry.get("content", "")

@@ -72,7 +72,7 @@ export default function TemplateManager({ templates, user, onClose, onChanged })
     const targets = (t.shared_with || []).map(s => s.target)
     setShare({
       template: t,
-      roles: targets.filter(x => roles.includes(x) || x === 'team' || x === 'household'),
+      roles: targets.filter(x => roles.includes(x) || x === 'household'),
       users: targets.filter(x => members.includes(x)),
     })
     setError('')
@@ -251,7 +251,7 @@ export default function TemplateManager({ templates, user, onClose, onChanged })
               <TagInput
                 value={share.roles}
                 onChange={r => setShare(s => ({ ...s, roles: r }))}
-                suggestions={[...roles, 'team', 'household']}
+                suggestions={[...roles, 'household']}
                 strict
                 placeholder="Pick roles…"
               />

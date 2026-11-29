@@ -3,9 +3,9 @@ Automations: id/directory/routes/every internal name stay "calendar" — no
 rename requested. See module_registry.py for the ModuleManifest contract
 and docs/MEMORY.md's 2026-08-25 entry for the full design, including why
 services/events_service.py and routers/_event_models.py both stay in
-core — routers/shared.py (Household) and routers/team.py import them
-directly for their own pool calendars, confirmed independent of this
-module's own install state (require_module("household")/("team"), never
+core — routers/shared.py (Household) imports them
+directly for its own pool calendar, confirmed independent of this
+module's own install state (require_module("household"), never
 require_module("calendar"))."""
 
 from pathlib import Path
@@ -19,11 +19,11 @@ def _get_router():
     return router
 
 
-def _search_calendar(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_calendar(query: str, tags: list[str], user: dict) -> list[dict]:
     from services import events_service
 
     results = []
-    for e in events_service.list_events(user["name"], workspace):
+    for e in events_service.list_events(user["name"]):
         own_tags = e.get("tags") or []
         haystack = " ".join(filter(None, [e.get("title"), e.get("notes")]))
         if search_match(query, tags, haystack, own_tags):
@@ -98,12 +98,10 @@ MODULE = ModuleManifest(
         "howto": [
             'Click a day to see its detail, or click "+ New Event" to add one with a title, date, colour, and notes.',
             "Tasks with due dates appear as pills on their day automatically — no need to add them twice.",
-            "Toggle the 🏠 / 🧑‍🤝‍🧑 pill to overlay shared Household (personal) or Team (business) events and tasks.",
+            "Toggle the 🏠 / 🧑‍🤝‍🧑 pill to overlay shared Household events and tasks.",
             'Use the "Add to Household" toggle in the event editor to move a personal event into the shared pool.',
         ],
-        "tips": [
-            "The calendar follows your active workspace — personal and business each have their own events.",
-        ],
+        "tips": [],
         "modules": ["calendar"],
     },
 )

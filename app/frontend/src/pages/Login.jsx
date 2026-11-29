@@ -25,7 +25,7 @@ export default function Login() {
 
   async function finishLogin(me) {
     const status = await setupApi.status()
-    login(me.id, me.name, me.role, me.disabled_modules || [], me.timezone || 'UTC', me.accent_color || null, me.dark_mode || 'system', me.background || null, me.density || 'comfortable', me.corner_style || 'rounded', me.workspaces || ['personal'])
+    login(me.id, me.name, me.role, me.disabled_modules || [], me.timezone || 'UTC', me.accent_color || null, me.dark_mode || 'system', me.background || null, me.density || 'comfortable', me.corner_style || 'rounded')
     // login()'s own response above is a narrower shape than /me (no
     // must_change_password, among others) — refresh from /me itself so
     // a password-reset admin flagged doesn't slip through to a normal
@@ -56,7 +56,7 @@ export default function Login() {
         await finishLogin(result)
       } else {
         const me = await authApi.register(email, password, name)
-        login(me.id, me.name, me.role, me.disabled_modules || [], me.timezone || 'UTC', me.accent_color || null, me.dark_mode || 'system', me.background || null, me.density || 'comfortable', me.corner_style || 'rounded', me.workspaces || ['personal'])
+        login(me.id, me.name, me.role, me.disabled_modules || [], me.timezone || 'UTC', me.accent_color || null, me.dark_mode || 'system', me.background || null, me.density || 'comfortable', me.corner_style || 'rounded')
         navigate('/setup')
       }
     } catch (err) {
@@ -87,7 +87,7 @@ export default function Login() {
       let tz = 'UTC'
       try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { /* keep UTC */ }
       const me = await authApi.demoLogin(tz)
-      login(me.id, me.name, me.role, me.disabled_modules || [], me.timezone || 'UTC', me.accent_color || null, me.dark_mode || 'system', me.background || null, me.density || 'comfortable', me.corner_style || 'rounded', me.workspaces || ['personal'])
+      login(me.id, me.name, me.role, me.disabled_modules || [], me.timezone || 'UTC', me.accent_color || null, me.dark_mode || 'system', me.background || null, me.density || 'comfortable', me.corner_style || 'rounded')
       // Setup already ran server-side (demo-login provisions the Brain folder
       // directly) — straight into the app, no /setup detour.
       navigate('/')

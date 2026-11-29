@@ -38,23 +38,17 @@ def test_list_trash_returns_deleted_task(alice):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
 
-    result = list_trash(current_user=alice, workspace="personal")
+    result = list_trash(current_user=alice)
     assert any(e["original_id"] == task["id"] for e in result)
 
 
 def test_restore_entry_round_trip(alice):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
-    entry = next(
-        e
-        for e in list_trash(current_user=alice, workspace="personal")
-        if e["original_id"] == task["id"]
-    )
+    entry = next(e for e in list_trash(current_user=alice) if e["original_id"] == task["id"])
 
     restored = restore_entry(
-        TrashItemRequest(store_user=USER, entry_id=entry["id"]),
-        current_user=alice,
-        workspace="personal",
+        TrashItemRequest(store_user=USER, entry_id=entry["id"]), current_user=alice
     )
     assert restored["id"] == task["id"]
     assert task_service.get_task(USER, task["id"]) is not None
@@ -63,48 +57,28 @@ def test_restore_entry_round_trip(alice):
 def test_restore_entry_rejects_disallowed_store_user(alice):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
-    entry = next(
-        e
-        for e in list_trash(current_user=alice, workspace="personal")
-        if e["original_id"] == task["id"]
-    )
+    entry = next(e for e in list_trash(current_user=alice) if e["original_id"] == task["id"])
 
     with pytest.raises(HTTPException) as exc_info:
-        restore_entry(
-            TrashItemRequest(store_user=OTHER, entry_id=entry["id"]),
-            current_user=alice,
-            workspace="personal",
-        )
+        restore_entry(TrashItemRequest(store_user=OTHER, entry_id=entry["id"]), current_user=alice)
     assert exc_info.value.status_code == 403
 
 
 def test_purge_entry_removes_permanently(alice):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
-    entry = next(
-        e
-        for e in list_trash(current_user=alice, workspace="personal")
-        if e["original_id"] == task["id"]
-    )
+    entry = next(e for e in list_trash(current_user=alice) if e["original_id"] == task["id"])
 
     result = purge_entry(
-        TrashItemRequest(store_user=USER, entry_id=entry["id"]),
-        current_user=alice,
-        workspace="personal",
+        TrashItemRequest(store_user=USER, entry_id=entry["id"]), current_user=alice
     )
     assert result == {"ok": True}
-    assert not any(
-        e["id"] == entry["id"] for e in list_trash(current_user=alice, workspace="personal")
-    )
+    assert not any(e["id"] == entry["id"] for e in list_trash(current_user=alice))
 
 
 def test_purge_entry_404_when_missing(alice):
     with pytest.raises(HTTPException) as exc_info:
-        purge_entry(
-            TrashItemRequest(store_user=USER, entry_id="nonexistent"),
-            current_user=alice,
-            workspace="personal",
-        )
+        purge_entry(TrashItemRequest(store_user=USER, entry_id="nonexistent"), current_user=alice)
     assert exc_info.value.status_code == 404
 
 
@@ -113,7 +87,7 @@ def test_bulk_action_reports_partial_failure(alice):
     task_b = task_service.add_task(USER, _make_task("B"))
     task_service.delete_task(USER, task_a["id"], deleted_by=USER)
     task_service.delete_task(USER, task_b["id"], deleted_by=USER)
-    entries = list_trash(current_user=alice, workspace="personal")
+    entries = list_trash(current_user=alice)
     entry_a = next(e for e in entries if e["original_id"] == task_a["id"])
     entry_b = next(e for e in entries if e["original_id"] == task_b["id"])
 
@@ -127,7 +101,6 @@ def test_bulk_action_reports_partial_failure(alice):
             action="purge",
         ),
         current_user=alice,
-        workspace="personal",
     )
 
     results_by_id = {r["entry_id"]: r for r in result["results"]}
@@ -139,9 +112,5 @@ def test_bulk_action_reports_partial_failure(alice):
 
 def test_bulk_action_rejects_invalid_action(alice):
     with pytest.raises(HTTPException) as exc_info:
-        bulk_trash_action(
-            BulkTrashRequest(items=[], action="delete_forever"),
-            current_user=alice,
-            workspace="personal",
-        )
+        bulk_trash_action(BulkTrashRequest(items=[], action="delete_forever"), current_user=alice)
     assert exc_info.value.status_code == 400

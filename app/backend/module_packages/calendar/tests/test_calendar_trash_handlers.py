@@ -56,7 +56,7 @@ def test_restore_reinserts_event(user_brain):
     events_service.delete_event(USER, event["id"], deleted_by=USER)
     assert events_service.get_event(USER, event["id"]) is None
 
-    restored = trash_handlers.restore(USER, "personal", entry)
+    restored = trash_handlers.restore(USER, entry)
     assert restored["id"] == event["id"]
     assert events_service.get_event(USER, event["id"]) is not None
 
@@ -66,8 +66,8 @@ def test_restore_conflict_raises_when_id_already_present(user_brain):
     entry = {"payload": event}
 
     with pytest.raises(ValueError):
-        trash_handlers.restore(USER, "personal", entry)
+        trash_handlers.restore(USER, entry)
 
 
 def test_access_check_always_true():
-    assert trash_handlers.access_check({"name": USER}, "personal", {}) is True
+    assert trash_handlers.access_check({"name": USER}, {}) is True

@@ -34,30 +34,24 @@ def users(brain):
 
 
 def _share(owner, path, target, access):
-    notes_service.update_access(
-        owner, "personal", path, shared_with=[{"target": target, "access": access}]
-    )
-    notes_service.respond_share(target, owner, "personal", path, accept=True)
+    notes_service.update_access(owner, path, shared_with=[{"target": target, "access": access}])
+    notes_service.respond_share(target, owner, path, accept=True)
 
 
 def test_search_brain_finds_content_inside_a_shared_note(users):
-    notes_service.create_note("Alice", "Recipe", "the secret ingredient is nutmeg", "personal")
+    notes_service.create_note("Alice", "Recipe", "the secret ingredient is nutmeg")
     _share("Alice", "Recipe", "Bob", "read")
 
-    result = agent_service._execute_tool(
-        "search_brain", {"query": "nutmeg"}, users["bob"], workspace="personal"
-    )
+    result = agent_service._execute_tool("search_brain", {"query": "nutmeg"}, users["bob"])
     hits = [r for r in result if r["path"] == "Notes/Recipe.md"]
     assert len(hits) == 1
     assert hits[0]["owner"] == "Alice"
 
 
 def test_search_brain_still_finds_own_notes(users):
-    notes_service.create_note("Bob", "MyNote", "a private nutmeg reference", "personal")
+    notes_service.create_note("Bob", "MyNote", "a private nutmeg reference")
 
-    result = agent_service._execute_tool(
-        "search_brain", {"query": "nutmeg"}, users["bob"], workspace="personal"
-    )
+    result = agent_service._execute_tool("search_brain", {"query": "nutmeg"}, users["bob"])
     hits = [r for r in result if r["path"] == "Notes/MyNote.md"]
     assert len(hits) == 1
     assert hits[0]["owner"] is None
@@ -68,11 +62,9 @@ def test_search_brain_hides_shared_note_content_when_notes_disabled_for_viewer(u
     via notes_service.list_visible_notes bypassed the rglob walk's own
     _brain_skip() gate entirely — a disabled viewer could still search
     content shared with them even though their own notes were hidden."""
-    notes_service.create_note("Alice", "Recipe", "the secret ingredient is nutmeg", "personal")
+    notes_service.create_note("Alice", "Recipe", "the secret ingredient is nutmeg")
     _share("Alice", "Recipe", "Bob", "read")
 
     disabled_bob = {**users["bob"], "disabled_modules": ["notes"]}
-    result = agent_service._execute_tool(
-        "search_brain", {"query": "nutmeg"}, disabled_bob, workspace="personal"
-    )
+    result = agent_service._execute_tool("search_brain", {"query": "nutmeg"}, disabled_bob)
     assert not any(r["path"] == "Notes/Recipe.md" for r in result)

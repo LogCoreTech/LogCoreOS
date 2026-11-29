@@ -19,9 +19,7 @@ def resolve_upcoming_events(ctx: BlockRenderCtx) -> BlockRenderResult:
     if target is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
     today = date.today().isoformat()
-    events = [
-        e for e in events_service.list_events(target, ctx.workspace) if e.get("date", "") >= today
-    ]
+    events = [e for e in events_service.list_events(target) if e.get("date", "") >= today]
     events.sort(key=lambda e: e.get("date", ""))
     return BlockRenderResult(ok=True, data={"events": events[:5]})
 
@@ -31,7 +29,7 @@ def resolve_single_event(ctx: BlockRenderCtx) -> BlockRenderResult:
     event_id = ctx.config.get("event_id")
     if target is None or not event_id:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    event = events_service.get_event(target, event_id, ctx.workspace)
+    event = events_service.get_event(target, event_id)
     if event is None:
         return BlockRenderResult(ok=False, locked_reason="not_found")
     return BlockRenderResult(ok=True, data={"event": event})

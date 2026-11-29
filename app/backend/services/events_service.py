@@ -9,16 +9,16 @@ from services.auth_service import get_user_timezone
 from services.file_service import events_path, read_json, write_json
 
 
-def list_events(user_name: str, workspace: str = "personal") -> list[dict]:
-    return read_json(events_path(user_name, workspace), default={"events": []}).get("events", [])
+def list_events(user_name: str) -> list[dict]:
+    return read_json(events_path(user_name), default={"events": []}).get("events", [])
 
 
-def get_event(user_name: str, event_id: str, workspace: str = "personal") -> dict | None:
-    return next((e for e in list_events(user_name, workspace) if e["id"] == event_id), None)
+def get_event(user_name: str, event_id: str) -> dict | None:
+    return next((e for e in list_events(user_name) if e["id"] == event_id), None)
 
 
-def add_event(user_name: str, event_data: dict, workspace: str = "personal") -> dict:
-    data = read_json(events_path(user_name, workspace), default={"events": []})
+def add_event(user_name: str, event_data: dict) -> dict:
+    data = read_json(events_path(user_name), default={"events": []})
     tz = ZoneInfo(get_user_timezone(user_name))
     event: dict[str, Any] = {
         "id": str(uuid.uuid4()),
@@ -37,38 +37,34 @@ def add_event(user_name: str, event_data: dict, workspace: str = "personal") -> 
         if extra in event_data:
             event[extra] = event_data[extra]
     data["events"].append(event)
-    write_json(events_path(user_name, workspace), data)
+    write_json(events_path(user_name), data)
 
     if event["tags"]:
         from services.tags_service import register_tags
 
-        register_tags(user_name, workspace, event["tags"])
+        register_tags(user_name, event["tags"])
 
     return event
 
 
-def update_event(
-    user_name: str, event_id: str, updates: dict, workspace: str = "personal"
-) -> dict | None:
-    data = read_json(events_path(user_name, workspace), default={"events": []})
+def update_event(user_name: str, event_id: str, updates: dict) -> dict | None:
+    data = read_json(events_path(user_name), default={"events": []})
     for i, event in enumerate(data["events"]):
         if event["id"] == event_id:
             data["events"][i] = {**event, **updates}
-            write_json(events_path(user_name, workspace), data)
+            write_json(events_path(user_name), data)
 
             if updates.get("tags"):
                 from services.tags_service import register_tags
 
-                register_tags(user_name, workspace, updates["tags"])
+                register_tags(user_name, updates["tags"])
 
             return data["events"][i]
     return None
 
 
-def delete_event(
-    user_name: str, event_id: str, workspace: str = "personal", deleted_by: str = ""
-) -> bool:
-    event = get_event(user_name, event_id, workspace)
+def delete_event(user_name: str, event_id: str, deleted_by: str = "") -> bool:
+    event = get_event(user_name, event_id)
     if event is None:
         return False
 
@@ -78,7 +74,6 @@ def delete_event(
     title, subtitle = trash_handlers.describe("event", event)
     trash_service.soft_delete(
         store_user=user_name,
-        workspace=workspace,
         module="calendar",
         record_type="event",
         original_id=event_id,
@@ -88,10 +83,10 @@ def delete_event(
         subtitle=subtitle,
     )
 
-    data = read_json(events_path(user_name, workspace), default={"events": []})
+    data = read_json(events_path(user_name), default={"events": []})
     original_len = len(data["events"])
     data["events"] = [e for e in data["events"] if e["id"] != event_id]
     if len(data["events"]) == original_len:
         return False
-    write_json(events_path(user_name, workspace), data)
+    write_json(events_path(user_name), data)
     return True

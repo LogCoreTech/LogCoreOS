@@ -2,7 +2,7 @@
 
 Wipes every non-admin user's Brain folder and auth.json entry, so a public
 demo (app.logcoretech.com) starts each day clean. Never touches admin
-accounts, or the _template/_household/_team pseudo-user folders (shared
+accounts, or the _template/_household pseudo-user folders (shared
 pool storage, not per-visitor data).
 
 Run inside the app container, not on the host — it imports the same
@@ -28,6 +28,7 @@ from config import settings
 from services import auth_service
 from services.file_service import brain_path
 
+# "_team" is the removed business team pool: never delete leftover data from it.
 _PRESERVED_FOLDERS = {"_template", "_household", "_team"}
 
 

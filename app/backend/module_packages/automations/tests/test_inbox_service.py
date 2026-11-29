@@ -20,7 +20,7 @@ def users(brain):
     auth_service._revoked_jtis.clear()
 
 
-def _post_items(user, workflow_key, items, workspace="business"):
+def _post_items(user, workflow_key, items):
     from module_packages.automations.backend.router import (
         AutomationInboxPost,
         InboxItemIn,
@@ -30,7 +30,6 @@ def _post_items(user, workflow_key, items, workspace="business"):
     return automation_post_items(
         AutomationInboxPost(
             user=user,
-            workspace=workspace,
             workflow_key=workflow_key,
             items=[InboxItemIn(**i) for i in items],
         ),
@@ -39,14 +38,13 @@ def _post_items(user, workflow_key, items, workspace="business"):
     )
 
 
-def _set_status(item_id, status, user, workspace="business", note=None):
+def _set_status(item_id, status, user, note=None):
     from module_packages.automations.backend.router import ItemStatusUpdate, set_item_status
 
     return set_item_status(
         item_id,
         ItemStatusUpdate(status=status, note=note),
         current_user=user,
-        workspace=workspace,
         _rl=None,
     )
 
@@ -61,17 +59,17 @@ LEAD2 = {"external_id": "listing-2", "title": "40 ac — Hays — $210k", "url":
 
 
 def test_post_routes_to_claiming_inbox(users):
-    box = svc.create_inbox("_team", "Land Leads", workflows=["land-lead-search"])
-    result = _post_items("_team", "land-lead-search", [LEAD, LEAD2])
+    box = svc.create_inbox("Alice", "Alerts", workflows=["price-watch"])
+    result = _post_items("Alice", "price-watch", [LEAD, LEAD2])
     assert result == {"created": 2, "skipped": 0, "inbox_id": box["id"]}
-    items = svc.load_store("_team")["items"]
+    items = svc.load_store("Alice")["items"]
     assert all(i["inbox_id"] == box["id"] and i["status"] == "new" for i in items)
 
 
 def test_unmapped_key_goes_to_general_created_once(users):
-    _post_items("_team", "mystery-flow", [LEAD])
-    _post_items("_team", "other-flow", [LEAD2])
-    data = svc.load_store("_team")
+    _post_items("Alice", "mystery-flow", [LEAD])
+    _post_items("Alice", "other-flow", [LEAD2])
+    data = svc.load_store("Alice")
     generals = [b for b in data["inboxes"] if b["name"] == svc.DEFAULT_INBOX_NAME]
     assert len(generals) == 1
     assert all(i["inbox_id"] == generals[0]["id"] for i in data["items"])
@@ -80,19 +78,19 @@ def test_unmapped_key_goes_to_general_created_once(users):
 def test_dedup_and_seen_endpoint(users):
     from module_packages.automations.backend.router import automation_seen_ids
 
-    _post_items("_team", "land-lead-search", [LEAD, LEAD2])
-    result = _post_items("_team", "land-lead-search", [LEAD, LEAD2])
+    _post_items("Alice", "price-watch", [LEAD, LEAD2])
+    result = _post_items("Alice", "price-watch", [LEAD, LEAD2])
     assert result["created"] == 0 and result["skipped"] == 2
-    seen = automation_seen_ids(user="_team", workflow_key="land-lead-search", _auth=None, _rl=None)
+    seen = automation_seen_ids(user="Alice", workflow_key="price-watch", _auth=None, _rl=None)
     assert sorted(seen["seen"]) == ["listing-1", "listing-2"]
     # Same external_id under a DIFFERENT workflow is a distinct item
-    result = _post_items("_team", "another-flow", [LEAD])
+    result = _post_items("Alice", "another-flow", [LEAD])
     assert result["created"] == 1
 
 
 def test_item_validation(users):
     with pytest.raises(HTTPException) as exc:
-        _post_items("_team", "flow", [{"external_id": "  ", "title": "x"}])
+        _post_items("Alice", "flow", [{"external_id": "  ", "title": "x"}])
     assert exc.value.status_code == 400
     with pytest.raises(HTTPException) as exc:
         _post_items("unknown-user", "flow", [LEAD])
@@ -104,66 +102,48 @@ def test_item_validation(users):
 # ---------------------------------------------------------------------------
 
 
-def test_reviewer_gating_and_attribution(users):
-    svc.create_inbox("_team", "Land Leads", reviewers=["Bob"], workflows=["lead"])
-    _post_items("_team", "lead", [LEAD])
-    item_id = svc.load_store("_team")["items"][0]["id"]
-
+def test_owner_acts_and_manages_their_own_inbox(users):
+    box = svc.create_inbox("Bob", "My Alerts", workflows=["price-watch"])
+    _post_items("Bob", "price-watch", [LEAD])
+    item_id = svc.load_store("Bob")["items"][0]["id"]
     updated = _set_status(item_id, "interested", users["bob"], note="call the agent")
     assert updated["status"] == "interested"
     assert updated["status_by"] == "Bob" and updated["status_at"]
     assert updated["note"] == "call the agent"
-
-    carol = auth_service.create_user("carol@example.com", "password123", "Carol")
-    with pytest.raises(HTTPException) as exc:  # not a reviewer, not admin
-        _set_status(item_id, "passed", carol)
-    assert exc.value.status_code == 403
-    # Admin always can
-    assert _set_status(item_id, "closed", users["alice"])["status"] == "closed"
-
-
-def test_personal_scope_owner_acts_and_manages(users):
-    box = svc.create_inbox("Bob", "My Alerts", workflows=["price-watch"])
-    _post_items("Bob", "price-watch", [LEAD], workspace="personal")
-    item_id = svc.load_store("Bob")["items"][0]["id"]
-    updated = _set_status(item_id, "interested", users["bob"], workspace="personal")
-    assert updated["status_by"] == "Bob"
-    # Owner manages their own personal inboxes without admin role
-    from module_packages.automations.backend.router import InboxUpdate, update_inbox
+    # The owner manages their own inboxes without any admin role
+    from module_packages.automations.backend.router import (
+        InboxCreate,
+        InboxUpdate,
+        create_inbox,
+        update_inbox,
+    )
 
     renamed = update_inbox(
-        box["id"],
-        InboxUpdate(name="Watches"),
-        current_user=users["bob"],
-        workspace="personal",
-        _rl=None,
+        box["id"], InboxUpdate(name="Watches"), current_user=users["bob"], _rl=None
     )
     assert renamed["name"] == "Watches"
+    created = create_inbox(InboxCreate(name="Chores"), current_user=users["bob"], _rl=None)
+    assert created["name"] == "Chores"
 
 
-def test_business_inbox_manage_is_admin_only(users):
-    from module_packages.automations.backend.router import InboxCreate, create_inbox
+def test_inboxes_are_private_to_their_owner(users):
+    _post_items("Bob", "price-watch", [LEAD])
+    from module_packages.automations.backend.router import get_inbox
 
+    assert len(get_inbox(current_user=users["bob"], _rl=None)["items"]) == 1
+    assert get_inbox(current_user=users["alice"], _rl=None)["items"] == []
+    # An unknown user (and the removed shared business inbox) can't be posted to
     with pytest.raises(HTTPException) as exc:
-        create_inbox(
-            InboxCreate(name="Nope"), current_user=users["bob"], workspace="business", _rl=None
-        )
-    assert exc.value.status_code == 403
-    created = create_inbox(
-        InboxCreate(name="Leads", reviewers=["Bob"]),
-        current_user=users["alice"],
-        workspace="business",
-        _rl=None,
-    )
-    assert created["reviewers"] == ["Bob"]
+        _post_items("_team", "price-watch", [LEAD])
+    assert exc.value.status_code == 404
 
 
 def test_inbox_names_and_unknown_reviewers_validated(users):
-    svc.create_inbox("_team", "Leads")
+    svc.create_inbox("Alice", "Leads")
     with pytest.raises(ValueError, match="already exists"):
-        svc.create_inbox("_team", "leads")
+        svc.create_inbox("Alice", "leads")
     with pytest.raises(ValueError, match="Unknown user"):
-        svc.create_inbox("_team", "Other", reviewers=["Ghost"])
+        svc.create_inbox("Alice", "Other", reviewers=["Ghost"])
 
 
 # ---------------------------------------------------------------------------
@@ -172,8 +152,8 @@ def test_inbox_names_and_unknown_reviewers_validated(users):
 
 
 def test_batch_notifies_recipients_once_with_open_inbox_action(users):
-    box = svc.create_inbox("_team", "Land Leads", notify=["Bob"], workflows=["lead"])
-    _post_items("_team", "lead", [LEAD, LEAD2])
+    box = svc.create_inbox("Alice", "Alerts", notify=["Bob"], workflows=["lead"])
+    _post_items("Alice", "lead", [LEAD, LEAD2])
     notifs = [
         n
         for n in suggestions_service.get_notifications("Bob")
@@ -181,21 +161,22 @@ def test_batch_notifies_recipients_once_with_open_inbox_action(users):
     ]
     assert len(notifs) == 1  # one batched notification, not one per item
     assert notifs[0]["action"]["inbox_id"] == box["id"]
-    assert notifs[0]["action"]["workspace"] == "business"
     assert "2 new items" in notifs[0]["title"]
-    # No notify list → nobody pinged
-    svc.create_inbox("_team", "Quiet", workflows=["silent"])
-    _post_items("_team", "silent", [{"external_id": "q1", "title": "quiet"}])
-    assert not any(
-        n.get("action", {}).get("type") == "open_inbox"
-        for n in suggestions_service.get_notifications("Alice")
-    )
+    # An inbox with no notify list pings only its owner, never Bob
+    svc.create_inbox("Alice", "Quiet", workflows=["silent"])
+    _post_items("Alice", "silent", [{"external_id": "q1", "title": "quiet"}])
+    bob_open_inbox = [
+        n
+        for n in suggestions_service.get_notifications("Bob")
+        if n.get("action", {}).get("type") == "open_inbox"
+    ]
+    assert len(bob_open_inbox) == 1
 
 
-def test_personal_scope_notifies_owner_implicitly(users):
-    _post_items("Bob", "price-watch", [LEAD], workspace="personal")
+def test_owner_is_notified_implicitly(users):
+    _post_items("Bob", "price-watch", [LEAD])
     assert any(
-        n.get("action", {}).get("type") == "open_inbox" and n["action"]["workspace"] == "personal"
+        n.get("action", {}).get("type") == "open_inbox"
         for n in suggestions_service.get_notifications("Bob")
     )
 
@@ -206,23 +187,23 @@ def test_personal_scope_notifies_owner_implicitly(users):
 
 
 def test_trim_drops_oldest_reviewed_first(users):
-    svc.create_inbox("_team", "Leads", workflows=["lead"], reviewers=["Bob"])
+    svc.create_inbox("Alice", "Leads", workflows=["lead"], reviewers=["Bob"])
     items = [{"external_id": f"x{i}", "title": f"item {i}"} for i in range(svc.MAX_ITEMS_PER_SCOPE)]
-    _post_items("_team", "lead", items[:100])
-    _post_items("_team", "lead", items[100:200])
+    _post_items("Alice", "lead", items[:100])
+    _post_items("Alice", "lead", items[100:200])
     # Review the first two so they become trim candidates
-    store_items = svc.load_store("_team")["items"]
-    svc.set_item_status("_team", store_items[0]["id"], "passed", by="Bob")
-    svc.set_item_status("_team", store_items[1]["id"], "closed", by="Bob")
+    store_items = svc.load_store("Alice")["items"]
+    svc.set_item_status("Alice", store_items[0]["id"], "passed", by="Bob")
+    svc.set_item_status("Alice", store_items[1]["id"], "closed", by="Bob")
     # Fill to the cap and overflow by 2
     for chunk_start in range(200, svc.MAX_ITEMS_PER_SCOPE, 100):
-        _post_items("_team", "lead", items[chunk_start : chunk_start + 100])
+        _post_items("Alice", "lead", items[chunk_start : chunk_start + 100])
     _post_items(
-        "_team",
+        "Alice",
         "lead",
         [{"external_id": "over1", "title": "o1"}, {"external_id": "over2", "title": "o2"}],
     )
-    data = svc.load_store("_team")
+    data = svc.load_store("Alice")
     assert len(data["items"]) == svc.MAX_ITEMS_PER_SCOPE
     remaining_ids = {i["external_id"] for i in data["items"]}
     assert "x0" not in remaining_ids and "x1" not in remaining_ids  # reviewed dropped first
@@ -230,13 +211,13 @@ def test_trim_drops_oldest_reviewed_first(users):
 
 
 def test_inbox_delete_blocked_with_items_and_item_delete(users):
-    box = svc.create_inbox("_team", "Leads", workflows=["lead"])
-    _post_items("_team", "lead", [LEAD])
+    box = svc.create_inbox("Alice", "Leads", workflows=["lead"])
+    _post_items("Alice", "lead", [LEAD])
     with pytest.raises(ValueError, match="still has"):
-        svc.delete_inbox("_team", box["id"])
-    item_id = svc.load_store("_team")["items"][0]["id"]
-    assert svc.delete_item("_team", item_id) is True
-    assert svc.delete_inbox("_team", box["id"]) is True
+        svc.delete_inbox("Alice", box["id"])
+    item_id = svc.load_store("Alice")["items"][0]["id"]
+    assert svc.delete_item("Alice", item_id) is True
+    assert svc.delete_inbox("Alice", box["id"]) is True
 
 
 # ---------------------------------------------------------------------------

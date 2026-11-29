@@ -30,12 +30,11 @@ def users(brain):
     auth_service._revoked_jtis.clear()
 
 
-def _ctx(viewer="Alice", config=None, workspace="personal", is_admin=False, owner="Alice"):
+def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
     return BlockRenderCtx(
         viewer=viewer,
         viewer_role="member",
         is_admin=is_admin,
-        workspace=workspace,
         config=config or {},
         dashboard_owner=owner,
     )
@@ -150,12 +149,8 @@ def test_collection_respects_dashboard_subject_via_sentinel(users):
         },
         owner="Alice",
     )
-    acme_contact = contacts_service.create_contact(
-        "Alice", "personal", {"name": "Acme Buyer"}, "Alice"
-    )
-    globex_contact = contacts_service.create_contact(
-        "Alice", "personal", {"name": "Globex Buyer"}, "Alice"
-    )
+    acme_contact = contacts_service.create_contact("Alice", {"name": "Acme Buyer"}, "Alice")
+    globex_contact = contacts_service.create_contact("Alice", {"name": "Globex Buyer"}, "Alice")
     house_a = assets_svc.create_asset(
         "Alice",
         {"template_id": t["id"], "name": "House A", "fields": {"buyer": acme_contact["id"]}},
@@ -182,12 +177,11 @@ def test_collection_respects_dashboard_subject_via_sentinel(users):
     )
     d = svc.create_dashboard(
         "Alice",
-        "personal",
         "Alice",
         "Acme Buyer Dash",
         template_id=dash_tmpl["id"],
         subject_id=acme_contact["id"],
     )
-    result = render_block(d, d["blocks"][0], "Alice", "member", False, "personal", "edit")
+    result = render_block(d, d["blocks"][0], "Alice", "member", False, "edit")
     assert result.ok is True
     assert [r["id"] for r in result.data["rows"]] == [house_a["id"]]

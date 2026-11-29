@@ -117,13 +117,12 @@ def _get_router():
     return combined
 
 
-def _search_assets(query: str, tags: list[str], user: dict, workspace: str) -> list[dict]:
+def _search_assets(query: str, tags: list[str], user: dict) -> list[dict]:
     from services import assets_service
 
     results = []
     items = assets_service.list_visible(
         user["name"],
-        workspace,
         is_admin=user.get("role") == "admin",
         pool_edit=user.get("pool_edit") or [],
         viewer_role=user.get("feature_role") or "",
@@ -232,7 +231,7 @@ MODULE = ModuleManifest(
             'Built out a blank asset\'s custom fields and want to reuse that structure? Click "Save as template" on it — it becomes a real, reusable template, and the asset itself switches over to using it.',
             "Nest assets under each other (a parcel under a subdivision, equipment under a building) to build a tree.",
             "Attach images or PDFs, add notes, and link related tasks.",
-            "Click an asset to read it first; hit ✎ Edit to change it. Share a subtree with a user, your team, or your household.",
+            "Click an asset to read it first; hit ✎ Edit to change it. Share a subtree with a user or your household.",
             'Give a contributor limited "contribute" access — pick exactly which fields they can change and whether they can add comments, files, or child assets.',
         ],
         "tips": [

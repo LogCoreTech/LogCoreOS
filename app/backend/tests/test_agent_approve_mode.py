@@ -190,8 +190,6 @@ def test_pending_turn_store_roundtrip_and_delete(admin):
         "messages": [],
         "pending_tool_calls": [{"id": "t1", "name": "add_task", "input": {"title": "X"}}],
         "steps": [],
-        "workspace": "personal",
-        "cross_workspace": False,
         "created_at": "2026-01-01T00:00:00+00:00",
     }
     agent_service.save_pending_turn(admin["name"], pending)

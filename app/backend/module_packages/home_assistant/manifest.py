@@ -90,7 +90,7 @@ def m017_rename_home_id_to_home_assistant(brain: Path) -> None:
             write_json(features_file, data)
 
     # 3. auth.json: rename "home" -> "home_assistant" inside every user's
-    # disabled_modules, which is either a flat list or a workspace-keyed dict.
+    # disabled_modules, which is either a flat list or an old {personal, business} dict.
     auth_file = brain / "_system" / "auth.json"
     if auth_file.exists():
         data = read_json(auth_file, default={"users": []})
@@ -102,9 +102,9 @@ def m017_rename_home_id_to_home_assistant(brain: Path) -> None:
                     user["disabled_modules"] = ["home_assistant" if m == "home" else m for m in dm]
                     changed = True
             elif isinstance(dm, dict):
-                for workspace, mods in dm.items():
+                for key, mods in dm.items():
                     if isinstance(mods, list) and "home" in mods and "home_assistant" not in mods:
-                        dm[workspace] = ["home_assistant" if m == "home" else m for m in mods]
+                        dm[key] = ["home_assistant" if m == "home" else m for m in mods]
                         changed = True
         if changed:
             write_json(auth_file, data)
@@ -177,9 +177,9 @@ def m018_rename_home_favourites_block_type(brain: Path) -> None:
             out.append(b)
         return out, changed
 
-    # Every real user + pool dashboard, both workspaces.
-    for store_user, workspace in dashboards_service._all_stores():
-        path = dashboards_path(store_user, workspace)
+    # Every real user + pool dashboard.
+    for store_user in dashboards_service._all_stores():
+        path = dashboards_path(store_user)
         data = read_json(path, default={"dashboards": []})
         file_changed = False
         for d in data.get("dashboards", []):
@@ -266,7 +266,6 @@ MODULE = ModuleManifest(
         ],
         "tips": [
             'You can also ask the AI to "turn off the living room lights" once Home Assistant is connected.',
-            "Home Assistant is personal-workspace only.",
         ],
         "modules": ["home_assistant"],
     },

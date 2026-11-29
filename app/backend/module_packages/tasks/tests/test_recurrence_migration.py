@@ -19,8 +19,8 @@ def _seed_features_json(brain):
     write_json(brain / "_system" / "features.json", {"profile": "personal", "roles": {}})
 
 
-def _seed_task(brain, store_user, workspace, task_id, recurrence, due_date):
-    path = tasks_path(store_user, workspace)
+def _seed_task(brain, store_user, task_id, recurrence, due_date):
+    path = tasks_path(store_user)
     data = read_json(path, default={"tasks": []})
     data["tasks"].append(
         {
@@ -38,10 +38,10 @@ def _seed_task(brain, store_user, workspace, task_id, recurrence, due_date):
 def test_converts_daily_weekly_monthly_across_real_user(brain):
     auth_service.create_user("mig@example.com", "pw", USER)
     _seed_features_json(brain)
-    _seed_task(brain, USER, "personal", "d1", "daily", "2024-06-01")
+    _seed_task(brain, USER, "d1", "daily", "2024-06-01")
     # 2024-06-05 is a Wednesday
-    _seed_task(brain, USER, "personal", "w1", "weekly", "2024-06-05")
-    _seed_task(brain, USER, "personal", "m1", "monthly", "2024-06-15")
+    _seed_task(brain, USER, "w1", "weekly", "2024-06-05")
+    _seed_task(brain, USER, "m1", "monthly", "2024-06-15")
 
     m032_migrate_recurrence_to_structured_rule(brain)
 
@@ -51,24 +51,25 @@ def test_converts_daily_weekly_monthly_across_real_user(brain):
     assert tasks["m1"]["recurrence"] == {"freq": "monthly", "interval": 1, "month_day": 15}
 
 
-def test_converts_household_and_team_pool_stores(brain):
+def test_converts_the_household_pool_store(brain):
     _seed_features_json(brain)
-    _seed_task(brain, "_household", "personal", "hh1", "daily", "2024-06-01")
-    _seed_task(brain, "_team", "personal", "tm1", "daily", "2024-06-01")
+    _seed_task(brain, "_household", "hh1", "daily", "2024-06-01")
+    _seed_task(brain, "_team", "tm1", "daily", "2024-06-01")
 
     m032_migrate_recurrence_to_structured_rule(brain)
 
-    hh_tasks = {t["id"]: t for t in read_json(tasks_path("_household", "personal"))["tasks"]}
-    tm_tasks = {t["id"]: t for t in read_json(tasks_path("_team", "personal"))["tasks"]}
+    hh_tasks = {t["id"]: t for t in read_json(tasks_path("_household"))["tasks"]}
     assert hh_tasks["hh1"]["recurrence"] == {"freq": "daily", "interval": 1}
-    assert tm_tasks["tm1"]["recurrence"] == {"freq": "daily", "interval": 1}
+    # The removed team pool's leftover data is never touched.
+    tm_tasks = {t["id"]: t for t in read_json(tasks_path("_team"))["tasks"]}
+    assert tm_tasks["tm1"]["recurrence"] == "daily"
 
 
 def test_already_structured_recurrence_is_left_untouched(brain):
     auth_service.create_user("mig2@example.com", "pw", USER)
     _seed_features_json(brain)
     rule = {"freq": "weekly", "interval": 2, "weekdays": ["MO", "FR"]}
-    _seed_task(brain, USER, "personal", "already", rule, "2024-06-03")
+    _seed_task(brain, USER, "already", rule, "2024-06-03")
 
     m032_migrate_recurrence_to_structured_rule(brain)
 
@@ -79,7 +80,7 @@ def test_already_structured_recurrence_is_left_untouched(brain):
 def test_idempotent_on_second_run(brain):
     auth_service.create_user("mig3@example.com", "pw", USER)
     _seed_features_json(brain)
-    _seed_task(brain, USER, "personal", "d1", "daily", "2024-06-01")
+    _seed_task(brain, USER, "d1", "daily", "2024-06-01")
 
     m032_migrate_recurrence_to_structured_rule(brain)
     first = read_json(tasks_path(USER))["tasks"][0]["recurrence"]

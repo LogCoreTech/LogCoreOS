@@ -15,7 +15,6 @@ export default {
   to: '/home-assistant',
   icon: '💡',
   label: 'Home Assistant',
-  workspace: 'personal',
   loadPage: () => import('./frontend/Home.jsx'),
   // Array (2026-08-25 — generalized from a singular `block` key once
   // automations needed to own two block types), even for a one-block module.

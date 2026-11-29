@@ -38,7 +38,7 @@ function flagsToCaps(flags) {
 // pool books use contributor grants. One row = scope (book or one account) +
 // target + access level + contribute caps. All enforcement is server-side.
 function SharingSection({ book }) {
-  const isPool = book._owner === 'household' || book._owner === 'team'
+  const isPool = book._owner === 'household'
   const field = isPool ? 'contributors' : 'shared_with'
   const [members, setMembers] = useState([])
   const [roles, setRoles] = useState([])
@@ -72,7 +72,7 @@ function SharingSection({ book }) {
 
   const targetOptions = [
     ...(isPool ? [] : []),
-    'team', 'household',
+    'household',
     ...roles.map(r => `role:${r}`),
     ...members,
   ]
@@ -117,7 +117,7 @@ function SharingSection({ book }) {
       </h4>
       <p className="text-[11px] text-charcoal-400 dark:text-charcoal-500 mb-2">
         {isPool
-          ? 'Pool books are visible to every workspace member. Contributor grants let a member add/edit entries without admin rights — no accept step.'
+          ? 'Pool books are visible to every household member. Contributor grants let a member add/edit entries without admin rights — no accept step.'
           : 'Sharing sends an Accept/Decline request. Contribute = pick exactly what they can do (defaults: submit expenses only, no balances, own entries only). A row scoped to one account overrides the whole-book row for that account.'}
       </p>
 
@@ -208,9 +208,6 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
   const [categories, setCategories] = useState(book.categories || [])
   const [newCat, setNewCat] = useState('')
   const [newCatKind, setNewCatKind] = useState('expense')
-  const [taxCats, setTaxCats] = useState(book.tax_categories || [])
-  const [newTaxCat, setNewTaxCat] = useState('')
-  const [invoicePrefix, setInvoicePrefix] = useState(book.invoice_prefix || 'INV')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Accounts operate instantly against the API; local copy mirrors server state
@@ -269,7 +266,6 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
     try {
       await financeApi.updateBook(book.id, {
         name, icon, currency, categories,
-        tax_categories: taxCats, invoice_prefix: invoicePrefix,
       })
       onChanged()
     } catch (err) {
@@ -454,46 +450,6 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
           </p>
         </div>
 
-        {/* Tax buckets + invoicing */}
-        <div>
-          <h4 className="text-xs font-semibold uppercase tracking-widest text-charcoal-500 dark:text-charcoal-400 mb-2">Tax & invoicing</h4>
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {taxCats.map(t => (
-              <span key={t} className="badge bg-charcoal-100 text-charcoal-700 dark:bg-charcoal-700 dark:text-charcoal-300 inline-flex items-center gap-1">
-                {t}
-                <button onClick={() => setTaxCats(taxCats.filter(x => x !== t))} aria-label="Remove tax category" className="hover:text-red-500 leading-none">×</button>
-              </span>
-            ))}
-            {taxCats.length === 0 && (
-              <span className="text-xs text-charcoal-400 dark:text-charcoal-500">
-                No tax buckets yet — e.g. &quot;Schedule C: Supplies&quot;, &quot;Travel&quot;.
-              </span>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <input className="input flex-1" placeholder="New tax bucket" value={newTaxCat}
-              onChange={e => setNewTaxCat(e.target.value)} maxLength={60}
-              onKeyDown={e => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  const trimmed = newTaxCat.trim()
-                  if (trimmed && !taxCats.includes(trimmed)) setTaxCats([...taxCats, trimmed])
-                  setNewTaxCat('')
-                }
-              }} />
-            <button onClick={() => {
-              const trimmed = newTaxCat.trim()
-              if (trimmed && !taxCats.includes(trimmed)) setTaxCats([...taxCats, trimmed])
-              setNewTaxCat('')
-            }} aria-label="Add tax category" className="btn-ghost shrink-0">＋</button>
-            <input className="input w-24 uppercase" title="Invoice number prefix" value={invoicePrefix}
-              onChange={e => setInvoicePrefix(e.target.value)} maxLength={10} />
-          </div>
-          <p className="text-[11px] text-charcoal-400 dark:text-charcoal-500 mt-1">
-            Buckets appear in the transaction editor when &quot;Deductible&quot; is checked. The prefix numbers new invoices ({invoicePrefix || 'INV'}-{new Date().getFullYear()}-0001). Saved with the Save button.
-          </p>
-        </div>
-
         {/* CSV import */}
         <div>
           <h4 className="text-xs font-semibold uppercase tracking-widest text-charcoal-500 dark:text-charcoal-400 mb-2">Import CSV</h4>
@@ -544,7 +500,7 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
         </div>
 
         {/* Sharing / contributors — owner or pool admin only (shared-edit users never manage audience) */}
-        {(!book._owner || book._owner === 'household' || book._owner === 'team') && (
+        {(!book._owner || book._owner === 'household') && (
           <SharingSection book={book} />
         )}
 

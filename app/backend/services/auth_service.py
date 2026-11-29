@@ -219,15 +219,13 @@ def get_effective_session_minutes() -> int:
     return get_system_settings().get("session_minutes", settings.access_token_expire_minutes)
 
 
-def enabled_workspaces() -> list[str]:
-    """Instance-wide list of workspaces available on this install.
-
-    Defaults to both. Always returns at least one valid workspace so an empty
-    or malformed setting can never lock everyone out.
-    """
-    raw = get_system_settings().get("enabled_workspaces")
-    valid = [w for w in (raw or []) if w in ("personal", "business")]
-    return valid or ["personal", "business"]
+def personal_value(raw):
+    """Per-user settings that used to be stored per workspace
+    (`{"personal": x, "business": y}`) are now a single value. Reads either
+    shape; only what applied to the personal space survives."""
+    if isinstance(raw, dict):
+        return raw.get("personal")
+    return raw
 
 
 def get_user_timezone(user_name: str) -> str:

@@ -31,25 +31,23 @@ def users(brain):
     auth_service._revoked_jtis.clear()
 
 
-def _ctx(viewer="Alice", config=None, workspace="personal", is_admin=False, owner="Alice"):
+def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
     return BlockRenderCtx(
         viewer=viewer,
         viewer_role="member",
         is_admin=is_admin,
-        workspace=workspace,
         config=config or {},
         dashboard_owner=owner,
     )
 
 
 def test_finance_activity_by_book_returns_recent_transactions(users):
-    book = finance_service.create_book("Alice", "personal", name="Ledger", created_by="Alice")
+    book = finance_service.create_book("Alice", name="Ledger", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
     finance_service.add_transaction(
         "Alice",
-        "personal",
         book,
         {"date": "2026-08-28", "amount_cents": -500, "account_id": account["id"]},
         created_by="Alice",
@@ -62,7 +60,7 @@ def test_finance_activity_by_book_returns_recent_transactions(users):
 
 
 def test_finance_activity_no_access_when_book_not_visible(users):
-    book = finance_service.create_book("Alice", "personal", name="Private", created_by="Alice")
+    book = finance_service.create_book("Alice", name="Private", created_by="Alice")
 
     result = resolve_finance_activity(_ctx(viewer="Bob", config={"book_id": book["id"]}))
 
@@ -77,13 +75,12 @@ def test_finance_activity_not_found_with_no_config(users):
 
 
 def test_finance_book_report_returns_monthly_totals(users):
-    book = finance_service.create_book("Alice", "personal", name="ReportLedger", created_by="Alice")
+    book = finance_service.create_book("Alice", name="ReportLedger", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
     finance_service.add_transaction(
         "Alice",
-        "personal",
         book,
         {"date": "2026-08-01", "amount_cents": 1000, "account_id": account["id"]},
         created_by="Alice",

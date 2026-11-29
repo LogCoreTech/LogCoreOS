@@ -108,7 +108,7 @@ async def test_generate_summary_calls_ai_with_gathered_activity(brain, monkeypat
 
     captured = {}
 
-    async def fake_chat_completion(system, messages, max_tokens=1024, *, user_name, workspace):
+    async def fake_chat_completion(system, messages, max_tokens=1024, *, user_name):
         captured["system"] = system
         captured["messages"] = messages
         return "Welcome back! You finished a task while away."
@@ -141,7 +141,7 @@ async def test_generate_summary_never_reads_another_users_journal(brain, monkeyp
 
     captured = {}
 
-    async def fake_chat_completion(system, messages, max_tokens=1024, *, user_name, workspace):
+    async def fake_chat_completion(system, messages, max_tokens=1024, *, user_name):
         captured["messages"] = messages
         return "summary"
 

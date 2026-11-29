@@ -6,9 +6,10 @@ existing `dashboard` module id — no new require_module registry entry."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from routers.auth import get_workspace, require_module
+from routers.auth import require_module
 from services import (
     assets_service,
+    auth_service,
     contacts_service,
     dashboard_index,
     dashboard_templates_service,
@@ -86,10 +87,6 @@ class BlockIn(BaseModel):
 class DashboardUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=80)
     icon: str | None = Field(default=None, max_length=8)
-    # Settings-only (2026-08-18) — restricted to edit access in the handler
-    # below, same tier as sharing changes, not the plain contribute tier the
-    # rest of this model's fields (blocks) use.
-    cross_workspace: bool | None = None
     blocks: list[BlockIn] | None = None
 
 
@@ -114,7 +111,7 @@ class ShareRespond(BaseModel):
     accept: bool
 
 
-def _resolve_subject(current_user: dict, workspace: str, dashboard: dict) -> dict | None:
+def _resolve_subject(current_user: dict, dashboard: dict) -> dict | None:
     """Small identity summary for the dashboard hero header — never the whole
     record, and never raises: a subject the viewer has lost access to (or a
     dangling id) just means no hero, not a broken dashboard render."""
@@ -127,7 +124,7 @@ def _resolve_subject(current_user: dict, workspace: str, dashboard: dict) -> dic
     is_admin = current_user.get("role") == "admin"
     try:
         if subject_type == "contact":
-            found = contacts_service.find_contact(viewer, role, is_admin, workspace, subject_id)
+            found = contacts_service.find_contact(viewer, role, is_admin, subject_id)
             if found is None:
                 return None
             _store_user, contact, _access = found
@@ -140,9 +137,7 @@ def _resolve_subject(current_user: dict, workspace: str, dashboard: dict) -> dic
                 "photo_ext": contact.get("photo_ext"),
             }
         if subject_type == "asset":
-            found = assets_service.find_asset(
-                viewer, workspace, subject_id, is_admin, viewer_role=role
-            )
+            found = assets_service.find_asset(viewer, subject_id, is_admin, viewer_role=role)
             if found is None:
                 return None
             asset = found["asset"]
@@ -158,12 +153,11 @@ def _resolve_subject(current_user: dict, workspace: str, dashboard: dict) -> dic
     return None
 
 
-def _find(current_user: dict, workspace: str, dashboard_id: str, need: str = "read"):
+def _find(current_user: dict, dashboard_id: str, need: str = "read"):
     found = dashboards_service.find_dashboard(
         current_user["name"],
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
-        workspace,
         dashboard_id,
     )
     if found is None:
@@ -178,16 +172,15 @@ def _find(current_user: dict, workspace: str, dashboard_id: str, need: str = "re
 @router.get("")
 def list_dashboards(
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     viewer = current_user["name"]
     role = current_user.get("feature_role", "member")
     is_admin = current_user.get("role") == "admin"
-    items = dashboards_service.list_visible_dashboards(viewer, role, is_admin, workspace)
-    saved_default = (current_user.get("default_dashboard_id") or {}).get(workspace)
+    items = dashboards_service.list_visible_dashboards(viewer, role, is_admin)
+    saved_default = auth_service.personal_value(current_user.get("default_dashboard_id"))
     default_id = dashboards_service.resolve_default_dashboard_id(
-        viewer, role, is_admin, workspace, saved_default
+        viewer, role, is_admin, saved_default
     )
     return {"items": items, "default_id": default_id}
 
@@ -196,34 +189,18 @@ def list_dashboards(
 def create_dashboard(
     body: DashboardCreate,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     viewer = current_user["name"]
     if body.pool:
         if current_user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Admin access required")
-        store_user = dashboards_service.pool_for(workspace)
-        # Pool pseudo-users (_household/_team) always store at the "personal"
-        # ws_path base regardless of which workspace they're paired with —
-        # file_service.ws_path()'s own docstring says so, and every READ path
-        # in dashboards_service.py already hardcodes "personal" for the pool
-        # branch. This create path previously passed the ambient `workspace`
-        # straight through instead — for `_team` (paired with "business"),
-        # that silently wrote to .../USERS/_team/Business/Dashboards/..., a
-        # file no read path ever looks at, so the new dashboard vanished
-        # immediately (404 on every subsequent open, including for the admin
-        # who just created it). Found 2026-08-18 while investigating a
-        # "dashboard not found" report — real bug, same fix Assets already
-        # has for its own pool-creation branch (routers/assets.py).
-        store_ws = "personal"
+        store_user = dashboards_service.pool_for()
     else:
         store_user = viewer
-        store_ws = workspace
     try:
         dashboard = dashboards_service.create_dashboard(
             store_user,
-            store_ws,
             viewer,
             body.name,
             body.icon,
@@ -400,7 +377,6 @@ def get_references(
     module: str,
     record_id: str,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
     return dashboard_index.references_for(
@@ -409,7 +385,6 @@ def get_references(
         current_user["name"],
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
-        workspace,
     )
 
 
@@ -417,10 +392,9 @@ def get_references(
 def get_dashboard(
     dashboard_id: str,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id)
+    found = _find(current_user, dashboard_id)
     return {**found["dashboard"], "_owner": found["relation"], "_access": found["access"]}
 
 
@@ -428,10 +402,9 @@ def get_dashboard(
 def get_render(
     dashboard_id: str,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id)
+    found = _find(current_user, dashboard_id)
     viewer = current_user["name"]
     role = current_user.get("feature_role", "member")
     is_admin = current_user.get("role") == "admin"
@@ -440,7 +413,6 @@ def get_render(
         viewer,
         role,
         is_admin,
-        workspace,
         found["access"],
         set(current_user.get("disabled_modules", [])),
     )
@@ -455,9 +427,8 @@ def get_render(
         "template_label": template.get("label") if template else None,
         "subject_type": found["dashboard"].get("subject_type"),
         "subject_id": found["dashboard"].get("subject_id"),
-        "subject": _resolve_subject(current_user, workspace, found["dashboard"]),
+        "subject": _resolve_subject(current_user, found["dashboard"]),
         "share_underlying_data": found["dashboard"].get("share_underlying_data", False),
-        "cross_workspace": found["dashboard"].get("cross_workspace", False),
         "shared_with": found["dashboard"].get("shared_with", []),
         "hidden_from": found["dashboard"].get("hidden_from", []),
         "contributors": found["dashboard"].get("contributors", []),
@@ -472,21 +443,13 @@ def update_dashboard(
     dashboard_id: str,
     body: DashboardUpdate,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id, need="contribute")
+    found = _find(current_user, dashboard_id, need="contribute")
     updates = body.model_dump(exclude_unset=True)
-    if (
-        "cross_workspace" in updates
-        and _ACCESS_ORDER.get(found["access"], -1) < _ACCESS_ORDER["edit"]
-    ):
-        raise HTTPException(
-            status_code=403, detail="Edit access required to change workspace visibility"
-        )
     try:
         dashboard = dashboards_service.update_dashboard(
-            found["store"], found["store_workspace"], dashboard_id, updates, by=current_user["name"]
+            found["store"], dashboard_id, updates, by=current_user["name"]
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -498,14 +461,12 @@ def update_access(
     dashboard_id: str,
     body: AccessRequest,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id, need="edit")
+    found = _find(current_user, dashboard_id, need="edit")
     try:
         dashboard = dashboards_service.update_access(
             found["store"],
-            found["store_workspace"],
             dashboard_id,
             shared_with=(
                 [s.model_dump() for s in body.shared_with] if body.shared_with is not None else None
@@ -528,16 +489,14 @@ def set_subject(
     dashboard_id: str,
     body: SubjectUpdate,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     """Contribute-tier, same as editing blocks — changing which contact/asset
     a templated dashboard is about is a content edit, not a sharing change."""
-    found = _find(current_user, workspace, dashboard_id, need="contribute")
+    found = _find(current_user, dashboard_id, need="contribute")
     try:
         dashboard = dashboards_service.set_subject(
             found["store"],
-            found["store_workspace"],
             dashboard_id,
             body.subject_id,
             by=current_user["name"],
@@ -553,12 +512,11 @@ def set_subject(
 def detach_template(
     dashboard_id: str,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id, need="edit")
+    found = _find(current_user, dashboard_id, need="edit")
     dashboard = dashboards_service.detach_template(
-        found["store"], found["store_workspace"], dashboard_id, by=current_user["name"]
+        found["store"], dashboard_id, by=current_user["name"]
     )
     if dashboard is None:
         raise HTTPException(status_code=404, detail="Dashboard not found")
@@ -570,14 +528,12 @@ def set_share_underlying_data(
     dashboard_id: str,
     body: ShareUnderlyingData,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id)
+    found = _find(current_user, dashboard_id)
     try:
         dashboard = dashboards_service.set_share_underlying_data(
             found["store"],
-            found["store_workspace"],
             dashboard_id,
             body.value,
             by=current_user["name"],
@@ -593,10 +549,9 @@ def set_share_underlying_data(
 def delete_dashboard(
     dashboard_id: str,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id, need="edit")
+    found = _find(current_user, dashboard_id, need="edit")
     if found["relation"] not in ("own", "pool"):
         raise HTTPException(
             status_code=403, detail="Only the owner or a pool admin can delete this dashboard."
@@ -604,7 +559,6 @@ def delete_dashboard(
     try:
         dashboards_service.delete_dashboard(
             found["store"],
-            found["store_workspace"],
             dashboard_id,
             current_user.get("role") == "admin",
             deleted_by=current_user["name"],
@@ -621,23 +575,21 @@ def delete_dashboard(
 def leave_dashboard(
     dashboard_id: str,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    found = _find(current_user, workspace, dashboard_id)
+    found = _find(current_user, dashboard_id)
     if found["relation"] != "shared":
         raise HTTPException(status_code=400, detail="Not a shared dashboard")
-    dashboards_service.leave_share(current_user["name"], found["store"], workspace, dashboard_id)
+    dashboards_service.leave_share(current_user["name"], found["store"], dashboard_id)
 
 
 @router.post("/shares/respond")
 def respond_to_share(
     body: ShareRespond,
     current_user: dict = Depends(_require_dashboards),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
     changed = dashboards_service.respond_to_share(
-        current_user["name"], body.owner, workspace, body.dashboard_id, body.accept
+        current_user["name"], body.owner, body.dashboard_id, body.accept
     )
     return {"ok": changed}

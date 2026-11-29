@@ -3,7 +3,7 @@
 // icon-for-nav) but only carries what the frontend actually needs.
 //
 // custom_fields is deliberately NOT declared here, unlike the other 3
-// contact-adjacent block types (linked_deals/contacts_list/linked_assets)
+// contact-adjacent block types (contacts_list/linked_assets)
 // — it genuinely reads from either contacts_service OR assets_service
 // depending on which config field is set, the same "spans more than one
 // module, owned by none" shape as nav_button/status_button. It stays a
@@ -23,15 +23,6 @@ export default {
   recordParam: 'contact',
   loadPage: () => import('./frontend/Contacts.jsx'),
   blocks: [
-    {
-      type: 'linked_deals',
-      loadComponent: () => import('./frontend/LinkedDealsBlock.jsx'),
-      icon: '🤝',
-      label: "Contact's Deals",
-      defaultLayout: { w: 12, h: 9 },
-      shape: 'list',
-      configSchema: [{ key: 'contact_id', label: 'Contact', kind: 'contact' }],
-    },
     {
       type: 'linked_assets',
       loadComponent: () => import('./frontend/LinkedAssetsBlock.jsx'),

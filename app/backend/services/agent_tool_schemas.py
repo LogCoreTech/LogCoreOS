@@ -65,7 +65,7 @@ _USER_TOOLS: list[dict] = [
             "company contacts), pets, income_range, budget_style, life_mission, "
             "core_values (list of short strings, not a single comma-separated string), "
             "key_constraints, communication_style, tone, response_language, topics_to_emphasize, "
-            "topics_to_avoid, notes, priority_order ({personal: [...], business: [...]}), "
+            "topics_to_avoid, notes, priority_order (list of categories, highest first), "
             "career_history (resume-style list: [{title, company_id, industry, education, "
             "years_experience, skills, start_date, end_date, archived}])."
         ),
@@ -76,13 +76,13 @@ _USER_TOOLS: list[dict] = [
         "description": (
             "Get the ordered life-priority categories (highest first) that weigh tasks and goals. "
             "Consult this BEFORE creating any task or goal so its category aligns with what matters "
-            "most. scope 'user' (default) = the user's priorities for the active workspace; "
-            "'household' or 'team' = the shared-pool priorities."
+            "most. scope 'user' (default) = the user's own priorities; "
+            "'household' = the shared household priorities."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "scope": {"type": "string", "enum": ["user", "household", "team"]},
+                "scope": {"type": "string", "enum": ["user", "household"]},
             },
             "required": [],
         },

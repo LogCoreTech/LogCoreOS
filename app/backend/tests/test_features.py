@@ -58,37 +58,31 @@ def test_get_effective_disabled_uses_role_map(brain):
     features_service.save_features(
         {"roles": {"member": {"finance": True}, "cleaner": {"finance": False, "notes": True}}}
     )
-    disabled = features_service.get_effective_disabled("cleaner", [], "personal")
+    disabled = features_service.get_effective_disabled("cleaner", [])
     assert "finance" in disabled
     assert "notes" not in disabled
 
 
 def test_get_effective_disabled_unknown_role_falls_back_to_member(brain):
     features_service.save_features({"roles": {"member": {"finance": False}}})
-    disabled = features_service.get_effective_disabled("does-not-exist", [], "personal")
+    disabled = features_service.get_effective_disabled("does-not-exist", [])
     assert "finance" in disabled
 
 
-def test_get_effective_disabled_workspace_keyed_dict(brain):
-    # "goals" needs to be explicitly installed here too, now that it's a
-    # real module_packages/ discovery (2026-08-28) rather than the last
-    # permanently-hardcoded core id — the same fix shape this test's own
-    # history already went through twice before ("team" on its 2026-08-25
-    # conversion, "finance" on its 2026-08-28 one): without this, the
-    # not-installed union masks "journal"/"goals" for the wrong reason,
-    # defeating the actual per-workspace-override merging this test checks.
-    # _CORE_MODULE_IDS is now empty, so there is no longer any id immune to
-    # this — every module id used in a bare test fixture needs an explicit
-    # mark_installed() from here on.
+def test_get_effective_disabled_reads_the_personal_list_of_an_old_dict(brain):
+    # Users saved before the Business workspace was removed hold
+    # {"personal": [...], "business": [...]} — only the personal list applies.
+    # Modules used in a bare test fixture need an explicit mark_installed(),
+    # or the not-installed union masks them for the wrong reason.
     from services import mod_store_service
 
     mod_store_service.mark_installed("journal", by="tester")
     mod_store_service.mark_installed("goals", by="tester")
     features_service.save_features({"roles": {"member": {}}})
     per_user = {"personal": ["journal"], "business": ["goals"]}
-    assert "journal" in features_service.get_effective_disabled("member", per_user, "personal")
-    assert "goals" in features_service.get_effective_disabled("member", per_user, "business")
-    assert "goals" not in features_service.get_effective_disabled("member", per_user, "personal")
+    disabled = features_service.get_effective_disabled("member", per_user)
+    assert "journal" in disabled
+    assert "goals" not in disabled
 
 
 # --- routers/features.py — role CRUD ---------------------------------------

@@ -20,15 +20,15 @@ def append_log_entry(log: list[dict] | None, date_str: str, status: str) -> list
     return deduped[-COMPLETION_LOG_CAP:]
 
 
-def list_tasks(user_name: str, workspace: str = "personal") -> list[dict]:
-    return read_json(tasks_path(user_name, workspace), default={"tasks": []}).get("tasks", [])
+def list_tasks(user_name: str) -> list[dict]:
+    return read_json(tasks_path(user_name), default={"tasks": []}).get("tasks", [])
 
 
-def get_task(user_name: str, task_id: str, workspace: str = "personal") -> dict | None:
-    return next((t for t in list_tasks(user_name, workspace) if t["id"] == task_id), None)
+def get_task(user_name: str, task_id: str) -> dict | None:
+    return next((t for t in list_tasks(user_name) if t["id"] == task_id), None)
 
 
-def add_task(user_name: str, task_data: dict, workspace: str = "personal") -> dict:
+def add_task(user_name: str, task_data: dict) -> dict:
     tz = ZoneInfo(get_user_timezone(user_name))
 
     due_date = task_data.get("due_date")
@@ -77,19 +77,17 @@ def add_task(user_name: str, task_data: dict, workspace: str = "personal") -> di
     if task["tags"]:
         from services.tags_service import register_tags
 
-        register_tags(user_name, workspace, task["tags"])
+        register_tags(user_name, task["tags"])
 
     def _add(data: dict) -> dict:
         data["tasks"].append(task)
         return data
 
-    update_json(tasks_path(user_name, workspace), _add, default={"tasks": []})
+    update_json(tasks_path(user_name), _add, default={"tasks": []})
     return task
 
 
-def update_task(
-    user_name: str, task_id: str, updates: dict, workspace: str = "personal"
-) -> dict | None:
+def update_task(user_name: str, task_id: str, updates: dict) -> dict | None:
     tz = ZoneInfo(get_user_timezone(user_name))
     found: dict | None = None
 
@@ -134,21 +132,19 @@ def update_task(
             if updates.get("tags"):
                 from services.tags_service import register_tags
 
-                register_tags(user_name, workspace, updates["tags"])
+                register_tags(user_name, updates["tags"])
 
             tasks[i] = {**task, **updates}
             found = tasks[i]
             break
         return data
 
-    update_json(tasks_path(user_name, workspace), _update, default={"tasks": []})
+    update_json(tasks_path(user_name), _update, default={"tasks": []})
     return found
 
 
-def delete_task(
-    user_name: str, task_id: str, workspace: str = "personal", deleted_by: str = ""
-) -> bool:
-    task = get_task(user_name, task_id, workspace)
+def delete_task(user_name: str, task_id: str, deleted_by: str = "") -> bool:
+    task = get_task(user_name, task_id)
     if task is None:
         return False
 
@@ -158,7 +154,6 @@ def delete_task(
     title, subtitle = trash_handlers.describe("task", task)
     trash_service.soft_delete(
         store_user=user_name,
-        workspace=workspace,
         module="tasks",
         record_type="task",
         original_id=task_id,
@@ -177,14 +172,10 @@ def delete_task(
         deleted = len(data["tasks"]) != original
         return data
 
-    update_json(tasks_path(user_name, workspace), _delete, default={"tasks": []})
+    update_json(tasks_path(user_name), _delete, default={"tasks": []})
     return deleted
 
 
-def list_history(
-    user_name: str, limit: int = 50, offset: int = 0, workspace: str = "personal"
-) -> list[dict]:
-    all_tasks = read_json(history_path(user_name, workspace), default={"tasks": []}).get(
-        "tasks", []
-    )
+def list_history(user_name: str, limit: int = 50, offset: int = 0) -> list[dict]:
+    all_tasks = read_json(history_path(user_name), default={"tasks": []}).get("tasks", [])
     return list(reversed(all_tasks))[offset : offset + limit]

@@ -19,7 +19,7 @@ from services.dashboard_blocks.registry import (
 
 def _find(ctx: BlockRenderCtx, asset_id: str):
     return assets_service.find_asset(
-        ctx.viewer, ctx.workspace, asset_id, ctx.is_admin, viewer_role=ctx.viewer_role
+        ctx.viewer, asset_id, ctx.is_admin, viewer_role=ctx.viewer_role
     )
 
 
@@ -43,7 +43,7 @@ def resolve_linked_tasks(ctx: BlockRenderCtx) -> BlockRenderResult:
     found = _find(ctx, asset_id)
     if found is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    all_tasks = task_service.list_tasks(found["store"], found["store_workspace"])
+    all_tasks = task_service.list_tasks(found["store"])
     linked = [t for t in all_tasks if t.get("asset_id") == asset_id]
     return BlockRenderResult(ok=True, data={"tasks": linked})
 
@@ -69,7 +69,7 @@ def resolve_my_assets_summary(ctx: BlockRenderCtx) -> BlockRenderResult:
     target = scoped_target(ctx)
     if target is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    items = assets_service.list_assets(target, ctx.workspace)
+    items = assets_service.list_assets(target)
     counts: dict[str, int] = {}
     for a in items:
         if not a.get("archived"):
@@ -102,9 +102,7 @@ def resolve_collection(ctx: BlockRenderCtx) -> BlockRenderResult:
     # resolved to the dashboard's own subject_id before this resolver ever runs (render.py).
 
     candidates = assets_service.attach_templates(
-        assets_service.list_visible(
-            ctx.viewer, ctx.workspace, is_admin=ctx.is_admin, viewer_role=ctx.viewer_role
-        )
+        assets_service.list_visible(ctx.viewer, is_admin=ctx.is_admin, viewer_role=ctx.viewer_role)
     )
     template = next(
         (a.get("_template") for a in candidates if a.get("template_id") == template_id), None

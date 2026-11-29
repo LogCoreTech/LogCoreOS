@@ -1,16 +1,15 @@
 """Contacts (CRM) core: contacts, custom fields, sharing/access resolution,
-self-contact/profile, and cross-workspace visibility. Deals + interactions
-CRUD, the pipeline/stages logic, and deal<->asset linking live in
-contacts_deals_service.py (split out 2026-09-16) and are re-exported below
+self-contact/profile, and visibility. Interactions
+CRUD lives in contacts_interactions_service.py (split out 2026-09-16) and is re-exported below
 for backward compatibility.
 
 Design mirrors finance_service / assets_service:
-- Brain-native JSON storage, per user per workspace; pool pseudo-users _household
-  (personal ws) and _team (business ws) hold shared-pool contacts.
+- Brain-native JSON storage, per user; the _household pool pseudo-user holds
+  shared-pool contacts.
 - Sharing: shared_with entries {target, access, accepted[]} on personal contacts
   (accept handshake); pool contributors {target, access} (no handshake).
   Specificity: a by-name entry overrides group/role entries. hidden_from beats
-  shares. **contribute** = log interactions + create/advance deals only, never
+  shares. **contribute** = log interactions only, never
   edit core fields / delete / reshare (enforced in the router).
 - Cross-store visibility is routed through contacts_index (disposable cache).
 - Money data on a contact card is resolved in the router against the viewer's
@@ -21,44 +20,25 @@ import re
 import uuid
 from datetime import date, datetime, timezone
 
-# Deals + interactions CRUD, the pipeline/stages logic, and deal<->asset
-# linking live in contacts_deals_service.py (split out 2026-09-16 — this file
-# had grown to ~2100 lines). Re-exported here so every existing call site
-# (mostly `from services import contacts_service` + `contacts_service.X(...)`
-# attribute access, across the router/agent tools/finance invoice service/
-# tests) keeps working unchanged — a full call-site migration would have
-# touched a couple dozen call sites across files that also use plain-contact
-# functions from this module, for no behavior change. contacts_deals_service
-# itself reaches back into THIS module (for get_contact/resolve_access/
-# _candidate_stores/_now, since a deal has no access of its own) via
-# function-local imports, so this is not a circular import.
-from services.contacts_deals_service import (  # noqa: F401
-    DEFAULT_STAGES,
+# Interactions CRUD lives in contacts_interactions_service.py (split out
+# 2026-09-16 — this file had grown to ~2100 lines). Re-exported here so every
+# existing call site (mostly `from services import contacts_service` +
+# `contacts_service.X(...)` attribute access, across the router/agent
+# tools/tests) keeps working unchanged. contacts_interactions_service itself
+# reaches back into THIS module (for _now) via a function-local import, so
+# this is not a circular import.
+from services.contacts_interactions_service import (  # noqa: F401
     INTERACTION_TYPES,
-    _list_deals,
     _list_interactions,
-    _save_deals,
     _save_interactions,
-    _validate_deal,
-    add_deal,
     add_interaction,
-    delete_deal,
     delete_interaction,
-    find_deal,
-    get_pipeline,
-    is_won,
-    link_asset,
-    list_deals,
     list_interactions,
-    set_pipeline,
-    unlink_asset,
-    update_deal,
     update_interaction,
 )
 from services.file_service import contact_fields_path, contacts_path, read_json, write_json
 
 POOL_HOUSEHOLD = "_household"
-POOL_TEAM = "_team"
 
 CONTACT_TYPES = {"person", "company"}
 FIELD_TYPES = {"text", "number", "date", "boolean", "select"}
@@ -112,7 +92,6 @@ _PRIVATE_LONG_FIELDS = {
     "topics_to_avoid",
 }
 _PRIVATE_FIELDS = _PRIVATE_SHORT_FIELDS | _PRIVATE_LONG_FIELDS
-_PROFILE_WORKSPACES = ("personal", "business")
 
 # Short fields validated as plain trimmed/capped strings via the generic loop
 # in _validate_contact — every _BASIC_SHORT_FIELDS/_PRIVATE_SHORT_FIELDS entry
@@ -181,11 +160,11 @@ def _now() -> str:
 
 
 def is_pool(store_user: str) -> bool:
-    return store_user in (POOL_HOUSEHOLD, POOL_TEAM)
+    return store_user == POOL_HOUSEHOLD
 
 
-def pool_for(workspace: str) -> str:
-    return POOL_TEAM if workspace == "business" else POOL_HOUSEHOLD
+def pool_for() -> str:
+    return POOL_HOUSEHOLD
 
 
 # ---------------------------------------------------------------------------
@@ -193,27 +172,25 @@ def pool_for(workspace: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def list_contacts(store_user: str, workspace: str) -> list[dict]:
-    return read_json(contacts_path(store_user, workspace), default={"contacts": []}).get(
-        "contacts", []
-    )
+def list_contacts(store_user: str) -> list[dict]:
+    return read_json(contacts_path(store_user), default={"contacts": []}).get("contacts", [])
 
 
-def _save_contacts(store_user: str, workspace: str, contacts: list[dict]) -> None:
-    write_json(contacts_path(store_user, workspace), {"contacts": contacts})
+def _save_contacts(store_user: str, contacts: list[dict]) -> None:
+    write_json(contacts_path(store_user), {"contacts": contacts})
 
 
-# _list_interactions / _save_interactions / _list_deals / _save_deals now
-# live in contacts_deals_service.py (imported above) — delete_contact(),
+# _list_interactions / _save_interactions now live in
+# contacts_interactions_service.py (imported above) — delete_contact(),
 # transfer_ownership(), and the follow-up sweep below still call them
-# directly to cascade/move/scan a contact's interactions + deals.
+# directly to cascade/move/scan a contact's interactions.
 
 
-def get_contact(store_user: str, workspace: str, contact_id: str) -> dict | None:
-    return next((c for c in list_contacts(store_user, workspace) if c["id"] == contact_id), None)
+def get_contact(store_user: str, contact_id: str) -> dict | None:
+    return next((c for c in list_contacts(store_user) if c["id"] == contact_id), None)
 
 
-def _mutate_contact(store_user: str, workspace: str, contact_id: str, mutator) -> dict | None:
+def _mutate_contact(store_user: str, contact_id: str, mutator) -> dict | None:
     """Atomic find-by-id-and-mutate for a single contact row — used wherever a
     write follows shortly after another write to the same shared pool file
     (self-contact onboarding is now exactly that, once self-contacts live in
@@ -235,26 +212,25 @@ def _mutate_contact(store_user: str, workspace: str, contact_id: str, mutator) -
             break
         return {"contacts": contacts}
 
-    update_json(contacts_path(store_user, workspace), _apply, default={"contacts": []})
+    update_json(contacts_path(store_user), _apply, default={"contacts": []})
     return result.get("contact")
 
 
 # ---------------------------------------------------------------------------
 # Self-contact — the user's own Contact record IS their profile. Physically
-# always stored in the HOUSEHOLD POOL (forced-on cross_workspace, survives
-# account deletion for free — see release_self_contact()), resolved/editable
-# from both workspaces regardless of which one is currently active.
+# always stored in the HOUSEHOLD POOL (survives account deletion for free —
+# see release_self_contact()).
 # ---------------------------------------------------------------------------
 
 
 def get_self_contact(user_name: str, create_if_missing: bool = False) -> dict | None:
     """A self-contact always physically lives in the household pool now (2026-
-    08-17) — forced-always-on cross-workspace visibility, and survives account
-    deletion for free since deleting a user's own Brain folder never touches
-    _household's store. See create_self_contact() and release_self_contact()."""
+    08-17) and survives account deletion for free since deleting a user's own
+    Brain folder never touches _household's store. See create_self_contact() and release_self_contact().
+    """
     if is_pool(user_name):
         return None
-    for c in list_contacts(POOL_HOUSEHOLD, "personal"):
+    for c in list_contacts(POOL_HOUSEHOLD):
         if c.get("self_of") == user_name:
             return c
     return create_self_contact(user_name) if create_if_missing else None
@@ -269,20 +245,16 @@ def create_self_contact(
         return existing
     contact = create_contact(
         POOL_HOUSEHOLD,
-        "personal",
-        {"type": "person", "name": display_name or user_name, "cross_workspace": True},
+        {"type": "person", "name": display_name or user_name},
         created_by=user_name,
     )
     contact = (
-        _mutate_contact(
-            POOL_HOUSEHOLD, "personal", contact["id"], lambda c: {**c, "self_of": user_name}
-        )
+        _mutate_contact(POOL_HOUSEHOLD, contact["id"], lambda c: {**c, "self_of": user_name})
         or contact
     )
     if occupation:
         contact = (
-            update_contact(POOL_HOUSEHOLD, "personal", contact["id"], {"occupation": occupation})
-            or contact
+            update_contact(POOL_HOUSEHOLD, contact["id"], {"occupation": occupation}) or contact
         )
     return contact
 
@@ -315,7 +287,6 @@ def link_self_contact(contact_id: str, user_name: str) -> dict:
             updated = {
                 **c,
                 "self_of": user_name,
-                "cross_workspace": True,
                 "type": "person",
                 "contributors": downgraded,
                 "updated_at": _now(),
@@ -325,7 +296,7 @@ def link_self_contact(contact_id: str, user_name: str) -> dict:
             return {"contacts": contacts}
         raise ValueError("Selected contact not found")
 
-    update_json(contacts_path(POOL_HOUSEHOLD, "personal"), _apply, default={"contacts": []})
+    update_json(contacts_path(POOL_HOUSEHOLD), _apply, default={"contacts": []})
     return outcome["contact"]
 
 
@@ -334,16 +305,15 @@ def release_self_contact(user_name: str) -> None:
     its own (it lives in the household pool, untouched by deleting their own
     Brain folder) — this just clears self_of so it becomes an ordinary,
     unlinked household contact. Owner's explicit choice: no "former user"
-    marker, cross_workspace stays True (least-surprise; it just stays visible
-    from both pools like it always was). No-op if the user never had one."""
+    marker. No-op if the user never had one."""
     contact = get_self_contact(user_name)
     if contact is None:
         return
-    _mutate_contact(POOL_HOUSEHOLD, "personal", contact["id"], lambda c: {**c, "self_of": None})
+    _mutate_contact(POOL_HOUSEHOLD, contact["id"], lambda c: {**c, "self_of": None})
 
 
 # ---------------------------------------------------------------------------
-# Custom field definitions (instance-level, admin-managed) + pipeline
+# Custom field definitions (instance-level, admin-managed)
 # ---------------------------------------------------------------------------
 
 
@@ -422,10 +392,6 @@ def _validate_custom(custom) -> dict:
         else:
             out[key] = str(val)[:2000]
     return out
-
-
-# get_pipeline / set_pipeline now live in contacts_deals_service.py (imported
-# above); _validate_deal() there calls get_pipeline() directly.
 
 
 # ---------------------------------------------------------------------------
@@ -688,8 +654,6 @@ def _validate_contact(data: dict, partial: bool = False) -> dict:
             out[key] = (data.get(key) or "").strip()[:2000]
     if data.get("priority_order") is not None:
         out["priority_order"] = _validate_priority_order(data.get("priority_order"))
-    if "cross_workspace" in data:
-        out["cross_workspace"] = bool(data.get("cross_workspace"))
     if "hidden_sections" in data:
         out["hidden_sections"] = _validate_hidden_sections(data.get("hidden_sections"))
     return out
@@ -707,18 +671,15 @@ def _validate_number(value, field: str, lo: float, hi: float):
     return num
 
 
-def _validate_priority_order(value) -> dict:
-    if not isinstance(value, dict):
-        raise ValueError("priority_order must be an object with personal/business keys")
-    cleaned: dict = {}
-    for ws in _PROFILE_WORKSPACES:
-        if ws not in value:
-            continue
-        items = value[ws]
-        if not isinstance(items, list):
-            raise ValueError(f"priority_order.{ws} must be a list")
-        cleaned[ws] = [str(x).strip()[:50] for x in items if str(x).strip()][:20]
-    return cleaned
+def _validate_priority_order(value) -> list[str]:
+    """A person's life-priority categories, highest first. Older clients (and
+    older stored contacts) used {personal: [...], business: [...]}; only the
+    personal list survives, since the Business workspace was removed."""
+    if isinstance(value, dict):
+        value = value.get("personal", [])
+    if not isinstance(value, list):
+        raise ValueError("priority_order must be a list")
+    return [str(x).strip()[:50] for x in value if str(x).strip()][:20]
 
 
 # ---------------------------------------------------------------------------
@@ -726,12 +687,10 @@ def _validate_priority_order(value) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _entry_matches(entry: dict, viewer: str, viewer_role: str, workspace: str) -> bool:
+def _entry_matches(entry: dict, viewer: str, viewer_role: str) -> bool:
     target = entry.get("target") or ""
     if target == viewer:
         return True
-    if target == "team":
-        return workspace == "business"
     if target == "household":
         return True
     if target.startswith("role:"):
@@ -757,12 +716,7 @@ def _rung_access(entries: list[dict]) -> str | None:
 
 
 def resolve_access(
-    viewer: str,
-    viewer_role: str,
-    is_admin: bool,
-    store_user: str,
-    contact: dict,
-    workspace: str = "personal",
+    viewer: str, viewer_role: str, is_admin: bool, store_user: str, contact: dict
 ) -> str | None:
     """access ∈ {edit, contribute, read, None}. By-name overrides group entries;
     hidden_from beats shares (except owner / pool admin)."""
@@ -791,9 +745,7 @@ def resolve_access(
         if contact.get("created_by") == viewer:
             return "edit"
         entries = [
-            e
-            for e in (contact.get("contributors") or [])
-            if _entry_matches(e, viewer, viewer_role, workspace)
+            e for e in (contact.get("contributors") or []) if _entry_matches(e, viewer, viewer_role)
         ]
         by_name = [e for e in entries if e.get("target") == viewer]
         group = [e for e in entries if e.get("target") != viewer]
@@ -806,7 +758,7 @@ def resolve_access(
     entries = [
         e
         for e in (contact.get("shared_with") or [])
-        if _entry_matches(e, viewer, viewer_role, workspace) and _entry_accepted(e, viewer)
+        if _entry_matches(e, viewer, viewer_role) and _entry_accepted(e, viewer)
     ]
     by_name = [e for e in entries if e.get("target") == viewer]
     group = [e for e in entries if e.get("target") != viewer]
@@ -857,12 +809,10 @@ def annotate(contact: dict, store_user: str, viewer: str, access: str) -> dict:
         # Without this exception, every user's own contact would show a
         # spurious "🏠 Household" ownership badge on their OWN view of it
         # (2026-08-17 fix) — a non-owner viewer still correctly sees the
-        # household/team badge below, which is accurate: from their
+        # household badge below, which is accurate: from their
         # perspective it genuinely is a shared pool record.
         if store_user == POOL_HOUSEHOLD:
             out["_owner"] = "household"
-        elif store_user == POOL_TEAM:
-            out["_owner"] = "team"
         elif store_user != viewer:
             out["_owner"] = store_user
     out["_access"] = access
@@ -887,87 +837,24 @@ def store_for_annotated(contact: dict, viewer: str) -> str:
     owner = contact.get("_owner")
     if owner == "household":
         return POOL_HOUSEHOLD
-    if owner == "team":
-        return POOL_TEAM
     return owner or viewer
 
 
-def effective_workspace(store_user: str, contact: dict, workspace: str) -> str:
-    """Resolve a (possibly cross_workspace-visible) contact's TRUE physical
-    home store — the workspace whose file it's actually saved in — so a
-    write/interaction/deal made from the "wrong" tab lands on the same real
-    record instead of silently fragmenting into an invisible parallel one.
-
-    Self-contacts are always anchored to "personal" (their forced-on
-    cross-workspace pool home). Any other cross_workspace contact is resolved
-    by checking which of the two workspace files actually holds this id —
-    ordinary (non-cross_workspace) contacts return the ambient `workspace`
-    unchanged, exactly like every call site did before this existed."""
-    if contact.get("self_of"):
-        return "personal"
-    if not contact.get("cross_workspace"):
-        return workspace
-    if get_contact(store_user, workspace, contact.get("id", "")):
-        return workspace
-    other = "business" if workspace == "personal" else "personal"
-    if get_contact(store_user, other, contact.get("id", "")):
-        return other
-    return workspace
-
-
-def _candidate_stores(viewer: str, viewer_role: str, workspace: str) -> list[tuple[str, str]]:
-    """(store_user, store_workspace) pairs worth scanning for `viewer`, who is
-    currently looking from `workspace`. Always includes the viewer's own
-    store and the active pool at the ambient workspace (today's behavior,
-    unchanged, listed first so the common case never pays for the
-    cross-workspace additions below it) plus three cross-workspace additions
-    — the viewer's own OPPOSITE-workspace store, the opposite workspace's
-    pool, and anyone sharing an opposite-workspace contact with this viewer.
-    Every entry from the three additions only ever surfaces a record
-    explicitly flagged `cross_workspace: True` (self-contacts included, via
-    their forced-on flag) — filtered by the caller, same as every entry here
-    still needs its own resolve_access() check regardless of how it got
-    added to this list. Deliberately reuses the existing sharers_for() index
-    for BOTH workspaces rather than a second dedicated cross-workspace index
-    — at this app's self-hosted family/small-team scale the extra per-owner
-    contact-list scan the reuse costs is cheaper than a second index file,
-    its own reindex triggers, and its own boot-warm hook would be worth."""
+def _candidate_stores(viewer: str, viewer_role: str) -> list[str]:
+    """Stores worth scanning for `viewer`: their own, the household pool, and
+    anyone sharing a contact with them. Every contact found still needs its
+    own resolve_access() check regardless of how its store got on this list."""
     from services.contacts_index import sharers_for
 
-    other_ws = "business" if workspace == "personal" else "personal"
-    stores: list[tuple[str, str]] = [
-        (viewer, workspace),
-        (pool_for(workspace), workspace),
-        (viewer, other_ws),
-        (pool_for(other_ws), other_ws),
-    ]
-    seen = set(stores)
-    for store_user in sharers_for(viewer, viewer_role, workspace):
-        pair = (store_user, workspace)
-        if pair not in seen:
-            stores.append(pair)
-            seen.add(pair)
-    for store_user in sharers_for(viewer, viewer_role, other_ws):
-        pair = (store_user, other_ws)
-        if pair not in seen:
-            stores.append(pair)
-            seen.add(pair)
+    stores = [viewer, pool_for()]
+    for store_user in sharers_for(viewer, viewer_role):
+        if store_user not in stores:
+            stores.append(store_user)
     return stores
 
 
-def _cross_workspace_visible(contact: dict, store_ws: str, workspace: str) -> bool:
-    """Only ever True for a native (store_ws == workspace) scan, or a
-    record explicitly opted into cross-workspace visibility (self-contacts
-    count — self_of implies a permanently-forced cross_workspace, checked
-    directly here as defense-in-depth in case that invariant is ever
-    violated elsewhere)."""
-    if store_ws == workspace:
-        return True
-    return bool(contact.get("cross_workspace") or contact.get("self_of"))
-
-
 def list_visible_contacts(
-    viewer: str, viewer_role: str, is_admin: bool, workspace: str, include_archived: bool = False
+    viewer: str, viewer_role: str, is_admin: bool, include_archived: bool = False
 ) -> list[dict]:
     # Side-effect only, matching pre-2026-08-17 behavior — ensures the
     # viewer's own self-contact exists so the general pool scan below picks
@@ -977,15 +864,13 @@ def list_visible_contacts(
     get_self_contact(viewer, create_if_missing=True)
     results = []
     seen_ids: set[str] = set()
-    for store_user, store_ws in _candidate_stores(viewer, viewer_role, workspace):
-        for contact in list_contacts(store_user, store_ws):
+    for store_user in _candidate_stores(viewer, viewer_role):
+        for contact in list_contacts(store_user):
             if contact["id"] in seen_ids:
                 continue
             if contact.get("archived") and not include_archived:
                 continue
-            if not _cross_workspace_visible(contact, store_ws, workspace):
-                continue
-            access = resolve_access(viewer, viewer_role, is_admin, store_user, contact, store_ws)
+            access = resolve_access(viewer, viewer_role, is_admin, store_user, contact)
             if not access:
                 continue
             results.append(annotate(contact, store_user, viewer, access))
@@ -994,21 +879,17 @@ def list_visible_contacts(
 
 
 def find_contact(
-    viewer: str, viewer_role: str, is_admin: bool, workspace: str, contact_id: str
+    viewer: str, viewer_role: str, is_admin: bool, contact_id: str
 ) -> tuple[str, dict, str] | None:
     """Returns (store_user, contact, access) or None. Contact ids are unique
     per record, so once found in any candidate store that's THE record —
-    matching every candidate pair the same general way, no self-contact
-    special case needed (self-contacts are reached via the native pool scan
-    when workspace == "personal", or the opposite-pool scan otherwise, same
-    as any other forced-cross_workspace pool record)."""
-    for store_user, store_ws in _candidate_stores(viewer, viewer_role, workspace):
-        contact = get_contact(store_user, store_ws, contact_id)
+    matching every candidate store the same general way, no self-contact
+    special case needed (self-contacts are reached via the household pool scan)."""
+    for store_user in _candidate_stores(viewer, viewer_role):
+        contact = get_contact(store_user, contact_id)
         if contact is None:
             continue
-        if not _cross_workspace_visible(contact, store_ws, workspace):
-            return None
-        access = resolve_access(viewer, viewer_role, is_admin, store_user, contact, store_ws)
+        access = resolve_access(viewer, viewer_role, is_admin, store_user, contact)
         if not access:
             return None
         # Defense-in-depth: strip here too (not just in annotate()) so a
@@ -1025,7 +906,7 @@ def find_contact(
 # ---------------------------------------------------------------------------
 
 
-def create_contact(store_user: str, workspace: str, data: dict, created_by: str) -> dict:
+def create_contact(store_user: str, data: dict, created_by: str) -> dict:
     """Atomic append via update_json() — not a plain list_contacts()+
     _save_contacts() two-step. Every user's self-contact now appends to the
     same shared household-pool file instead of their own (2026-08-17), so two
@@ -1057,7 +938,6 @@ def create_contact(store_user: str, workspace: str, data: dict, created_by: str)
         "core_values": [],
         "hidden_sections": [],
         "photo_ext": None,
-        "cross_workspace": False,
         "archived": False,
         "created_by": created_by,
         "created_at": _now(),
@@ -1070,18 +950,18 @@ def create_contact(store_user: str, workspace: str, data: dict, created_by: str)
         contacts.append(contact)
         return {"contacts": contacts}
 
-    update_json(contacts_path(store_user, workspace), _append, default={"contacts": []})
+    update_json(contacts_path(store_user), _append, default={"contacts": []})
 
     if contact["tags"]:
         from services.tags_service import register_tags
 
-        register_tags(store_user, workspace, contact["tags"])
+        register_tags(store_user, contact["tags"])
 
     return contact
 
 
 def update_contact(
-    store_user: str, workspace: str, contact_id: str, updates: dict, *, viewer: str | None = None
+    store_user: str, contact_id: str, updates: dict, *, viewer: str | None = None
 ) -> dict | None:
     """`viewer` is optional and only matters when it differs from `store_user`
     (an edit-level sharee patching someone else's contact) — private fields
@@ -1098,7 +978,7 @@ def update_contact(
     never successfully update their own health/schedule/AI-preference fields
     via /contacts/me once self-contacts moved into the pool)."""
     if viewer is not None and viewer != store_user:
-        existing = get_contact(store_user, workspace, contact_id)
+        existing = get_contact(store_user, contact_id)
         if not (existing and existing.get("self_of") == viewer):
             # `hidden_sections` rides along with _PRIVATE_FIELDS here — same
             # "only the record's own owner" rule (2026-08-18): nobody else
@@ -1110,7 +990,7 @@ def update_contact(
                 if k not in _PRIVATE_FIELDS and k != "hidden_sections"
             }
     fields = _validate_contact(updates, partial=True)
-    contacts = list_contacts(store_user, workspace)
+    contacts = list_contacts(store_user)
     for i, c in enumerate(contacts):
         if c["id"] != contact_id:
             continue
@@ -1118,19 +998,19 @@ def update_contact(
             raise ValueError("A user's own contact must stay a person")
         fields["updated_at"] = _now()
         contacts[i] = {**c, **fields}
-        _save_contacts(store_user, workspace, contacts)
+        _save_contacts(store_user, contacts)
 
         if fields.get("tags"):
             from services.tags_service import register_tags
 
-            register_tags(store_user, workspace, fields["tags"])
+            register_tags(store_user, fields["tags"])
 
         return contacts[i]
     return None
 
 
-def set_archived(store_user: str, workspace: str, contact_id: str, archived: bool) -> dict | None:
-    contacts = list_contacts(store_user, workspace)
+def set_archived(store_user: str, contact_id: str, archived: bool) -> dict | None:
+    contacts = list_contacts(store_user)
     for i, c in enumerate(contacts):
         if c["id"] != contact_id:
             continue
@@ -1139,52 +1019,52 @@ def set_archived(store_user: str, workspace: str, contact_id: str, archived: boo
         c["archived"] = bool(archived)
         c["updated_at"] = _now()
         contacts[i] = c
-        _save_contacts(store_user, workspace, contacts)
+        _save_contacts(store_user, contacts)
         return c
     return None
 
 
-def set_contact_photo(store_user: str, workspace: str, contact_id: str, ext: str) -> dict | None:
+def set_contact_photo(store_user: str, contact_id: str, ext: str) -> dict | None:
     """Record the uploaded photo's extension on the contact. The router owns
     writing/deleting the actual file — this just keeps the pointer in sync,
     clearing out an old file of a different extension if one exists."""
     from services.file_service import contact_photo_path
 
-    contacts = list_contacts(store_user, workspace)
+    contacts = list_contacts(store_user)
     for i, c in enumerate(contacts):
         if c["id"] != contact_id:
             continue
         old_ext = c.get("photo_ext")
         if old_ext and old_ext != ext:
-            contact_photo_path(store_user, workspace, contact_id, old_ext).unlink(missing_ok=True)
+            contact_photo_path(store_user, contact_id, old_ext).unlink(missing_ok=True)
         c["photo_ext"] = ext
         c["updated_at"] = _now()
         contacts[i] = c
-        _save_contacts(store_user, workspace, contacts)
+        _save_contacts(store_user, contacts)
         return c
     return None
 
 
-def clear_contact_photo(store_user: str, workspace: str, contact_id: str) -> dict | None:
+def clear_contact_photo(store_user: str, contact_id: str) -> dict | None:
     from services.file_service import contact_photo_path
 
-    contacts = list_contacts(store_user, workspace)
+    contacts = list_contacts(store_user)
     for i, c in enumerate(contacts):
         if c["id"] != contact_id:
             continue
         ext = c.get("photo_ext")
         if ext:
-            contact_photo_path(store_user, workspace, contact_id, ext).unlink(missing_ok=True)
+            contact_photo_path(store_user, contact_id, ext).unlink(missing_ok=True)
         c["photo_ext"] = None
         c["updated_at"] = _now()
         contacts[i] = c
-        _save_contacts(store_user, workspace, contacts)
+        _save_contacts(store_user, contacts)
         return c
     return None
 
 
-def delete_contact(store_user: str, workspace: str, contact_id: str, deleted_by: str = "") -> bool:
-    contacts = list_contacts(store_user, workspace)
+def delete_contact(store_user: str, contact_id: str, deleted_by: str = "") -> bool:
+    contacts = list_contacts(store_user)
     target = next((c for c in contacts if c["id"] == contact_id), None)
     if target is None:
         return False
@@ -1196,33 +1076,28 @@ def delete_contact(store_user: str, workspace: str, contact_id: str, deleted_by:
     from module_packages.contacts.backend import trash_handlers
     from services import trash_service
 
-    # Interactions/deals stay hard-deleted (2026-09-05 owner decision — no
+    # Interactions stay hard-deleted (2026-09-05 owner decision — no
     # independent restore UX, access fully inherited from the parent
     # contact) — snapshotted into the payload ONLY so the Trash preview and
     # a restore's response can plainly say this history is gone, not so
     # they can be brought back.
     trashed_interactions = [
-        x for x in _list_interactions(store_user, workspace) if x.get("contact_id") == contact_id
-    ]
-    trashed_deals = [
-        d for d in _list_deals(store_user, workspace) if d.get("contact_id") == contact_id
+        x for x in _list_interactions(store_user) if x.get("contact_id") == contact_id
     ]
     payload = {
         **target,
         "_trashed_interactions": trashed_interactions,
-        "_trashed_deals": trashed_deals,
     }
 
     move_path = None
     if target.get("photo_ext"):
         from services.file_service import contact_photo_path
 
-        move_path = contact_photo_path(store_user, workspace, contact_id, target["photo_ext"])
+        move_path = contact_photo_path(store_user, contact_id, target["photo_ext"])
 
     title, subtitle = trash_handlers.describe("contact", payload)
     trash_service.soft_delete(
         store_user=store_user,
-        workspace=workspace,
         module="contacts",
         record_type="contact",
         original_id=contact_id,
@@ -1234,14 +1109,10 @@ def delete_contact(store_user: str, workspace: str, contact_id: str, deleted_by:
     )
 
     remaining = [c for c in contacts if c["id"] != contact_id]
-    _save_contacts(store_user, workspace, remaining)
-    # Cascade delete this contact's interactions + deals in the same store.
-    ints = [
-        x for x in _list_interactions(store_user, workspace) if x.get("contact_id") != contact_id
-    ]
-    _save_interactions(store_user, workspace, ints)
-    deals = [d for d in _list_deals(store_user, workspace) if d.get("contact_id") != contact_id]
-    _save_deals(store_user, workspace, deals)
+    _save_contacts(store_user, remaining)
+    # Cascade delete this contact's interactions in the same store.
+    ints = [x for x in _list_interactions(store_user) if x.get("contact_id") != contact_id]
+    _save_interactions(store_user, ints)
     # Strip any dangling affiliation back-references within the SAME store
     # (v1 scope — affiliation linking requires edit on both ends, so both
     # sides usually live in a store this function can already see; cross-
@@ -1254,7 +1125,7 @@ def delete_contact(store_user: str, workspace: str, contact_id: str, deleted_by:
             c["affiliated_contact_ids"] = [i for i in ids if i != contact_id]
             changed = True
     if changed:
-        _save_contacts(store_user, workspace, remaining)
+        _save_contacts(store_user, remaining)
 
     # Self-contacts live in the household pool now, so an affiliation between
     # a self-contact and an ordinary contact routinely spans two different
@@ -1262,8 +1133,8 @@ def delete_contact(store_user: str, workspace: str, contact_id: str, deleted_by:
     # reference on the OTHER user's self-contact whenever the ordinary side
     # gets deleted from its own store. Not a fully general N-store sweep,
     # just the one additional store this specific new cross-store case needs.
-    if not (store_user == POOL_HOUSEHOLD and workspace == "personal"):
-        household_contacts = list_contacts(POOL_HOUSEHOLD, "personal")
+    if store_user != POOL_HOUSEHOLD:
+        household_contacts = list_contacts(POOL_HOUSEHOLD)
         household_changed = False
         for c in household_contacts:
             ids = c.get("affiliated_contact_ids") or []
@@ -1271,30 +1142,28 @@ def delete_contact(store_user: str, workspace: str, contact_id: str, deleted_by:
                 c["affiliated_contact_ids"] = [i for i in ids if i != contact_id]
                 household_changed = True
         if household_changed:
-            _save_contacts(POOL_HOUSEHOLD, "personal", household_contacts)
+            _save_contacts(POOL_HOUSEHOLD, household_contacts)
 
     return True
 
 
-def transfer_ownership(
-    store_user: str, workspace: str, contact_id: str, *, new_owner: str, by: str = ""
-) -> dict:
-    """Move a contact (+ its interactions/deals, which live in separate flat
-    per-store files) to another store — a named user's store in the SAME
-    workspace, or that workspace's pool.
+def transfer_ownership(store_user: str, contact_id: str, *, new_owner: str, by: str = "") -> dict:
+    """Move a contact (+ its interactions, which live in a separate flat
+    per-store files) to another store — a named user's store, or the
+    household pool.
 
     Unlike a pool-conversion-style move, share fields are preserved: for a
     named-user destination shared_with/contributors/hidden_from carry over
     unchanged. For a pool destination, each shared_with entry is converted to
     an equivalent contributors entry — pool contacts never read shared_with.
     """
-    contacts = list_contacts(store_user, workspace)
+    contacts = list_contacts(store_user)
     contact = next((c for c in contacts if c["id"] == contact_id), None)
     if contact is None:
         raise ValueError("Contact not found")
     if contact.get("self_of"):
         raise ValueError("A user's own contact can't be transferred")
-    _save_contacts(store_user, workspace, [c for c in contacts if c["id"] != contact_id])
+    _save_contacts(store_user, [c for c in contacts if c["id"] != contact_id])
 
     dest_is_pool = is_pool(new_owner)
     if dest_is_pool:
@@ -1304,27 +1173,16 @@ def transfer_ownership(
         contact["contributors"] = converted
         contact["shared_with"] = []
 
-    dest_contacts = list_contacts(new_owner, workspace)
+    dest_contacts = list_contacts(new_owner)
     dest_contacts.append(contact)
-    _save_contacts(new_owner, workspace, dest_contacts)
+    _save_contacts(new_owner, dest_contacts)
 
-    src_ints = _list_interactions(store_user, workspace)
+    src_ints = _list_interactions(store_user)
     moving_ints = [x for x in src_ints if x.get("contact_id") == contact_id]
     if moving_ints:
-        _save_interactions(
-            store_user, workspace, [x for x in src_ints if x.get("contact_id") != contact_id]
-        )
-        dest_ints = _list_interactions(new_owner, workspace)
-        _save_interactions(new_owner, workspace, dest_ints + moving_ints)
-
-    src_deals = _list_deals(store_user, workspace)
-    moving_deals = [d for d in src_deals if d.get("contact_id") == contact_id]
-    if moving_deals:
-        _save_deals(
-            store_user, workspace, [d for d in src_deals if d.get("contact_id") != contact_id]
-        )
-        dest_deals = _list_deals(new_owner, workspace)
-        _save_deals(new_owner, workspace, dest_deals + moving_deals)
+        _save_interactions(store_user, [x for x in src_ints if x.get("contact_id") != contact_id])
+        dest_ints = _list_interactions(new_owner)
+        _save_interactions(new_owner, dest_ints + moving_ints)
 
     from services.contacts_index import reindex_owner
 
@@ -1338,68 +1196,63 @@ def transfer_ownership(
 # ---------------------------------------------------------------------------
 # Affiliations — general bidirectional Contact<->Contact links (family,
 # company<->person, etc.). A flat symmetric id list, maintained on both ends
-# via this dedicated mutation — mirrors the Deal<->Asset linked_asset_ids
-# pointer + dedicated-mutation precedent. Never part of the general
+# via this dedicated mutation. Never part of the general
 # ContactUpdate PATCH. v1 scope: both contacts must resolve to `edit` for the
 # acting viewer — cross-owner linking is out of scope (raises ValueError).
 # ---------------------------------------------------------------------------
 
 
 def link_affiliation(
-    viewer: str, viewer_role: str, is_admin: bool, workspace: str, contact_id: str, other_id: str
+    viewer: str, viewer_role: str, is_admin: bool, contact_id: str, other_id: str
 ) -> tuple[dict, dict]:
     if contact_id == other_id:
         raise ValueError("A contact can't be affiliated with itself")
-    a = find_contact(viewer, viewer_role, is_admin, workspace, contact_id)
-    b = find_contact(viewer, viewer_role, is_admin, workspace, other_id)
+    a = find_contact(viewer, viewer_role, is_admin, contact_id)
+    b = find_contact(viewer, viewer_role, is_admin, other_id)
     if a is None or b is None:
         raise ValueError("Contact not found")
     store_a, contact_a, access_a = a
     store_b, contact_b, access_b = b
     if access_a != "edit" or access_b != "edit":
         raise ValueError("You need edit access to both contacts to link them")
-    ws_a = effective_workspace(store_a, contact_a, workspace)
-    ws_b = effective_workspace(store_b, contact_b, workspace)
     ids_a = list(contact_a.get("affiliated_contact_ids") or [])
     if other_id not in ids_a:
         ids_a.append(other_id)
     ids_b = list(contact_b.get("affiliated_contact_ids") or [])
     if contact_id not in ids_b:
         ids_b.append(contact_id)
-    updated_a = _set_affiliations(store_a, ws_a, contact_id, ids_a)
-    updated_b = _set_affiliations(store_b, ws_b, other_id, ids_b)
+    updated_a = _set_affiliations(store_a, contact_id, ids_a)
+    updated_b = _set_affiliations(store_b, other_id, ids_b)
     return updated_a, updated_b
 
 
 def unlink_affiliation(
-    viewer: str, viewer_role: str, is_admin: bool, workspace: str, contact_id: str, other_id: str
+    viewer: str, viewer_role: str, is_admin: bool, contact_id: str, other_id: str
 ) -> tuple[dict, dict]:
-    a = find_contact(viewer, viewer_role, is_admin, workspace, contact_id)
-    b = find_contact(viewer, viewer_role, is_admin, workspace, other_id)
+    a = find_contact(viewer, viewer_role, is_admin, contact_id)
+    b = find_contact(viewer, viewer_role, is_admin, other_id)
     if a is None or b is None:
         raise ValueError("Contact not found")
     store_a, contact_a, access_a = a
     store_b, contact_b, access_b = b
     if access_a != "edit" or access_b != "edit":
         raise ValueError("You need edit access to both contacts to unlink them")
-    ws_a = effective_workspace(store_a, contact_a, workspace)
-    ws_b = effective_workspace(store_b, contact_b, workspace)
     ids_a = [i for i in (contact_a.get("affiliated_contact_ids") or []) if i != other_id]
     ids_b = [i for i in (contact_b.get("affiliated_contact_ids") or []) if i != contact_id]
-    updated_a = _set_affiliations(store_a, ws_a, contact_id, ids_a)
-    updated_b = _set_affiliations(store_b, ws_b, other_id, ids_b)
+    updated_a = _set_affiliations(store_a, contact_id, ids_a)
+    updated_b = _set_affiliations(store_b, other_id, ids_b)
     return updated_a, updated_b
 
 
-def _set_affiliations(store_user: str, workspace: str, contact_id: str, ids: list[str]) -> dict:
-    contacts = list_contacts(store_user, workspace)
+def _set_affiliations(store_user: str, contact_id: str, ids: list[str]) -> dict:
+    contacts = list_contacts(store_user)
     for i, c in enumerate(contacts):
         if c["id"] != contact_id:
             continue
         c["affiliated_contact_ids"] = ids
         c["updated_at"] = _now()
         contacts[i] = c
-        _save_contacts(store_user, workspace, contacts)
+        _save_contacts(store_user, contacts)
         return c
     raise ValueError("Contact not found")
 
@@ -1409,12 +1262,12 @@ def strip_user_references(user_name: str) -> None:
     across every OTHER store (real users + pools)."""
     from services import auth_service
 
-    stores = [(u["name"], ws) for u in auth_service.list_users() for ws in ("personal", "business")]
-    stores += [(POOL_HOUSEHOLD, "personal"), (POOL_TEAM, "business")]
-    for store_user, workspace in stores:
+    stores = [u["name"] for u in auth_service.list_users()]
+    stores += [POOL_HOUSEHOLD]
+    for store_user in stores:
         if store_user == user_name:
             continue
-        contacts = list_contacts(store_user, workspace)
+        contacts = list_contacts(store_user)
         changed = False
         for c in contacts:
             kept = []
@@ -1440,7 +1293,7 @@ def strip_user_references(user_name: str) -> None:
                 c["hidden_from"] = [h for h in hidden if h != user_name]
                 changed = True
         if changed:
-            _save_contacts(store_user, workspace, contacts)
+            _save_contacts(store_user, contacts)
 
 
 def resolve_target_users(target: str) -> list[str]:
@@ -1451,8 +1304,6 @@ def resolve_target_users(target: str) -> list[str]:
     names = [u["name"] for u in users]
     if target == "household":
         return names
-    if target == "team":
-        return [u["name"] for u in users if "business" in (u.get("workspaces") or ["personal"])]
     if target.startswith("role:"):
         role = target[5:]
         from services.features_service import load_features
@@ -1505,7 +1356,6 @@ def _clean_hidden(hidden) -> list[str]:
 
 def update_access(
     store_user: str,
-    workspace: str,
     contact_id: str,
     shared_with=None,
     hidden_from=None,
@@ -1522,7 +1372,7 @@ def update_access(
     change on save."""
     pool = is_pool(store_user)
     if pool and shared_with is not None:
-        raise ValueError("Pool contacts are workspace-visible — use contributors, not shares")
+        raise ValueError("Pool contacts are household-visible — use contributors, not shares")
     if not pool and contributors is not None:
         raise ValueError("Contributors are for pool contacts — use shared_with")
 
@@ -1559,7 +1409,7 @@ def update_access(
         c["updated_at"] = _now()
         return c
 
-    updated = _mutate_contact(store_user, workspace, contact_id, _apply)
+    updated = _mutate_contact(store_user, contact_id, _apply)
     if updated is None:
         raise ValueError("Contact not found")
     if not pool:
@@ -1569,10 +1419,10 @@ def update_access(
     return (updated, sorted(set(to_notify)))
 
 
-def respond_share(viewer: str, owner: str, workspace: str, contact_id: str, accept: bool) -> bool:
+def respond_share(viewer: str, owner: str, contact_id: str, accept: bool) -> bool:
     """Accept adds viewer to accepted[]; decline drops a by-name entry / removes
     the viewer from a group entry's acceptance."""
-    contacts = list_contacts(owner, workspace)
+    contacts = list_contacts(owner)
     changed = False
     for i, c in enumerate(contacts):
         if c["id"] != contact_id:
@@ -1605,15 +1455,13 @@ def respond_share(viewer: str, owner: str, workspace: str, contact_id: str, acce
         c["shared_with"] = kept
         c["updated_at"] = _now()
         contacts[i] = c
-        _save_contacts(owner, workspace, contacts)
+        _save_contacts(owner, contacts)
         return changed
     return False
 
 
 # Interactions CRUD (list_interactions/add_interaction/update_interaction/
-# delete_interaction) and Deals CRUD + pipeline validation (is_won/list_deals/
-# find_deal/_validate_deal/add_deal/update_deal/delete_deal/link_asset/
-# unlink_asset) now live in contacts_deals_service.py (imported above).
+# delete_interaction) now lives in contacts_interactions_service.py (imported above).
 
 
 def format_height(height_cm, unit: str) -> str:
@@ -1794,7 +1642,6 @@ def _phone_key(value) -> str:
 
 def find_match(
     store_user: str,
-    workspace: str,
     name: str = "",
     email: str = "",
     phone: str = "",
@@ -1803,7 +1650,7 @@ def find_match(
     """Best existing match, strongest signal first across the WHOLE store:
     external_id, then email, then phone, then exact name — a weaker signal on
     an earlier contact never beats a stronger one on a later contact."""
-    contacts = list_contacts(store_user, workspace)
+    contacts = list_contacts(store_user)
     ext = (external_id or "").strip()
     email_n = (email or "").strip().lower()
     phone_n = _phone_key(phone)
@@ -1823,22 +1670,17 @@ def find_match(
     return None
 
 
-def upsert_external_contact(
-    store_user: str, workspace: str, data: dict, created_by: str, *, match_name: bool = True
-) -> tuple[dict, bool]:
-    """Create-or-merge for machine callers (automation token, API-key intake).
+def upsert_external_contact(store_user: str, data: dict, created_by: str) -> tuple[dict, bool]:
+    """Create-or-merge for machine callers (the automation token).
     Returns (contact, created). An update MERGES — emails/phones/tags are
     unioned, notes are appended, the existing name is kept — so a sparse
     second call can never wipe what a person curated by hand. Only keys
     actually present in `data` are considered (callers pass
-    model_dump(exclude_unset=True)). `match_name=False` dedups on hard
-    identifiers only (external_id/email/phone) — for public lead intake, where
-    two different people sharing a name must not be merged into one."""
+    model_dump(exclude_unset=True))."""
     fields = _validate_contact(data, partial=True)
     existing = find_match(
         store_user,
-        workspace,
-        name=fields.get("name", "") if match_name else "",
+        name=fields.get("name", ""),
         email=(fields.get("emails") or [""])[0],
         phone=(fields.get("phones") or [""])[0],
         external_id=fields.get("external_id") or "",
@@ -1846,7 +1688,7 @@ def upsert_external_contact(
     if existing is None:
         if "name" not in fields:
             raise ValueError("Contact name must be 1-200 characters")
-        return create_contact(store_user, workspace, fields, created_by=created_by), True
+        return create_contact(store_user, fields, created_by=created_by), True
 
     def _merge(c: dict) -> dict:
         merged = dict(c)
@@ -1872,20 +1714,20 @@ def upsert_external_contact(
         merged["updated_at"] = _now()
         return merged
 
-    contact = _mutate_contact(store_user, workspace, existing["id"], _merge)
+    contact = _mutate_contact(store_user, existing["id"], _merge)
     if fields.get("tags"):
         from services.tags_service import register_tags
 
-        register_tags(store_user, workspace, fields["tags"])
+        register_tags(store_user, fields["tags"])
     return contact, False
 
 
-def search_contacts(store_user: str, workspace: str, query: str, limit: int = 20) -> list[dict]:
+def search_contacts(store_user: str, query: str, limit: int = 20) -> list[dict]:
     q = (query or "").strip().lower()
     if not q:
-        return list_contacts(store_user, workspace)[:limit]
+        return list_contacts(store_user)[:limit]
     out = []
-    for c in list_contacts(store_user, workspace):
+    for c in list_contacts(store_user):
         hay = " ".join(
             [c.get("name", ""), " ".join(c.get("emails", [])), " ".join(c.get("tags", []))]
         ).lower()
@@ -1901,40 +1743,35 @@ def search_contacts(store_user: str, workspace: str, query: str, limit: int = 20
 # ---------------------------------------------------------------------------
 
 
-def due_followups(store_user: str, workspace: str, on_or_before: str) -> list[dict]:
-    """Interactions + deals whose follow_up date is due (<= on_or_before) and not done."""
+def due_followups(store_user: str, on_or_before: str) -> list[dict]:
+    """Interactions whose follow_up date is due (<= on_or_before) and not done."""
     out = []
-    for x in _list_interactions(store_user, workspace):
+    for x in _list_interactions(store_user):
         fu = x.get("follow_up")
         if fu and not x.get("follow_up_done") and fu <= on_or_before:
             out.append({"kind": "interaction", "item": x})
-    for d in _list_deals(store_user, workspace):
-        fu = d.get("follow_up")
-        if fu and fu <= on_or_before and not is_won(d) and (d.get("stage") or "").lower() != "lost":
-            out.append({"kind": "deal", "item": d})
     return out
 
 
 def run_followup_reminders() -> None:
-    """Nightly: notify each owner of due contact follow-ups (interactions + deals).
+    """Nightly: notify each owner of due contact follow-ups (interactions).
     Deduped per item per due date via `followup_notified_for`. Never raises."""
     from datetime import date
 
     from services import auth_service
 
     today = date.today().isoformat()
-    stores: list[tuple[str, str]] = [(POOL_HOUSEHOLD, "personal"), (POOL_TEAM, "business")]
+    stores: list[str] = [POOL_HOUSEHOLD]
     for user in auth_service.list_users():
-        for ws in user.get("workspaces", ["personal"]):
-            stores.append((user["name"], ws))
+        stores.append(user["name"])
 
-    for store_user, ws in stores:
+    for store_user in stores:
         try:
-            due = due_followups(store_user, ws, today)
+            due = due_followups(store_user, today)
             if not due:
                 continue
             recipients = _followup_recipients(store_user)
-            _mark_and_notify(store_user, ws, due, recipients, today)
+            _mark_and_notify(store_user, due, recipients, today)
         except Exception:  # pragma: no cover - defensive
             import logging
 
@@ -1949,13 +1786,12 @@ def _followup_recipients(store_user: str) -> list[str]:
     return [store_user]
 
 
-def _mark_and_notify(store_user, ws, due, recipients, today) -> None:
+def _mark_and_notify(store_user, due, recipients, today) -> None:
     from services.suggestions_service import notify_user
 
-    contacts = {c["id"]: c for c in list_contacts(store_user, ws)}
-    ints = _list_interactions(store_user, ws)
-    deals = _list_deals(store_user, ws)
-    changed_i = changed_d = False
+    contacts = {c["id"]: c for c in list_contacts(store_user)}
+    ints = _list_interactions(store_user)
+    changed = False
     for entry in due:
         item = entry["item"]
         if item.get("followup_notified_for") == item.get("follow_up"):
@@ -1970,17 +1806,11 @@ def _mark_and_notify(store_user, ws, due, recipients, today) -> None:
                 source="contacts",
                 action={
                     "type": "open_contact",
-                    "workspace": ws,
                     "contact_id": item.get("contact_id"),
                 },
                 url="/contacts",
             )
         item["followup_notified_for"] = item.get("follow_up")
-        if entry["kind"] == "interaction":
-            changed_i = True
-        else:
-            changed_d = True
-    if changed_i:
-        _save_interactions(store_user, ws, ints)
-    if changed_d:
-        _save_deals(store_user, ws, deals)
+        changed = True
+    if changed:
+        _save_interactions(store_user, ints)

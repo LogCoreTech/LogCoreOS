@@ -138,10 +138,8 @@ def test_shared_asset_resolves_to_owners_personal_template(users):
     svc.update_access(
         "Alice", asset["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
     )
-    svc.respond_to_asset_share(
-        "Bob", {"owner": "Alice", "workspace": "personal", "asset_id": asset["id"]}, True
-    )
-    found = svc.find_asset("Bob", "personal", asset["id"])
+    svc.respond_to_asset_share("Bob", {"owner": "Alice", "asset_id": asset["id"]}, True)
+    found = svc.find_asset("Bob", asset["id"])
     assert found is not None
     assert svc.resolve_template(found["asset"])["label"] == "Vehicle"
 
@@ -149,11 +147,11 @@ def test_shared_asset_resolves_to_owners_personal_template(users):
 def test_legacy_asset_by_key_still_resolves(users):
     svc.create_template(_tmpl(), owner=svc.GLOBAL_OWNER)
     # Simulate a pre-Phase-2 asset: template key only, no template_id
-    store = svc._load("Alice", "personal")
+    store = svc._load("Alice")
     store["assets"].append(
         {"id": "leg-1", "template": "parcel", "name": "Old", "parent_id": None, "fields": {}}
     )
-    svc._save("Alice", "personal", store)
+    svc._save("Alice", store)
     asset = svc.get_asset("Alice", "leg-1")
     assert svc.resolve_template(asset)["key"] == "parcel"
 
@@ -195,8 +193,8 @@ def test_list_assets_for_contact_scoped(users):
     svc.create_asset(
         "Alice", {"template_id": t["id"], "name": "Other job", "fields": {}}, created_by="Alice"
     )
-    mine = svc.list_assets_for_contact("Alice", "personal", "c-9")
+    mine = svc.list_assets_for_contact("Alice", "c-9")
     assert [x["id"] for x in mine] == [a["id"]]
     assert mine[0]["name"] == "Fence job"
     # Not visible to a user the asset isn't shared with
-    assert svc.list_assets_for_contact("Bob", "personal", "c-9") == []
+    assert svc.list_assets_for_contact("Bob", "c-9") == []

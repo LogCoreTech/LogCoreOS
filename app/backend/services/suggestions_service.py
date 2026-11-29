@@ -248,25 +248,24 @@ def notify_user(
 # ---------------------------------------------------------------------------
 
 
-def _run_daily_digest(user_name: str, cfg: dict, workspace: str = "personal") -> dict:
+def _run_daily_digest(user_name: str, cfg: dict) -> dict:
     from services.priority_service import get_top3
 
     today = today_for_user(user_name)
-    top3 = get_top3(user_name, workspace)
+    top3 = get_top3(user_name)
     if not top3:
         return {"ok": False, "reason": "no tasks"}
     date_str = f"{today.strftime('%A, %B')} {today.day}"
     lines = "\n".join(f"{i+1}. [{t['category']}] {t['title']}" for i, t in enumerate(top3))
-    ws_label = f" [{workspace}]" if workspace != "personal" else ""
-    title = f"Good morning, {user_name.split()[0]}!{ws_label} — {date_str}"
+    title = f"Good morning, {user_name.split()[0]}! — {date_str}"
     body = f"Your top 3 today:\n\n{lines}"
     _deliver(user_name, title, body, "daily_digest", cfg.get("delivery", ["push"]), url="/tasks")
     return {"ok": True, "fired": "daily_digest"}
 
 
-def _run_overdue_alert(user_name: str, cfg: dict, workspace: str = "personal") -> dict:
+def _run_overdue_alert(user_name: str, cfg: dict) -> dict:
     today_iso = today_for_user(user_name).isoformat()
-    data = read_json(tasks_path(user_name, workspace), default={"tasks": []})
+    data = read_json(tasks_path(user_name), default={"tasks": []})
     overdue = [
         t
         for t in data.get("tasks", [])
@@ -275,15 +274,14 @@ def _run_overdue_alert(user_name: str, cfg: dict, workspace: str = "personal") -
     if not overdue:
         return {"ok": False, "reason": "no overdue tasks"}
     lines = "\n".join(f"• [{t['category']}] {t['title']} (due {t['due_date']})" for t in overdue)
-    ws_label = f" [{workspace}]" if workspace != "personal" else ""
-    title = f"{len(overdue)} overdue task{'s' if len(overdue) > 1 else ''}{ws_label}"
+    title = f"{len(overdue)} overdue task{'s' if len(overdue) > 1 else ''}"
     _deliver(user_name, title, lines, "overdue_alert", cfg.get("delivery", ["push"]), url="/tasks")
     return {"ok": True, "fired": "overdue_alert", "count": len(overdue)}
 
 
-def _run_weekly_review(user_name: str, cfg: dict, workspace: str = "personal") -> dict:
+def _run_weekly_review(user_name: str, cfg: dict) -> dict:
     week_ago = (today_for_user(user_name) - timedelta(days=7)).isoformat()
-    hpath = history_path(user_name, workspace)
+    hpath = history_path(user_name)
     if not hpath.exists():
         return {"ok": False, "reason": "no history"}
     history = read_json(hpath, default={"tasks": []}).get("tasks", [])
@@ -297,14 +295,13 @@ def _run_weekly_review(user_name: str, cfg: dict, workspace: str = "personal") -
         f"• {cat}: {count} task{'s' if count > 1 else ''}"
         for cat, count in sorted(by_cat.items(), key=lambda x: -x[1])
     )
-    ws_label = f" [{workspace}]" if workspace != "personal" else ""
-    title = f"Weekly review{ws_label} — {len(this_week)} tasks completed"
+    title = f"Weekly review — {len(this_week)} tasks completed"
     body = f"Great week, {user_name.split()[0]}!\n\n{lines}"
     _deliver(user_name, title, body, "weekly_review", cfg.get("delivery", ["push"]))
     return {"ok": True, "fired": "weekly_review", "count": len(this_week)}
 
 
-def _run_this_week_digest(user_name: str, cfg: dict, workspace: str = "personal") -> dict:
+def _run_this_week_digest(user_name: str, cfg: dict) -> dict:
     """v1 scope: tasks completed + upcoming calendar events. Finance budget
     status is a deliberate fast-follow, not included here yet — same reason
     services/welcome_back_service.py deferred Finance: transactions are
@@ -314,15 +311,13 @@ def _run_this_week_digest(user_name: str, cfg: dict, workspace: str = "personal"
     from services.events_service import list_events
 
     week_ago = (today_for_user(user_name) - timedelta(days=7)).isoformat()
-    history = read_json(history_path(user_name, workspace), default={"tasks": []}).get("tasks", [])
+    history = read_json(history_path(user_name), default={"tasks": []}).get("tasks", [])
     completed = [t for t in history if (t.get("completed_at") or "") >= week_ago]
 
     today_iso = today_for_user(user_name).isoformat()
     week_ahead = (today_for_user(user_name) + timedelta(days=7)).isoformat()
     upcoming = [
-        e
-        for e in list_events(user_name, workspace)
-        if today_iso <= (e.get("start_date") or "") <= week_ahead
+        e for e in list_events(user_name) if today_iso <= (e.get("start_date") or "") <= week_ahead
     ]
 
     if not completed and not upcoming:
@@ -337,8 +332,7 @@ def _run_this_week_digest(user_name: str, cfg: dict, workspace: str = "personal"
         lines.append(
             f"{len(upcoming)} event{'s' if len(upcoming) != 1 else ''} coming up in the next 7 days"
         )
-    ws_label = f" [{workspace}]" if workspace != "personal" else ""
-    title = f"This week at a glance{ws_label}"
+    title = f"This week at a glance"
     body = "\n".join(lines)
     _deliver(user_name, title, body, "this_week_digest", cfg.get("delivery", ["push"]))
     return {
@@ -349,7 +343,7 @@ def _run_this_week_digest(user_name: str, cfg: dict, workspace: str = "personal"
     }
 
 
-def _run_goal_drift(user_name: str, cfg: dict, workspace: str = "personal") -> dict:
+def _run_goal_drift(user_name: str, cfg: dict) -> dict:
     """Reworked 2026-08-28 when Goals became a real module: compares each
     pending goal's CURRENT computed percent against its own snapshot from
     days_threshold days ago (goals_service.snapshot_progress/
@@ -360,17 +354,15 @@ def _run_goal_drift(user_name: str, cfg: dict, workspace: str = "personal") -> d
 
     days_threshold = cfg.get("days_threshold", 14)
     user = {"name": user_name}
-    goals = goals_service.list_goals(user_name, workspace)
+    goals = goals_service.list_goals(user_name)
     pending = [g for g in goals if g.get("status") != "done"]
 
     drifting = []
     for g in pending:
-        progress = goals_service.compute_progress(user_name, g, workspace, user, goals)
+        progress = goals_service.compute_progress(user_name, g, user, goals)
         if progress["pct"] >= 100:
             continue
-        past_pct = goals_service.progress_snapshot_days_ago(
-            user_name, g["id"], days_threshold, workspace
-        )
+        past_pct = goals_service.progress_snapshot_days_ago(user_name, g["id"], days_threshold)
         if past_pct is None:
             continue
         if progress["pct"] <= past_pct:
@@ -381,8 +373,7 @@ def _run_goal_drift(user_name: str, cfg: dict, workspace: str = "personal") -> d
     names = ", ".join(g["title"] for g in drifting[:3])
     if len(drifting) > 3:
         names += f" and {len(drifting) - 3} more"
-    ws_label = f" [{workspace}]" if workspace != "personal" else ""
-    title = f"{len(drifting)} goal{'s' if len(drifting) > 1 else ''}{ws_label} need{'s' if len(drifting) == 1 else ''} attention"
+    title = f"{len(drifting)} goal{'s' if len(drifting) > 1 else ''} need{'s' if len(drifting) == 1 else ''} attention"
     body = f"No real progress on: {names}"
     _deliver(
         user_name, title, body, "goal_drift", cfg.get("delivery", ["push", "in_app"]), url="/goals"
@@ -390,7 +381,7 @@ def _run_goal_drift(user_name: str, cfg: dict, workspace: str = "personal") -> d
     return {"ok": True, "fired": "goal_drift", "count": len(drifting)}
 
 
-def _run_goal_due_urgency(user_name: str, cfg: dict, workspace: str = "personal") -> dict:
+def _run_goal_due_urgency(user_name: str, cfg: dict) -> dict:
     """New signal (2026-08-28), distinct from goal_drift — watches the
     approaching DUE DATE regardless of whether progress has stalled,
     mirroring overdue_alert's own shape for tasks. A goal can be actively
@@ -401,7 +392,7 @@ def _run_goal_due_urgency(user_name: str, cfg: dict, workspace: str = "personal"
     days_threshold = cfg.get("days_threshold", 3)
     today = today_for_user(user_name)
     user = {"name": user_name}
-    goals = goals_service.list_goals(user_name, workspace)
+    goals = goals_service.list_goals(user_name)
 
     urgent: list[tuple[dict, int, int]] = []
     for g in goals:
@@ -414,7 +405,7 @@ def _run_goal_due_urgency(user_name: str, cfg: dict, workspace: str = "personal"
         days_left = (due - today).days
         if days_left < 0 or days_left > days_threshold:
             continue
-        progress = goals_service.compute_progress(user_name, g, workspace, user, goals)
+        progress = goals_service.compute_progress(user_name, g, user, goals)
         if progress["pct"] >= 100:
             continue
         urgent.append((g, days_left, progress["pct"]))
@@ -478,11 +469,10 @@ async def _run_custom_async(user_name: str, suggestion: dict) -> dict:
             system,
             [{"role": "user", "content": suggestion["prompt"]}],
             user_name=user_name,
-            workspace="personal",
         )
     except Exception as e:
         return {"ok": False, "reason": str(e)}
-    ai_usage_service.record_message(user_name, "personal")
+    ai_usage_service.record_message(user_name)
     title = suggestion["name"]
     _deliver(
         user_name,
@@ -494,39 +484,39 @@ async def _run_custom_async(user_name: str, suggestion: dict) -> dict:
     return {"ok": True, "fired": suggestion["id"]}
 
 
-def run_suggestion_sync(user_name: str, suggestion_id: str, workspace: str = "personal") -> dict:
+def run_suggestion_sync(user_name: str, suggestion_id: str) -> dict:
     """Dispatch and run a suggestion synchronously (scheduler / agent tool)."""
     cfg = get_config(user_name)
     if suggestion_id == "daily_digest":
         c = cfg["daily_digest"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_daily_digest(user_name, c, workspace)
+        return _run_daily_digest(user_name, c)
     if suggestion_id == "overdue_alert":
         c = cfg["overdue_alert"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_overdue_alert(user_name, c, workspace)
+        return _run_overdue_alert(user_name, c)
     if suggestion_id == "weekly_review":
         c = cfg["weekly_review"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_weekly_review(user_name, c, workspace)
+        return _run_weekly_review(user_name, c)
     if suggestion_id == "this_week_digest":
         c = cfg["this_week_digest"]
         if not c.get("enabled", False):
             return {"ok": False, "reason": "disabled"}
-        return _run_this_week_digest(user_name, c, workspace)
+        return _run_this_week_digest(user_name, c)
     if suggestion_id == "goal_drift":
         c = cfg["goal_drift"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_goal_drift(user_name, c, workspace)
+        return _run_goal_drift(user_name, c)
     if suggestion_id == "goal_due_urgency":
         c = cfg["goal_due_urgency"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_goal_due_urgency(user_name, c, workspace)
+        return _run_goal_due_urgency(user_name, c)
     for c in cfg.get("custom", []):
         if c["id"] == suggestion_id:
             if not c.get("enabled", True):
@@ -535,41 +525,39 @@ def run_suggestion_sync(user_name: str, suggestion_id: str, workspace: str = "pe
     return {"error": f"Suggestion {suggestion_id!r} not found"}
 
 
-async def run_suggestion_async(
-    user_name: str, suggestion_id: str, workspace: str = "personal"
-) -> dict:
+async def run_suggestion_async(user_name: str, suggestion_id: str) -> dict:
     """Dispatch and run a suggestion asynchronously (API endpoints)."""
     cfg = get_config(user_name)
     if suggestion_id == "daily_digest":
         c = cfg["daily_digest"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_daily_digest(user_name, c, workspace)
+        return _run_daily_digest(user_name, c)
     if suggestion_id == "overdue_alert":
         c = cfg["overdue_alert"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_overdue_alert(user_name, c, workspace)
+        return _run_overdue_alert(user_name, c)
     if suggestion_id == "weekly_review":
         c = cfg["weekly_review"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_weekly_review(user_name, c, workspace)
+        return _run_weekly_review(user_name, c)
     if suggestion_id == "this_week_digest":
         c = cfg["this_week_digest"]
         if not c.get("enabled", False):
             return {"ok": False, "reason": "disabled"}
-        return _run_this_week_digest(user_name, c, workspace)
+        return _run_this_week_digest(user_name, c)
     if suggestion_id == "goal_drift":
         c = cfg["goal_drift"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_goal_drift(user_name, c, workspace)
+        return _run_goal_drift(user_name, c)
     if suggestion_id == "goal_due_urgency":
         c = cfg["goal_due_urgency"]
         if not c.get("enabled", True):
             return {"ok": False, "reason": "disabled"}
-        return _run_goal_due_urgency(user_name, c, workspace)
+        return _run_goal_due_urgency(user_name, c)
     for c in cfg.get("custom", []):
         if c["id"] == suggestion_id:
             if not c.get("enabled", True):

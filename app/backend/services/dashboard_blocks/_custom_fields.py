@@ -23,9 +23,7 @@ def resolve_custom_fields(ctx: BlockRenderCtx) -> BlockRenderResult:
     contact_id = ctx.config.get("contact_id")
     asset_id = ctx.config.get("asset_id")
     if contact_id:
-        found = contacts_service.find_contact(
-            ctx.viewer, ctx.viewer_role, ctx.is_admin, ctx.workspace, contact_id
-        )
+        found = contacts_service.find_contact(ctx.viewer, ctx.viewer_role, ctx.is_admin, contact_id)
         if found is None:
             return BlockRenderResult(ok=False, locked_reason="no_access")
         _store_user, contact, _access = found
@@ -34,7 +32,7 @@ def resolve_custom_fields(ctx: BlockRenderCtx) -> BlockRenderResult:
         )
     if asset_id:
         found = assets_service.find_asset(
-            ctx.viewer, ctx.workspace, asset_id, ctx.is_admin, viewer_role=ctx.viewer_role
+            ctx.viewer, asset_id, ctx.is_admin, viewer_role=ctx.viewer_role
         )
         if found is None:
             return BlockRenderResult(ok=False, locked_reason="no_access")

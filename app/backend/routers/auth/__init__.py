@@ -4,23 +4,23 @@ This used to be a single ~1230-line routers/auth.py. It has been split into
 5 files by concern, each with its own `APIRouter()`:
 
 - deps.py            core dependencies every other router imports
-                      (get_current_user, get_workspace, require_admin,
+                      (get_current_user, require_admin,
                       require_module, require_pool_edit) plus small shared
                       helpers (_COOKIE, _set_auth_cookie, _clear_auth_cookie,
-                      _validate_timezone, _VALID_WORKSPACES, _admin_limit).
+                      _validate_timezone, _admin_limit).
 - session.py          login/logout/register/token/status/demo-login.
 - profile.py          self-service /me endpoints (profile, background
                       image, /today).
 - admin_users.py      admin user management (create/list/update-role/
-                      delete/deletion-preview/deletion-execute/workspaces/
-                      pool-edit/workspace-modules).
-- admin_settings.py   instance settings (registration/session/workspace
+                      delete/deletion-preview/deletion-execute/
+                      pool-edit).
+- admin_settings.py   instance settings (session
                       settings, search settings, hosting settings,
                       automation token). Infisical settings were never part
                       of this file — they live in their own routers/infisical.py.
 
 `routers.auth` is imported by ~43 other files across the backend (every
-router depends on get_current_user/get_workspace/require_admin/
+router depends on get_current_user/require_admin/
 require_module/require_pool_edit; a handful of others reach for
 ai_settings_path, _ACCENT_COLOR_RE, or specific request models/endpoint
 functions directly, mostly from tests). This __init__ re-exports every name
@@ -81,8 +81,6 @@ from .admin_users import (
     RoleUpdateRequest,
     UpdateRoleRequest,
     UserUpdateRequest,
-    WorkspaceModulesRequest,
-    WorkspacesRequest,
     _all_module_ids,
     admin_create_user,
     admin_delete_user,
@@ -97,11 +95,9 @@ from .admin_users import (
     update_user_modules,
     update_user_pool_edit,
     update_user_role_legacy,
-    update_user_workspaces,
-    update_workspace_modules,
 )
 
-# --- api_keys.py: Integrations & MCP keys (admin + user sides) -----------
+# --- api_keys.py: MCP keys (admin + user sides) -----------
 from .api_keys import (
     ApiKeyAcceptRequest,
     ApiKeyAccessRequest,
@@ -124,14 +120,12 @@ from .api_keys import (
 # --- deps.py: core dependencies + shared helpers -------------------------
 from .deps import (
     _COOKIE,
-    _VALID_WORKSPACES,
     _admin_limit,
     _clear_auth_cookie,
     _set_auth_cookie,
     _validate_timezone,
     bearer_optional,
     get_current_user,
-    get_workspace,
     logger,
     require_admin,
     require_module,
@@ -147,7 +141,6 @@ from .profile import (
     _VALID_DARK_MODES,
     _VALID_DENSITIES,
     _VALID_GRADIENT_IDS,
-    _VALID_SHORTCUT_WORKSPACES,
     _VALID_TASKS_FILTERS,
     _VALID_TASKS_SORT_MODES,
     ChangeEmailRequest,
@@ -229,10 +222,8 @@ __all__ = [
     "_COOKIE",
     "_set_auth_cookie",
     "_validate_timezone",
-    "_VALID_WORKSPACES",
     "bearer_optional",
     "get_current_user",
-    "get_workspace",
     "logger",
     "require_admin",
     "require_module",
@@ -273,7 +264,6 @@ __all__ = [
     "_VALID_DARK_MODES",
     "_VALID_DENSITIES",
     "_VALID_GRADIENT_IDS",
-    "_VALID_SHORTCUT_WORKSPACES",
     "_VALID_TASKS_FILTERS",
     "_VALID_TASKS_SORT_MODES",
     "ChangeEmailRequest",
@@ -299,8 +289,6 @@ __all__ = [
     "RoleUpdateRequest",
     "UpdateRoleRequest",
     "UserUpdateRequest",
-    "WorkspaceModulesRequest",
-    "WorkspacesRequest",
     "admin_create_user",
     "admin_delete_user",
     "admin_get_audit_log",
@@ -314,8 +302,6 @@ __all__ = [
     "update_user_modules",
     "update_user_pool_edit",
     "update_user_role_legacy",
-    "update_user_workspaces",
-    "update_workspace_modules",
     # admin_settings
     "_automation_token_limit",
     "_HOSTING_SETTINGS_PATH",

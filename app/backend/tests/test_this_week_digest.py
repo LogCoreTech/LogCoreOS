@@ -59,7 +59,7 @@ def test_run_reports_nothing_when_no_activity(user_dir):
 def test_run_counts_completed_tasks_this_week(user_dir):
     today = date.today()
     write_json(
-        history_path(USER, "personal"),
+        history_path(USER),
         {
             "tasks": [
                 {"id": "1", "title": "Water plants", "completed_at": today.isoformat()},

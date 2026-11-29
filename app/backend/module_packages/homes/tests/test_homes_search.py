@@ -25,17 +25,17 @@ def home(brain):
 
 
 def test_matches_by_name(home):
-    results = _search_homes("Main St", [], {"name": USER}, "personal")
+    results = _search_homes("Main St", [], {"name": USER})
     assert any(r["record_id"] == home["id"] for r in results)
 
 
 def test_matches_by_address(home):
-    results = _search_homes("Springfield", [], {"name": USER}, "personal")
+    results = _search_homes("Springfield", [], {"name": USER})
     assert any(r["record_id"] == home["id"] for r in results)
 
 
 def test_no_match_for_unrelated_query(home):
-    results = _search_homes("nonexistent street", [], {"name": USER}, "personal")
+    results = _search_homes("nonexistent street", [], {"name": USER})
     assert results == []
 
 
@@ -46,7 +46,7 @@ def test_never_matches_its_own_tag_or_any_tag_search(home):
     arbitrary tags of its own, only the single frozen `tag` other records
     reference, so tags=[] on every result and a tag-only search must never
     match here."""
-    results = _search_homes("", [home["tag"]], {"name": USER}, "personal")
+    results = _search_homes("", [home["tag"]], {"name": USER})
     assert results == []
 
 
@@ -55,20 +55,16 @@ def test_pool_home_visible_when_household_installed(brain):
 
     mod_store_service.mark_installed("household", by="test-fixture")
     bob = auth_service.create_user("bob@example.com", "password123", "Bob")
-    homes_service.create_home(
-        "_household", {"name": "Shared Cabin", "ownership_type": "own"}, workspace="personal"
-    )
+    homes_service.create_home("_household", {"name": "Shared Cabin", "ownership_type": "own"})
 
-    results = _search_homes("Shared Cabin", [], bob, "personal")
+    results = _search_homes("Shared Cabin", [], bob)
 
     assert any(r["title"] == "Shared Cabin" for r in results)
 
 
 def test_pool_home_excluded_when_household_not_installed(brain):
-    homes_service.create_home(
-        "_household", {"name": "Shared Cabin", "ownership_type": "own"}, workspace="personal"
-    )
+    homes_service.create_home("_household", {"name": "Shared Cabin", "ownership_type": "own"})
 
-    results = _search_homes("Shared Cabin", [], {"name": "Bob"}, "personal")
+    results = _search_homes("Shared Cabin", [], {"name": "Bob"})
 
     assert results == []

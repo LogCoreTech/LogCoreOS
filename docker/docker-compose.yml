@@ -24,7 +24,6 @@ services:
       SCHEDULER_TIMEZONE: ${SCHEDULER_TIMEZONE:-America/Chicago}
       MORNING_DIGEST_HOUR: ${MORNING_DIGEST_HOUR:-6}
       OVERDUE_CHECK_HOUR: ${OVERDUE_CHECK_HOUR:-19}
-      ALLOW_OPEN_REGISTRATION: ${ALLOW_OPEN_REGISTRATION:-false}
       DEMO_MODE: ${DEMO_MODE:-false}
       DEMO_AI_MODEL: ${DEMO_AI_MODEL:-claude-haiku-4-6}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
@@ -46,8 +45,9 @@ services:
       retries: 3
       start_period: 15s
 
-  # Restricted Docker API gateway. The app manages the n8n and cloudflared
-  # containers (start/stop/restart, and recreate the tunnel with a new token),
+  # Restricted Docker API gateway. The app manages the cloudflared tunnel
+  # container (recreate it with a new token) and, when n8n is turned on, the
+  # n8n container (start/stop/restart),
   # so it needs container + image API access — but nothing else. This proxy
   # exposes ONLY those sections over an internal TCP port and mounts the socket
   # read-only, so an app compromise can't reach exec/volumes/networks/swarm/etc.
@@ -81,7 +81,14 @@ services:
     depends_on:
       - app
 
+  # n8n workflow automation is OPT-IN: this service only exists when the
+  # `n8n` compose profile is active (COMPOSE_PROFILES=n8n in docker/.env —
+  # `bash launch.sh --with-n8n`, or set automatically on an instance that
+  # already has n8n data, so an update never drops it). Compose leaves an
+  # already-running n8n container alone when the profile is off, so this is
+  # safe with `--remove-orphans`.
   n8n:
+    profiles: ["n8n"]
     image: docker.n8n.io/n8nio/n8n:2.31.3
     container_name: logcore-n8n
     restart: unless-stopped

@@ -7,7 +7,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from config import settings
-from services.auth_service import cleanup_revoked_jtis, get_user_by_name, today_for_user
+from services.auth_service import cleanup_revoked_jtis, today_for_user
 from services.file_service import brain_path, read_json, tasks_path
 from services.recurring_service import process_all_users
 
@@ -51,23 +51,6 @@ def _all_users() -> list[str]:
     ]
 
 
-def _all_user_workspace_pairs() -> list[tuple[str, str]]:
-    """Return (user_name, workspace) pairs for all users × their enabled workspaces."""
-    pairs = []
-    users_dir = brain_path() / "USERS"
-    for d in users_dir.iterdir():
-        if not d.is_dir() or d.name.startswith("_"):
-            continue
-        user_record = get_user_by_name(d.name) or {}
-        workspaces = user_record.get("workspaces", ["personal"])
-        for ws in workspaces:
-            if ws == "personal" and tasks_path(d.name).exists():
-                pairs.append((d.name, ws))
-            elif ws == "business":
-                pairs.append((d.name, ws))
-    return pairs
-
-
 def job_recurring_processor():
     try:
         results = process_all_users()
@@ -89,40 +72,40 @@ def job_trash_purge():
 def job_morning_digest():
     from services.suggestions_service import get_config, run_suggestion_sync
 
-    for user, workspace in _all_user_workspace_pairs():
+    for user in _all_users():
         try:
             cfg = get_config(user)
             if not cfg["daily_digest"].get("enabled", True):
                 continue
-            run_suggestion_sync(user, "daily_digest", workspace)
+            run_suggestion_sync(user, "daily_digest")
         except Exception:
-            logger.exception("morning digest failed for %s/%s", user, workspace)
+            logger.exception("morning digest failed for %s", user)
 
 
 def job_overdue_check():
     from services.suggestions_service import get_config, run_suggestion_sync
 
-    for user, workspace in _all_user_workspace_pairs():
+    for user in _all_users():
         try:
             cfg = get_config(user)
             if not cfg["overdue_alert"].get("enabled", True):
                 continue
-            run_suggestion_sync(user, "overdue_alert", workspace)
+            run_suggestion_sync(user, "overdue_alert")
         except Exception:
-            logger.exception("overdue check failed for %s/%s", user, workspace)
+            logger.exception("overdue check failed for %s", user)
 
 
 def job_weekly_review():
     from services.suggestions_service import get_config, run_suggestion_sync
 
-    for user, workspace in _all_user_workspace_pairs():
+    for user in _all_users():
         try:
             cfg = get_config(user)
             if not cfg["weekly_review"].get("enabled", True):
                 continue
-            run_suggestion_sync(user, "weekly_review", workspace)
+            run_suggestion_sync(user, "weekly_review")
         except Exception:
-            logger.exception("weekly review failed for %s/%s", user, workspace)
+            logger.exception("weekly review failed for %s", user)
 
 
 def job_this_week_digest():
@@ -135,7 +118,7 @@ def job_this_week_digest():
     one."""
     from services.suggestions_service import get_config, run_suggestion_sync
 
-    for user, workspace in _all_user_workspace_pairs():
+    for user in _all_users():
         try:
             cfg = get_config(user)
             c = cfg["this_week_digest"]
@@ -143,35 +126,35 @@ def job_this_week_digest():
                 continue
             if c.get("cadence", "weekly") == "weekly" and today_for_user(user).weekday() != 6:
                 continue  # weekly cadence fires Sunday only, checked in the user's own timezone
-            run_suggestion_sync(user, "this_week_digest", workspace)
+            run_suggestion_sync(user, "this_week_digest")
         except Exception:
-            logger.exception("this week digest failed for %s/%s", user, workspace)
+            logger.exception("this week digest failed for %s", user)
 
 
 def job_goal_drift():
     from services.suggestions_service import get_config, run_suggestion_sync
 
-    for user, workspace in _all_user_workspace_pairs():
+    for user in _all_users():
         try:
             cfg = get_config(user)
             if not cfg["goal_drift"].get("enabled", True):
                 continue
-            run_suggestion_sync(user, "goal_drift", workspace)
+            run_suggestion_sync(user, "goal_drift")
         except Exception:
-            logger.exception("goal drift check failed for %s/%s", user, workspace)
+            logger.exception("goal drift check failed for %s", user)
 
 
 def job_goal_due_urgency():
     from services.suggestions_service import get_config, run_suggestion_sync
 
-    for user, workspace in _all_user_workspace_pairs():
+    for user in _all_users():
         try:
             cfg = get_config(user)
             if not cfg["goal_due_urgency"].get("enabled", True):
                 continue
-            run_suggestion_sync(user, "goal_due_urgency", workspace)
+            run_suggestion_sync(user, "goal_due_urgency")
         except Exception:
-            logger.exception("goal due-urgency check failed for %s/%s", user, workspace)
+            logger.exception("goal due-urgency check failed for %s", user)
 
 
 def job_goal_progress_snapshot():
@@ -184,13 +167,13 @@ def job_goal_progress_snapshot():
     from module_packages.goals.backend import service as goals_service
     from services.suggestions_service import notify_user
 
-    stores: list[tuple[str, str]] = list(_all_user_workspace_pairs())
-    stores += [("_household", "personal"), ("_team", "personal")]
+    stores: list[str] = _all_users()
+    stores.append("_household")
 
-    for store_user, workspace in stores:
+    for store_user in stores:
         try:
             user = {"name": store_user}
-            newly_complete = goals_service.snapshot_progress(store_user, workspace, user)
+            newly_complete = goals_service.snapshot_progress(store_user, user)
             if store_user.startswith("_"):
                 continue  # pool completions don't have one single person to notify
             for goal in newly_complete:
@@ -203,7 +186,7 @@ def job_goal_progress_snapshot():
                     url="/goals",
                 )
         except Exception:
-            logger.exception("goal progress snapshot failed for %s/%s", store_user, workspace)
+            logger.exception("goal progress snapshot failed for %s", store_user)
 
 
 def job_custom_suggestion(user_name: str, suggestion: dict):
@@ -264,17 +247,6 @@ def job_whats_new_recheck():
         announce_if_updated()
     except Exception:
         logger.exception("whats-new recheck failed")
-
-
-def job_workflow_sync():
-    try:
-        from services.n8n_service import sync_business_workflows
-
-        result = sync_business_workflows()
-        if any(result.get(k) for k in ("created", "updated", "deleted", "errors")):
-            logger.info("workflow sync: %s", result)
-    except Exception:
-        logger.exception("business workflow sync failed")
 
 
 def job_simplefin_sync():
@@ -408,7 +380,7 @@ def start():
     # sit wrong for up to 24h after a restart before the next midnight run touches
     # it. process_user() is idempotent (a task with nothing stale is a no-op), so
     # this can't double-process anything even if it lands right next to the nightly
-    # run. Same boot-then-periodic shape as workflow_sync/simplefin/n8n_reconcile below.
+    # run. Same boot-then-periodic shape as simplefin/n8n_reconcile below.
     scheduler.add_job(
         job_recurring_processor,
         "date",
@@ -446,14 +418,6 @@ def start():
     )
     scheduler.add_job(job_cleanup_revoked_jtis, _cron(hour=3, minute=0), id="jti_cleanup")
     scheduler.add_job(job_trash_purge, _cron(hour=2, minute=0), id="trash_purge")
-    # Workflow sync: 90s after boot (wait for n8n), then every 6 hours
-    scheduler.add_job(
-        job_workflow_sync,
-        "date",
-        run_date=_dt.now(scheduler.timezone) + _td(seconds=90),
-        id="workflow_sync_boot",
-    )
-    scheduler.add_job(job_workflow_sync, _interval(hours=6), id="workflow_sync_periodic")
     scheduler.add_job(job_update_check, _cron(hour=12, minute=0), id="update_check")
     # SimpleFIN bank sync: 2 min after boot, then every 12h (bridge data refreshes ~daily)
     scheduler.add_job(

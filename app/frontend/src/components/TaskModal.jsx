@@ -14,9 +14,9 @@ const TYPES = ['todo', 'recurring', 'appointment']
 
 export default function TaskModal({ task, categories: propCategories, defaultType, saveApi, users, assets, defaultAssetId, defaultGoalId, defaultTitle, defaultTags, defaultRecurrence, onClose, onSave, onDelete }) {
   const editing = !!task
-  // Assigned pool tasks (household/team) live in another store — open them view-only.
+  // Assigned household tasks live in another store — open them view-only.
   // Tasks page tags them with `_source`; Calendar tags them with `_household`.
-  const readOnly = editing && (task._source === 'household' || task._source === 'team' || task._household === true)
+  const readOnly = editing && (task._source === 'household' || task._household === true)
   // Read-first: an existing task opens in view mode (more room to show a
   // recurring task's real history — see TaskView), same pattern Assets/Goals
   // already use (AssetModal/AssetView, GoalModal's own `editing` state). A
@@ -85,7 +85,7 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
   useFocusTrap(cardRef, mode !== 'view')
   useScrollLock(mode !== 'view')
 
-  // A pool context is identified by a saveApi override (household's/team's
+  // A pool context is identified by a saveApi override (household's
   // own client) being passed in — mirrors how goal_id linking already tells
   // pool vs. personal apart elsewhere in this same round's changes.
   useEffect(() => {

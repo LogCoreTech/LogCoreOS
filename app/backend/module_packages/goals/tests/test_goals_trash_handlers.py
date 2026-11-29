@@ -50,7 +50,7 @@ def test_restore_reinserts_goal(user_brain):
     delete_goal(USER, goal["id"], deleted_by=USER)
     assert get_goal(USER, goal["id"]) is None
 
-    restored = trash_handlers.restore(USER, "personal", entry)
+    restored = trash_handlers.restore(USER, entry)
     assert restored["id"] == goal["id"]
     assert get_goal(USER, goal["id"]) is not None
 
@@ -60,7 +60,7 @@ def test_restore_conflict_raises_when_id_already_present(user_brain):
     entry = {"payload": goal}
 
     with pytest.raises(ValueError):
-        trash_handlers.restore(USER, "personal", entry)
+        trash_handlers.restore(USER, entry)
 
 
 def test_cascade_delete_writes_one_trash_entry_per_goal(user_brain):
@@ -71,7 +71,7 @@ def test_cascade_delete_writes_one_trash_entry_per_goal(user_brain):
 
     from services import trash_service
 
-    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []}, "personal")
+    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []})
     ids = {e["original_id"] for e in entries}
     assert parent["id"] in ids
     assert child["id"] in ids
@@ -79,4 +79,4 @@ def test_cascade_delete_writes_one_trash_entry_per_goal(user_brain):
 
 
 def test_access_check_always_true():
-    assert trash_handlers.access_check({"name": USER}, "personal", {}) is True
+    assert trash_handlers.access_check({"name": USER}, {}) is True

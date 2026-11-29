@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Uploa
 from pydantic import BaseModel, Field, field_validator
 
 from module_packages.automations.backend import inbox_service
-from routers.auth import get_current_user, get_workspace, require_admin, require_module
+from routers.auth import require_admin, require_module
 from services import automations_config, n8n_service
 from services.auth_service import get_user_by_name
 from services.rate_limiter import rate_limit
@@ -55,7 +55,6 @@ class InboxItemIn(BaseModel):
 
 class AutomationInboxPost(BaseModel):
     user: str = Field(..., max_length=100)
-    workspace: str = Field("business", pattern="^(personal|business)$")
     workflow_key: str = Field(..., min_length=1, max_length=100)
     items: list[InboxItemIn] = Field(..., max_length=100)
 
@@ -107,17 +106,6 @@ def save_n8n_config(
     return {"ok": True}
 
 
-@router.post("/n8n/sync-workflows")
-def trigger_workflow_sync(
-    current_user: dict = Depends(require_admin),
-    _module: dict = Depends(_require_automations),
-    _rl: None = Depends(_write_limit),
-):
-    """Manually trigger business workflow sync against the remote stub source."""
-    result = n8n_service.sync_business_workflows()
-    return result
-
-
 @router.post("/n8n/sync-secrets")
 def sync_secrets_to_n8n(
     current_user: dict = Depends(require_admin),
@@ -151,14 +139,10 @@ def sync_secrets_to_n8n(
 
 @router.get("")
 def list_automations(
-    scope: str = "all",
     current_user: dict = Depends(_require_automations),
     _rl: None = Depends(_read_limit),
 ):
-    if scope not in ("personal", "business", "all"):
-        raise HTTPException(status_code=400, detail="scope must be personal, business, or all")
-    # Non-admins only see personal + business (no filter needed); restrict if needed
-    return n8n_service.get_all_workflows(scope, current_user["name"])
+    return n8n_service.get_all_workflows(current_user["name"])
 
 
 # ── Import workflow ────────────────────────────────────────────────────────────
@@ -168,16 +152,16 @@ def list_automations(
 async def import_workflow(
     file: UploadFile = File(...),
     name: str = Form(""),
-    scope: str = Form("personal"),
     tags: str = Form("[]"),
     current_user: dict = Depends(_require_automations),
     _rl: None = Depends(_write_limit),
 ):
-    if scope == "business" and current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Only admins can import business workflows.")
-    if scope not in ("personal", "business"):
-        raise HTTPException(status_code=400, detail="scope must be personal or business")
-
+    if n8n_service.not_enabled():
+        raise HTTPException(
+            status_code=409,
+            detail="n8n isn't turned on for this instance. An admin can turn it on — "
+            "see Admin → Hosting → n8n Automation.",
+        )
     try:
         raw = await file.read()
         wf_json = json.loads(raw)
@@ -192,7 +176,6 @@ async def import_workflow(
     try:
         record = n8n_service.import_workflow(
             wf_json=wf_json,
-            scope=scope,
             owner=current_user["name"],
             name=name.strip() or None,
             tags=tag_list,
@@ -207,30 +190,12 @@ async def import_workflow(
 
 # ── Automation Inbox ───────────────────────────────────────────────────────────
 # Workflow-written reviewable items. n8n posts via the automation token; humans
-# review from the Automations page. Business scope lives in the _team pool.
+# review from the Automations page. Each user has their own inbox.
 
 
 def _require_automation_token(x_automation_token: str = Header("")) -> None:
     if not automations_config.verify_api_token(x_automation_token):
         raise HTTPException(status_code=401, detail="Invalid automation token")
-
-
-def _inbox_store(current_user: dict, workspace: str) -> str:
-    """JWT calls: business workspace reviews the shared _team inbox; personal
-    reviews the caller's own."""
-    return "_team" if workspace == "business" else current_user["name"]
-
-
-def _can_manage_inboxes(current_user: dict, workspace: str) -> bool:
-    """Business inboxes are admin-managed; a personal inbox belongs to its owner."""
-    return workspace != "business" or current_user.get("role") == "admin"
-
-
-def _can_act_on(inbox: dict, current_user: dict, workspace: str) -> bool:
-    """Status changes: admin, personal-scope owner, or a picked reviewer."""
-    if current_user.get("role") == "admin" or workspace != "business":
-        return True
-    return current_user["name"] in (inbox.get("reviewers") or [])
 
 
 @router.post("/inbox/items", status_code=201)
@@ -242,14 +207,11 @@ def automation_post_items(
     """n8n → LogCore: post a batch of reviewable items. Dedup by
     (workflow_key, external_id); routed to the inbox claiming the key
     (else General); the inbox's notify list gets one batched notification."""
-    if req.user != "_team" and get_user_by_name(req.user) is None:
+    if get_user_by_name(req.user) is None:
         raise HTTPException(status_code=404, detail=f"Unknown user {req.user!r}")
     try:
         return inbox_service.add_items(
-            req.user,
-            req.workflow_key,
-            [i.model_dump() for i in req.items],
-            workspace=req.workspace,
+            req.user, req.workflow_key, [i.model_dump() for i in req.items]
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -264,7 +226,7 @@ def automation_seen_ids(
 ):
     """external_ids already in the store — lets a workflow skip re-qualifying
     listings it has already submitted (reviewed or not)."""
-    if user != "_team" and get_user_by_name(user) is None:
+    if get_user_by_name(user) is None:
         raise HTTPException(status_code=404, detail=f"Unknown user {user!r}")
     return {"seen": inbox_service.seen_ids(user, workflow_key)}
 
@@ -272,35 +234,21 @@ def automation_seen_ids(
 @router.get("/inbox")
 def get_inbox(
     current_user: dict = Depends(_require_automations),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_read_limit),
 ):
-    store = _inbox_store(current_user, workspace)
-    data = inbox_service.load_store(store)
-    can_manage = _can_manage_inboxes(current_user, workspace)
-    inboxes = [
-        {
-            **b,
-            "_can_act": _can_act_on(b, current_user, workspace),
-            "_can_manage": can_manage,
-        }
-        for b in data["inboxes"]
-    ]
-    return {"inboxes": inboxes, "items": data["items"]}
+    data = inbox_service.load_store(current_user["name"])
+    return {"inboxes": data["inboxes"], "items": data["items"]}
 
 
 @router.post("/inboxes", status_code=201)
 def create_inbox(
     req: InboxCreate,
     current_user: dict = Depends(_require_automations),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    if not _can_manage_inboxes(current_user, workspace):
-        raise HTTPException(status_code=403, detail="Only admins can manage business inboxes")
     try:
         return inbox_service.create_inbox(
-            _inbox_store(current_user, workspace),
+            current_user["name"],
             req.name,
             notify=req.notify,
             reviewers=req.reviewers,
@@ -315,14 +263,11 @@ def update_inbox(
     inbox_id: str,
     req: InboxUpdate,
     current_user: dict = Depends(_require_automations),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    if not _can_manage_inboxes(current_user, workspace):
-        raise HTTPException(status_code=403, detail="Only admins can manage business inboxes")
     try:
         result = inbox_service.update_inbox(
-            _inbox_store(current_user, workspace), inbox_id, req.model_dump(exclude_unset=True)
+            current_user["name"], inbox_id, req.model_dump(exclude_unset=True)
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -335,13 +280,10 @@ def update_inbox(
 def delete_inbox(
     inbox_id: str,
     current_user: dict = Depends(_require_automations),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    if not _can_manage_inboxes(current_user, workspace):
-        raise HTTPException(status_code=403, detail="Only admins can manage business inboxes")
     try:
-        found = inbox_service.delete_inbox(_inbox_store(current_user, workspace), inbox_id)
+        found = inbox_service.delete_inbox(current_user["name"], inbox_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     if not found:
@@ -353,18 +295,11 @@ def set_item_status(
     item_id: str,
     req: ItemStatusUpdate,
     current_user: dict = Depends(_require_automations),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    store = _inbox_store(current_user, workspace)
-    found = inbox_service.find_item(store, item_id)
-    if found is None:
+    store = current_user["name"]
+    if inbox_service.find_item(store, item_id) is None:
         raise HTTPException(status_code=404, detail="Item not found")
-    _item, inbox = found
-    if not _can_act_on(inbox, current_user, workspace):
-        raise HTTPException(
-            status_code=403, detail="Only a reviewer of this inbox can change item status"
-        )
     try:
         return inbox_service.set_item_status(
             store, item_id, req.status, by=current_user["name"], note=req.note
@@ -377,12 +312,9 @@ def set_item_status(
 def delete_inbox_item(
     item_id: str,
     current_user: dict = Depends(_require_automations),
-    workspace: str = Depends(get_workspace),
     _rl: None = Depends(_write_limit),
 ):
-    if not _can_manage_inboxes(current_user, workspace):
-        raise HTTPException(status_code=403, detail="Only admins can delete business inbox items")
-    if not inbox_service.delete_item(_inbox_store(current_user, workspace), item_id):
+    if not inbox_service.delete_item(current_user["name"], item_id):
         raise HTTPException(status_code=404, detail="Item not found")
 
 
@@ -399,14 +331,8 @@ def delete_automation(
     if not record:
         raise HTTPException(status_code=404, detail="Workflow not found")
 
-    is_admin = current_user.get("role") == "admin"
-    is_owner = record.get("scope") == "personal"  # personal records belong to the requesting user
-
-    if not (is_owner or is_admin):
-        raise HTTPException(status_code=403, detail="Not authorised to delete this workflow")
-
     try:
-        n8n_service.delete_workflow(record_id, record["scope"], current_user["name"])
+        n8n_service.delete_workflow(record_id, current_user["name"])
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
@@ -444,7 +370,7 @@ def run_automation(
     from datetime import datetime, timezone
 
     n8n_service.update_last_run(
-        record_id, current_user["name"], record["scope"], datetime.now(timezone.utc).isoformat()
+        record_id, current_user["name"], datetime.now(timezone.utc).isoformat()
     )
     return result
 
@@ -463,15 +389,12 @@ def activate_automation(
     record = n8n_service.find_workflow(record_id, current_user["name"])
     if not record:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    is_admin = current_user.get("role") == "admin"
-    if record.get("scope") == "business" and not is_admin:
-        raise HTTPException(status_code=403, detail="Only admins can activate business workflows")
     n8n_id = record.get("n8n_id")
     if not n8n_id:
         raise HTTPException(status_code=400, detail="Workflow has no n8n ID")
     try:
         n8n_service.activate_workflow(n8n_id)
-        n8n_service.update_active_status(record_id, current_user["name"], record["scope"], True)
+        n8n_service.update_active_status(record_id, current_user["name"], True)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Activation failed: {exc}")
     return {"ok": True, "active": True}
@@ -491,15 +414,12 @@ def deactivate_automation(
     record = n8n_service.find_workflow(record_id, current_user["name"])
     if not record:
         raise HTTPException(status_code=404, detail="Workflow not found")
-    is_admin = current_user.get("role") == "admin"
-    if record.get("scope") == "business" and not is_admin:
-        raise HTTPException(status_code=403, detail="Only admins can deactivate business workflows")
     n8n_id = record.get("n8n_id")
     if not n8n_id:
         raise HTTPException(status_code=400, detail="Workflow has no n8n ID")
     try:
         n8n_service.deactivate_workflow(n8n_id)
-        n8n_service.update_active_status(record_id, current_user["name"], record["scope"], False)
+        n8n_service.update_active_status(record_id, current_user["name"], False)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Deactivation failed: {exc}")
     return {"ok": True, "active": False}

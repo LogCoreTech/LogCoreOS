@@ -2,24 +2,21 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { help as helpApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { useWorkspace } from '../lib/workspace'
 import { ALL_MODULES } from '../lib/constants'
 
 // A section is "mine" if it isn't tied to any module, or if at least one of its
-// modules is enabled for me in the active workspace.
+// modules is enabled for me.
 function useMyModuleIds() {
   const { user } = useAuth()
-  const { workspace } = useWorkspace()
   return useMemo(() => {
     const disabled = new Set(user?.disabledModules || [])
     const ids = new Set()
     for (const m of ALL_MODULES) {
       if (disabled.has(m.id)) continue
-      if (m.workspace && m.workspace !== workspace) continue
       ids.add(m.id)
     }
     return ids
-  }, [user?.disabledModules, workspace])
+  }, [user?.disabledModules])
 }
 
 function matches(section, q) {

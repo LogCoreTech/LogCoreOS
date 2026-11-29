@@ -9,28 +9,25 @@ dispatch mechanism.
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from routers.auth import get_current_user, get_workspace
+from routers.auth import get_current_user
 from services import trash_service
 
 router = APIRouter()
 
 
-def _require_allowed_store(current_user: dict, workspace: str, store_user: str) -> None:
+def _require_allowed_store(current_user: dict, store_user: str) -> None:
     """A caller-supplied store_user must resolve to their own store or an
     enabled pool's store — never trusted blindly, since restore()/purge_one()
     otherwise have no other check standing between an arbitrary store_user
     and another user's trash contents."""
-    allowed = {s for s, _ in trash_service.allowed_stores_for(current_user, workspace)}
+    allowed = set(trash_service.allowed_stores_for(current_user))
     if store_user not in allowed:
         raise HTTPException(status_code=403, detail="Access denied")
 
 
 @router.get("")
-def list_trash(
-    current_user: dict = Depends(get_current_user),
-    workspace: str = Depends(get_workspace),
-):
-    return trash_service.list_trash_for_user(current_user, workspace)
+def list_trash(current_user: dict = Depends(get_current_user)):
+    return trash_service.list_trash_for_user(current_user)
 
 
 class TrashItemRequest(BaseModel):
@@ -39,16 +36,11 @@ class TrashItemRequest(BaseModel):
 
 
 @router.post("/restore")
-def restore_entry(
-    req: TrashItemRequest,
-    current_user: dict = Depends(get_current_user),
-    workspace: str = Depends(get_workspace),
-):
-    _require_allowed_store(current_user, workspace, req.store_user)
+def restore_entry(req: TrashItemRequest, current_user: dict = Depends(get_current_user)):
+    _require_allowed_store(current_user, req.store_user)
     try:
         return trash_service.restore(
             store_user=req.store_user,
-            workspace=workspace,
             entry_id=req.entry_id,
             actor=current_user["name"],
         )
@@ -59,15 +51,9 @@ def restore_entry(
 
 
 @router.post("/purge")
-def purge_entry(
-    req: TrashItemRequest,
-    current_user: dict = Depends(get_current_user),
-    workspace: str = Depends(get_workspace),
-):
-    _require_allowed_store(current_user, workspace, req.store_user)
-    if not trash_service.purge_one(
-        store_user=req.store_user, workspace=workspace, entry_id=req.entry_id
-    ):
+def purge_entry(req: TrashItemRequest, current_user: dict = Depends(get_current_user)):
+    _require_allowed_store(current_user, req.store_user)
+    if not trash_service.purge_one(store_user=req.store_user, entry_id=req.entry_id):
         raise HTTPException(status_code=404, detail="Trash entry not found")
     return {"ok": True}
 
@@ -78,15 +64,11 @@ class BulkTrashRequest(BaseModel):
 
 
 @router.post("/bulk")
-def bulk_trash_action(
-    req: BulkTrashRequest,
-    current_user: dict = Depends(get_current_user),
-    workspace: str = Depends(get_workspace),
-):
+def bulk_trash_action(req: BulkTrashRequest, current_user: dict = Depends(get_current_user)):
     if req.action not in ("restore", "purge"):
         raise HTTPException(status_code=400, detail="action must be 'restore' or 'purge'")
 
-    allowed = {s for s, _ in trash_service.allowed_stores_for(current_user, workspace)}
+    allowed = set(trash_service.allowed_stores_for(current_user))
     results = []
     for item in req.items:
         if item.store_user not in allowed:
@@ -96,14 +78,11 @@ def bulk_trash_action(
             if req.action == "restore":
                 trash_service.restore(
                     store_user=item.store_user,
-                    workspace=workspace,
                     entry_id=item.entry_id,
                     actor=current_user["name"],
                 )
             else:
-                if not trash_service.purge_one(
-                    store_user=item.store_user, workspace=workspace, entry_id=item.entry_id
-                ):
+                if not trash_service.purge_one(store_user=item.store_user, entry_id=item.entry_id):
                     raise ValueError("Trash entry not found")
             results.append({"entry_id": item.entry_id, "ok": True})
         except (trash_service.TrashModuleUnavailable, ValueError) as exc:

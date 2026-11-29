@@ -28,11 +28,8 @@ def resolve_inbox_summary(ctx: BlockRenderCtx) -> BlockRenderResult:
     target = scoped_target(ctx)
     if target is None:
         return BlockRenderResult(ok=False, locked_reason="no_access")
-    # Personal scope -> the viewer's own inbox store; business scope -> the
-    # _team pool store, same routing automations.py itself uses.
-    store_user = "_team" if ctx.workspace == "business" else target
     try:
-        store = automation_inbox_service.load_store(store_user)
+        store = automation_inbox_service.load_store(target)
     except Exception:
         return BlockRenderResult(ok=True, data={"new_count": 0, "total": 0})
     items = store.get("items", [])

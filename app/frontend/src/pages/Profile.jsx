@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { contacts as contactsApi } from '../module_packages/contacts/frontend/api'
 import { useAuth } from '../lib/auth'
-import { useWorkspace } from '../lib/workspace'
 import ContactDetail from '../module_packages/contacts/frontend/ContactDetail'
 import ContactModal from '../module_packages/contacts/frontend/ContactModal'
 
@@ -15,10 +14,8 @@ import ContactModal from '../module_packages/contacts/frontend/ContactModal'
 export default function Profile() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { workspace } = useWorkspace()
   const [contact, setContact] = useState(null)
   const [fields, setFields] = useState([])
-  const [pipeline, setPipeline] = useState(['Lead', 'Contacted', 'Proposal', 'Negotiation', 'Won', 'Lost'])
   const [mode, setMode] = useState('view')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -29,16 +26,14 @@ export default function Profile() {
     Promise.all([
       contactsApi.me(),
       contactsApi.fields().catch(() => []),
-      contactsApi.pipeline().catch(() => ({ stages: [] })),
     ])
-      .then(([me, f, p]) => {
+      .then(([me, f]) => {
         setContact(me)
         setFields(Array.isArray(f) ? f : [])
-        if (p?.stages?.length) setPipeline(p.stages)
       })
       .catch(() => setError('Could not load profile.'))
       .finally(() => setLoading(false))
-  }, [workspace])
+  }, [])
 
   if (loading) {
     return (
@@ -65,7 +60,6 @@ export default function Profile() {
     <ContactDetail
       contact={contact}
       fields={fields}
-      pipeline={pipeline}
       user={user}
       fullPage
       onClose={() => navigate('/settings')}

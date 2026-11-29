@@ -6,22 +6,6 @@ tool executor falls back to for any name its own core match/case doesn't
 handle. Returning None means "not one of mine" so the dispatcher can try
 the next module.
 
-Notes is the first module whose AI tools genuinely need the caller's active
-workspace (a note lives in either the personal or business Notes/ folder,
-same as the note itself) — the generic dispatch call site
-(_execute_tool's `case _:` in agent_service.py) only ever passed
-(name, inputs, user), a real, previously-harmless gap Tasks' own move
-already hit and explicitly left unfixed (its own agent_tools.py docstring:
-"not a regression introduced by this move; not fixed here either"), since
-Tasks' tools never used workspace even inline. Notes' tools DID use it
-inline (every notes_service call below took workspace as a real argument
-before this move) — silently dropping it here would have been an actual
-regression, not a no-op, so the dispatch signature was widened to
-execute(name, inputs, user, workspace) instead, with every other module's
-own execute() picking up the new parameter (default "personal", unused) for
-signature parity. See docs/MEMORY.md's 2026-08-26 entry for the full
-reasoning.
-
 search_brain is NOT a notes tool (it also rglobs journal/memory/profile
 files) — it stays in agent_service.py, unmoved, same as before."""
 
@@ -31,9 +15,9 @@ TOOL_SCHEMAS = [
     {
         "name": "list_notes",
         "description": (
-            "List all notes and folders visible to the user: their own, the household/team pool's, "
+            "List all notes and folders visible to the user: their own, the household pool's, "
             "and any shared with them by another user. A note from someone else carries an `_owner` "
-            "field (a username, or 'household'/'team' for a pool note) and an `_access` field "
+            "field (a username, or 'household' for a pool note) and an `_access` field "
             "(read|contribute|edit) — own notes have neither. Pass the `_owner` you got back here into "
             "read_note/update_note/delete_note/move_note's own `owner` param so they resolve to the "
             "right store even if the same note name exists in more than one place."
@@ -42,7 +26,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "read_note",
-        "description": "Read an existing note's content, including one shared with the user or in the household/team pool.",
+        "description": "Read an existing note's content, including one shared with the user or in the household pool.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -152,7 +136,7 @@ TOOL_SCHEMAS = [
 ]
 
 
-def _resolve_note_or_error(user: dict, workspace: str, path: str, owner: str | None, need: str):
+def _resolve_note_or_error(user: dict, path: str, owner: str | None, need: str):
     """Resolve a note/folder path the agent's caller can reach at >= `need`
     access, the same way routers/notes.py's own _resolve() does for real
     users. Returns (store_user, None) on success or (None, error_dict)."""
@@ -161,7 +145,6 @@ def _resolve_note_or_error(user: dict, workspace: str, path: str, owner: str | N
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             path,
             owner=owner,
         )
@@ -175,60 +158,47 @@ def _resolve_note_or_error(user: dict, workspace: str, path: str, owner: str | N
     return store_user, None
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_notes":
         return notes_service.list_visible_notes(
-            user["name"],
-            user.get("feature_role", "member"),
-            user.get("role") == "admin",
-            workspace,
+            user["name"], user.get("feature_role", "member"), user.get("role") == "admin"
         )
 
     if name == "read_note":
-        store_user, err = _resolve_note_or_error(
-            user, workspace, inputs["path"], inputs.get("owner"), "read"
-        )
+        store_user, err = _resolve_note_or_error(user, inputs["path"], inputs.get("owner"), "read")
         if err:
             return err
-        note = notes_service.get_note(store_user, inputs["path"], workspace)
+        note = notes_service.get_note(store_user, inputs["path"])
         return note or {"error": f"Note not found: {inputs['path']!r}"}
 
     if name == "create_note":
-        return notes_service.create_note(
-            user["name"], inputs["path"], inputs.get("content", ""), workspace
-        )
+        return notes_service.create_note(user["name"], inputs["path"], inputs.get("content", ""))
 
     if name == "update_note":
         store_user, err = _resolve_note_or_error(
-            user, workspace, inputs["path"], inputs.get("owner"), "contribute"
+            user, inputs["path"], inputs.get("owner"), "contribute"
         )
         if err:
             return err
-        result = notes_service.update_note(store_user, inputs["path"], inputs["content"], workspace)
+        result = notes_service.update_note(store_user, inputs["path"], inputs["content"])
         return result or {"error": f"Note not found: {inputs['path']!r}"}
 
     if name == "delete_note":
-        store_user, err = _resolve_note_or_error(
-            user, workspace, inputs["path"], inputs.get("owner"), "edit"
-        )
+        store_user, err = _resolve_note_or_error(user, inputs["path"], inputs.get("owner"), "edit")
         if err:
             return err
-        ok = notes_service.delete_note(
-            store_user, inputs["path"], workspace, deleted_by=user["name"]
-        )
+        ok = notes_service.delete_note(store_user, inputs["path"], deleted_by=user["name"])
         return {"deleted": ok}
 
     if name == "move_note":
         store_user, err = _resolve_note_or_error(
-            user, workspace, inputs["from_path"], inputs.get("owner"), "edit"
+            user, inputs["from_path"], inputs.get("owner"), "edit"
         )
         if err:
             return err
-        return notes_service.move_item(
-            store_user, inputs["from_path"], inputs["to_path"], "note", workspace
-        )
+        return notes_service.move_item(store_user, inputs["from_path"], inputs["to_path"], "note")
 
     if name == "create_note_folder":
-        return notes_service.create_folder(user["name"], inputs["path"], workspace)
+        return notes_service.create_folder(user["name"], inputs["path"])
 
     return None

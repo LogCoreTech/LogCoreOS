@@ -18,7 +18,7 @@ TOOL_SCHEMAS = [
     {
         "name": "list_contacts",
         "description": (
-            "List CRM contacts visible in the active workspace (own + shared + pool). "
+            "List CRM contacts visible to you (own + shared + pool). "
             "Use `query` to search by name/email/tag. Returns id, name, type, emails, tags, status."
         ),
         "input_schema": {
@@ -29,7 +29,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "get_contact",
-        "description": "Get one contact's full detail plus its interactions and deals, by contact id.",
+        "description": "Get one contact's full detail plus its interactions, by contact id.",
         "input_schema": {
             "type": "object",
             "properties": {"contact_id": {"type": "string"}},
@@ -85,32 +85,15 @@ TOOL_SCHEMAS = [
             "required": ["contact_id", "summary"],
         },
     },
-    {
-        "name": "create_deal",
-        "description": "Create a deal on a contact: title (required), value_cents, and pipeline stage.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "contact_id": {"type": "string"},
-                "title": {"type": "string"},
-                "value_cents": {"type": "integer"},
-                "stage": {"type": "string"},
-            },
-            "required": ["contact_id", "title"],
-        },
-    },
 ]
 
 
-def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
+def execute(name: str, inputs: dict, user: dict):
     if name == "list_contacts":
         from services import contacts_service
 
         out = contacts_service.list_visible_contacts(
-            user["name"],
-            user.get("feature_role", "member"),
-            user.get("role") == "admin",
-            workspace,
+            user["name"], user.get("feature_role", "member"), user.get("role") == "admin"
         )
         q = (inputs.get("query") or "").strip().lower()
         if q:
@@ -140,17 +123,14 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["contact_id"],
         )
         if not found:
             return {"error": "Contact not found"}
         store_user, contact, _access = found
-        ws = contacts_service.effective_workspace(store_user, contact, workspace)
         return {
             "contact": contact,
-            "interactions": contacts_service.list_interactions(store_user, ws, contact["id"]),
-            "deals": contacts_service.list_deals(store_user, ws, contact["id"]),
+            "interactions": contacts_service.list_interactions(store_user, contact["id"]),
         }
 
     if name == "create_contact":
@@ -158,7 +138,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
 
         email = (inputs.get("emails") or [""])[0] if inputs.get("emails") else ""
         existing = contacts_service.find_match(
-            user["name"], workspace, name=inputs.get("name", ""), email=email
+            user["name"], name=inputs.get("name", ""), email=email
         )
         if existing:
             return {
@@ -166,9 +146,7 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
                 "contact_id": existing["id"],
                 "message": f"A contact named {existing['name']} already exists — reusing it.",
             }
-        contact = contacts_service.create_contact(
-            user["name"], workspace, inputs, created_by=user["name"]
-        )
+        contact = contacts_service.create_contact(user["name"], inputs, created_by=user["name"])
         return {"created": True, "contact_id": contact["id"]}
 
     if name == "update_contact":
@@ -178,7 +156,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["contact_id"],
         )
         if not found:
@@ -186,10 +163,8 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         store_user, contact, access = found
         if access != "edit":
             return {"error": "You don't have edit access to this contact"}
-        ws = contacts_service.effective_workspace(store_user, contact, workspace)
         updated = contacts_service.update_contact(
             store_user,
-            ws,
             inputs["contact_id"],
             inputs.get("fields", {}),
             viewer=user["name"],
@@ -203,7 +178,6 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
             user["name"],
             user.get("feature_role", "member"),
             user.get("role") == "admin",
-            workspace,
             inputs["contact_id"],
         )
         if not found:
@@ -211,31 +185,9 @@ def execute(name: str, inputs: dict, user: dict, workspace: str = "personal"):
         store_user, contact, access = found
         if access not in ("edit", "contribute"):
             return {"error": "You don't have access to add to this contact"}
-        ws = contacts_service.effective_workspace(store_user, contact, workspace)
         item = contacts_service.add_interaction(
-            store_user, ws, inputs["contact_id"], inputs, created_by=user["name"]
+            store_user, inputs["contact_id"], inputs, created_by=user["name"]
         )
         return {"logged": True, "interaction_id": item["id"]}
-
-    if name == "create_deal":
-        from services import contacts_service
-
-        found = contacts_service.find_contact(
-            user["name"],
-            user.get("feature_role", "member"),
-            user.get("role") == "admin",
-            workspace,
-            inputs["contact_id"],
-        )
-        if not found:
-            return {"error": "Contact not found"}
-        store_user, contact, access = found
-        if access not in ("edit", "contribute"):
-            return {"error": "You don't have access to add to this contact"}
-        ws = contacts_service.effective_workspace(store_user, contact, workspace)
-        deal = contacts_service.add_deal(
-            store_user, ws, inputs["contact_id"], inputs, created_by=user["name"]
-        )
-        return {"created": True, "deal_id": deal["id"]}
 
     return None

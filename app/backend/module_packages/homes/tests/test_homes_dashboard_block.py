@@ -38,12 +38,11 @@ def users(brain):
     auth_service._revoked_jtis.clear()
 
 
-def _ctx(viewer="Alice", config=None, workspace="personal", is_admin=False, owner="Alice"):
+def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
     return BlockRenderCtx(
         viewer=viewer,
         viewer_role="member",
         is_admin=is_admin,
-        workspace=workspace,
         config=config or {},
         dashboard_owner=owner,
     )
@@ -121,14 +120,13 @@ def test_lease_end_passed_through_from_the_home_record(users):
 
 def test_amount_due_this_month_sums_tagged_expenses_only(users):
     home = homes_service.create_home("Alice", {"name": "Cabin", "ownership_type": "own"})
-    book = finance_service.create_book("Alice", "personal", name="Ledger", created_by="Alice")
+    book = finance_service.create_book("Alice", name="Ledger", created_by="Alice")
     account = finance_service.add_account(
-        "Alice", "personal", book["id"], {"name": "Checking", "type": "checking"}
+        "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
     today_iso = date.today().isoformat()
     finance_service.add_transaction(
         "Alice",
-        "personal",
         book,
         {
             "date": today_iso,
@@ -141,7 +139,6 @@ def test_amount_due_this_month_sums_tagged_expenses_only(users):
     # Income (positive) — must not count toward "amount due."
     finance_service.add_transaction(
         "Alice",
-        "personal",
         book,
         {
             "date": today_iso,
@@ -154,7 +151,6 @@ def test_amount_due_this_month_sums_tagged_expenses_only(users):
     # Untagged expense — must not count either.
     finance_service.add_transaction(
         "Alice",
-        "personal",
         book,
         {"date": today_iso, "amount_cents": -999, "account_id": account["id"]},
         created_by="Alice",
@@ -166,10 +162,8 @@ def test_amount_due_this_month_sums_tagged_expenses_only(users):
 
 
 def test_pool_home_end_to_end(users):
-    home = homes_service.create_home(
-        "Alice", {"name": "Shared house", "ownership_type": "own"}, workspace="personal"
-    )
-    converted = homes_service.convert_to_pool("Alice", home["id"], "personal", "_household")
+    home = homes_service.create_home("Alice", {"name": "Shared house", "ownership_type": "own"})
+    converted = homes_service.convert_to_pool("Alice", home["id"], "_household")
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     task_service.add_task(
         "_household", {"title": "Mow the lawn", "due_date": yesterday, "tags": [converted["tag"]]}

@@ -58,15 +58,23 @@ def _new_user() -> dict:
     }
 
 
+_USAGE_KEYS = ("messages", "input_tokens", "output_tokens")
+
+
 def _new_day() -> dict:
-    return {
-        "personal": {"messages": 0, "input_tokens": 0, "output_tokens": 0},
-        "business": {"messages": 0, "input_tokens": 0, "output_tokens": 0},
-    }
+    return {"messages": 0, "input_tokens": 0, "output_tokens": 0}
 
 
-def _ws_key(workspace: str) -> str:
-    return "business" if workspace == "business" else "personal"
+def _day_totals(day: dict) -> dict:
+    """One day's usage. Days recorded before the Business workspace was
+    removed hold separate `personal` and `business` buckets — both count
+    toward the person's usage, so they're summed."""
+    if "personal" in day or "business" in day:
+        return {
+            k: day.get("personal", {}).get(k, 0) + day.get("business", {}).get(k, 0)
+            for k in _USAGE_KEYS
+        }
+    return {k: day.get(k, 0) for k in _USAGE_KEYS}
 
 
 # ---------------------------------------------------------------------------
@@ -109,30 +117,21 @@ def _month_range(month: str) -> tuple[date, date]:
 
 
 def _sum_range(user_entry: dict, start: date, end: date) -> dict:
-    """Sum personal + business day buckets between start and end (inclusive)."""
-    personal = {"messages": 0, "input_tokens": 0, "output_tokens": 0}
-    business = {"messages": 0, "input_tokens": 0, "output_tokens": 0}
+    """Sum the day buckets between start and end (inclusive)."""
+    total = {k: 0 for k in _USAGE_KEYS}
     for day_key, day in user_entry.get("days", {}).items():
         try:
             d = date.fromisoformat(day_key)
         except ValueError:
             continue
         if start <= d <= end:
-            for k in ("messages", "input_tokens", "output_tokens"):
-                personal[k] += day.get("personal", {}).get(k, 0)
-                business[k] += day.get("business", {}).get(k, 0)
-    return {"personal": personal, "business": business}
+            for k, v in _day_totals(day).items():
+                total[k] += v
+    return total
 
 
-def _combined_totals(breakdown: dict) -> dict:
-    messages = breakdown["personal"]["messages"] + breakdown["business"]["messages"]
-    tokens = (
-        breakdown["personal"]["input_tokens"]
-        + breakdown["personal"]["output_tokens"]
-        + breakdown["business"]["input_tokens"]
-        + breakdown["business"]["output_tokens"]
-    )
-    return {"messages": messages, "tokens": tokens}
+def _combined_totals(usage: dict) -> dict:
+    return {"messages": usage["messages"], "tokens": usage["input_tokens"] + usage["output_tokens"]}
 
 
 def _effective(user_entry: dict, defaults: dict) -> dict:
@@ -174,6 +173,16 @@ def _status(messages: int, tokens: int, eff: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _flatten_day(day: dict) -> None:
+    """Fold a pre-removal `personal`/`business` day into the flat shape in
+    place, so today's bucket can be added to."""
+    if "personal" in day or "business" in day:
+        totals = _day_totals(day)
+        day.pop("personal", None)
+        day.pop("business", None)
+        day.update(totals)
+
+
 def _bump_and_escalate(data: dict, user_name: str, mutate) -> tuple[str, str, str] | None:
     """Apply `mutate(day_bucket)`, then check for a new warn/over escalation.
 
@@ -204,14 +213,14 @@ def _bump_and_escalate(data: dict, user_name: str, mutate) -> tuple[str, str, st
     return None
 
 
-def record_tokens(user_name: str, workspace: str, input_tokens: int, output_tokens: int) -> None:
+def record_tokens(user_name: str, input_tokens: int, output_tokens: int) -> None:
     if input_tokens <= 0 and output_tokens <= 0:
         return
-    ws = _ws_key(workspace)
 
     def mutate(day: dict) -> None:
-        day[ws]["input_tokens"] += input_tokens
-        day[ws]["output_tokens"] += output_tokens
+        _flatten_day(day)
+        day["input_tokens"] += input_tokens
+        day["output_tokens"] += output_tokens
 
     with _usage_lock:
         data = _load()
@@ -222,11 +231,10 @@ def record_tokens(user_name: str, workspace: str, input_tokens: int, output_toke
         _notify_escalation(user_name, *escalation)
 
 
-def record_message(user_name: str, workspace: str) -> None:
-    ws = _ws_key(workspace)
-
+def record_message(user_name: str) -> None:
     def mutate(day: dict) -> None:
-        day[ws]["messages"] += 1
+        _flatten_day(day)
+        day["messages"] += 1
 
     with _usage_lock:
         data = _load()
@@ -364,23 +372,18 @@ def get_overview(month: str | None = None) -> dict:
     month = month or date.today().strftime("%Y-%m")
     start, end = _month_range(month)
 
-    personal = {"messages": 0, "input_tokens": 0, "output_tokens": 0}
-    business = {"messages": 0, "input_tokens": 0, "output_tokens": 0}
+    total = {k: 0 for k in _USAGE_KEYS}
     months_seen: set[str] = set()
 
     for u in data["users"].values():
         for day_key in u.get("days", {}):
             months_seen.add(day_key[:7])
-        breakdown = _sum_range(u, start, end)
-        for k in ("messages", "input_tokens", "output_tokens"):
-            personal[k] += breakdown["personal"][k]
-            business[k] += breakdown["business"][k]
+        usage = _sum_range(u, start, end)
+        for k in _USAGE_KEYS:
+            total[k] += usage[k]
 
-    total = {k: personal[k] + business[k] for k in personal}
     return {
         "month": month,
-        "personal": personal,
-        "business": business,
         "total": total,
         "available_months": sorted(months_seen, reverse=True),
     }
@@ -397,7 +400,7 @@ def get_user_rows(month: str | None = None) -> list[dict]:
     for user in list_users():
         name = user["name"]
         u = data["users"].get(name, _new_user())
-        breakdown = _sum_range(u, start, end)
+        usage = _sum_range(u, start, end)
 
         eff = _effective(u, data["defaults"])
         if eff["mode"] == "off":
@@ -412,8 +415,7 @@ def get_user_rows(month: str | None = None) -> list[dict]:
             {
                 "user_id": user["id"],
                 "name": name,
-                "personal": breakdown["personal"],
-                "business": breakdown["business"],
+                "usage": usage,
                 "period": eff["period"],
                 "mode": eff["mode"],
                 "message_limit": eff["message_limit"],

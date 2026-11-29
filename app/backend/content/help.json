@@ -17,24 +17,7 @@
         "Not sure where something belongs? Ask the AI in Chat — it knows every module and will point you to the right one.",
         "Your data never leaves your server unless you explicitly export or share it.",
         "In the search bar, filter by tag alongside your search text — tags are shared across every module they exist on, so tagging something once makes it findable everywhere.",
-        "If you have both a Personal and a Business workspace, check \"Also search my other workspace\" in the search bar to search both at once — clicking a result from the other one switches you into it automatically. If a module's results were capped, a \"show more\" link appears under that module's group."
-      ],
-      "modules": []
-    },
-    {
-      "id": "workspaces",
-      "icon": "🔀",
-      "title": "Personal vs Business",
-      "blurb": "LogCore keeps your personal life and your business fully separated into two workspaces, each with its own data, modules, and priorities.",
-      "howto": [
-        "If you have both, a toggle pill appears in the sidebar — switch between Personal and Business anytime.",
-        "Each workspace has its own tasks, calendar, notes, finance, contacts, and shared pool (Household vs Team).",
-        "Modules can differ per workspace — Journal, Household, and Home Assistant are personal; Team is business.",
-        "Your AI chat and priorities are scoped to the workspace you're currently in."
-      ],
-      "tips": [
-        "Nothing crosses between workspaces automatically by default — that separation is the whole point — but an individual dashboard can be explicitly flagged to show up in both, from that dashboard's own ⚙ Settings.",
-        "An admin decides which workspaces you have access to."
+        "If a module's results were capped in the search bar, a \"show more\" link appears under that module's group."
       ],
       "modules": []
     },
@@ -46,7 +29,7 @@
       "howto": [
         "Pick an access level: Read (view), Contribute (limited add/edit), or Edit (full, including re-sharing).",
         "Sharing something personal sends the other person a request — they Accept or Decline from their notification bell.",
-        "Shared pool items (Household/Team) don't need a handshake since the pool is already visible to the group.",
+        "Shared pool items (Household) don't need a handshake since the pool is already visible to the group.",
         "\"Hidden from\" excludes specific people (or a whole role) and always beats a share."
       ],
       "tips": [
@@ -117,7 +100,7 @@
       "blurb": "Make LogCore yours: theme, accent colour, background, density, and the shortcuts on your phone's bottom bar.",
       "howto": [
         "In Settings, set light/dark/system mode, an accent colour, a background, density, and corner style.",
-        "Pin up to four modules per workspace to the mobile bottom bar under Shortcuts.",
+        "Pin up to four modules to the mobile bottom bar under Shortcuts.",
         "Set your timezone and session length so schedules and logins behave the way you expect."
       ],
       "tips": [
@@ -129,17 +112,17 @@
       "id": "admin",
       "icon": "🛡️",
       "title": "Admin",
-      "blurb": "Admin-only controls for the whole instance: users, roles, workspaces, and integrations. Reached from Settings → Admin Settings, not a separate menu item.",
+      "blurb": "Admin-only controls for the whole instance: users, roles, and MCP access. Reached from Settings → Admin Settings, not a separate menu item.",
       "howto": [
-        "Open Settings → Admin Settings → Users & Roles to add users, set role (admin/member), workspaces, and per-user module access — tap a user for their own page.",
+        "Open Settings → Admin Settings → Users & Roles to add users, set role (admin/member), and per-user module access — tap a user for their own page.",
         "Create feature roles (e.g. cleaner, crew) from Users & Roles → Role Definitions to control which modules groups of users can see.",
-        "Configure the AI provider and web search from Admin Settings → AI — AI Usage & Limits (instance/personal/business totals + per-user daily/weekly/monthly caps) is on the same page.",
-        "Configure hosting, managed hosting, n8n, and Home Assistant from Admin Settings → Hosting; bank connections live on the Household/Team pages.",
-        "Grant \"Can manage\" on Household/Team pools from a user's own page in Users & Roles.",
-        "Deleting a user who owns items already shared with someone else opens a review page — choose per item whether it transfers to another user, transfers to the household/team pool, or is deleted, before the account can be removed."
+        "Configure the AI provider and web search from Admin Settings → AI — AI Usage & Limits (instance totals + per-user daily/weekly/monthly caps) is on the same page.",
+        "Configure hosting, managed hosting, n8n, and Home Assistant from Admin Settings → Hosting; bank connections live on the Household page. n8n is optional and off unless you turn it on (the Hosting card explains how).",
+        "Grant \"Can manage\" on the Household pool from a user's own page in Users & Roles.",
+        "Deleting a user who owns items already shared with someone else opens a review page — choose per item whether it transfers to another user, transfers to the household pool, or is deleted, before the account can be removed."
       ],
       "tips": [
-        "The first registered user becomes admin; after that, registration is closed by default so accounts are added deliberately."
+        "The first registered user becomes admin; everyone else is added by an admin from Users & Roles — there is no open sign-up."
       ],
       "modules": [],
       "admin_only": true
@@ -147,22 +130,18 @@
     {
       "id": "api-keys",
       "icon": "🔑",
-      "title": "Integrations & MCP",
-      "blurb": "Let outside tools reach LogCore without sharing a password. An integration (like a website's lead form) belongs to the instance; MCP lets an AI app like Claude act as one person, with only the tools an admin picked and that person accepted.",
+      "title": "MCP access",
+      "blurb": "MCP lets an AI app like Claude act as one person, with only the tools an admin picked and that person accepted — nobody shares a password.",
       "howto": [
-        "Admins: open Settings → Admin Settings → Integrations & MCP.",
-        "Integration (website lead form): tap + New under Integrations, name it, pick whether leads go to your Team or Household contacts, and confirm with your password. Copy the key right away — it's shown only once, together with the exact fields to send and a ready-to-copy example. \"How to send\" on the key shows the fields again any time.",
-        "Send leads to POST /api/v1/contacts/intake/lead with the header Authorization: Bearer <the key> and a JSON body like {\"name\": \"…\", \"phone\": \"…\", \"message\": \"…\", \"source\": \"Website\"}. Each lead lands in the key's contacts list, tagged website, with a follow-up reminder for tomorrow (change it with follow_up_days).",
-        "MCP: tap + Set up under MCP (or Set up next to someone's request) and pick who the AI app will act as. Then, for each of their workspaces (Business and Personal keep separate data), choose the tools — set each module to None, Read, or Read + write, or tap a module to tick individual tools. They get a notification to review it; you never see their key.",
+        "Admins: open Settings → Admin Settings → MCP access.",
+        "Tap + Set up (or Set up next to someone's request) and pick who the AI app will act as. Then choose the tools — set each module to None, Read, or Read + write, or tap a module to tick individual tools. They get a notification to review it; you never see their key.",
         "If you were set up for MCP: open the notification (or Settings → Account → MCP), check the list of tools, and accept with your password. Your key is shown once — tap Copy and it disappears from the screen, so paste it into your AI app straight away.",
         "Connect Claude Code: claude mcp add --transport http logcore https://<your-domain>/api/v1/mcp --header \"Authorization: Bearer <your key>\". Other MCP apps: add a remote (Streamable HTTP) MCP server at the same URL with the same Authorization header.",
         "Don't have MCP yet? Settings → Account → MCP → Request MCP access lets your admins know. You can revoke your own key there at any time."
       ],
       "tips": [
         "One key per tool or device, so you can revoke just the one that leaked.",
-        "A lead from a phone number already in Contacts is added to that same contact instead of creating a duplicate — even if the name is spelled differently. Two different people who share a name stay separate.",
         "An MCP key can never do more than its person can already do in LogCore, whatever tools are ticked.",
-        "With access in both workspaces, the AI app says which one it means each time it uses a tool — it can only use a tool in the workspaces it was given that tool for.",
         "If an admin wants to give your MCP key more tools, you'll be asked to approve first — until then it keeps only what you accepted. Removing tools happens right away.",
         "Tools marked “changes data” run without asking inside LogCore — only your AI app's own approval prompt stands in between.",
         "Admin tools, the in-app chat's own plan/question tools, and anything that would spend your AI or web-search allowance can never be given to a key.",
@@ -187,12 +166,8 @@
       "a": "Settings → Account → Export Brain downloads your entire Brain as a zip. Because it's just files, you can also back up the Brain folder directly on the server."
     },
     {
-      "q": "What's the difference between the Personal and Business workspaces?",
-      "a": "They're fully separate spaces with their own data, modules, and priorities. If you have both, switch with the toggle in the sidebar. Nothing crosses between them automatically."
-    },
-    {
       "q": "Why can't I see a module another user has?",
-      "a": "Modules can be turned on or off per user, per workspace, and per feature role by an admin. Some modules are also workspace-specific (Journal, Household, and Home Assistant are personal; Team is business)."
+      "a": "Modules can be turned on or off per user and per feature role by an admin."
     },
     {
       "q": "How does task priority scoring work?",
@@ -208,7 +183,7 @@
     },
     {
       "q": "Do I need n8n or Home Assistant to use LogCore?",
-      "a": "No. n8n Automation and Home Assistant are optional integrations. Everything else works without them."
+      "a": "No. n8n Automation and Home Assistant are optional integrations — n8n is off unless an admin turns it on. Everything else works without them."
     },
     {
       "q": "I found a bug or have an idea. How do I tell you?",
@@ -224,7 +199,7 @@
     },
     {
       "q": "Can I connect Claude (or another AI app) to my LogCore?",
-      "a": "Yes. An admin sets it up in Settings → Admin Settings → Integrations & MCP, choosing which modules or tools it can use — or you can ask for it from Settings → Account → MCP. You'll get a notification to review and accept it; your key is shown once, to you only. Then add LogCore as a remote MCP server at https://<your-domain>/api/v1/mcp with the header Authorization: Bearer <your key>. Help → Integrations & MCP has the exact steps."
+      "a": "Yes. An admin sets it up in Settings → Admin Settings → MCP access, choosing which modules or tools it can use — or you can ask for it from Settings → Account → MCP. You'll get a notification to review and accept it; your key is shown once, to you only. Then add LogCore as a remote MCP server at https://<your-domain>/api/v1/mcp with the header Authorization: Bearer <your key>. Help → MCP access has the exact steps."
     }
   ],
   "support": {

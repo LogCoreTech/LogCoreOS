@@ -58,7 +58,7 @@ def test_create_home_requires_valid_ownership_type(brain):
 
 def test_tag_is_registered_in_vocabulary_immediately(brain):
     home = homes_service.create_home(USER, {"name": "Cabin", "ownership_type": "own"})
-    assert home["tag"] in tags_service.get_tags(USER, "personal")
+    assert home["tag"] in tags_service.get_tags(USER)
 
 
 def test_tag_is_frozen_on_rename(brain):
@@ -128,7 +128,7 @@ def test_valid_contact_id_accepted(brain):
     from services import contacts_service
 
     contact = contacts_service.create_contact(
-        USER, "personal", {"name": "Landlord Bob", "type": "person"}, created_by=USER
+        USER, {"name": "Landlord Bob", "type": "person"}, created_by=USER
     )
     home = homes_service.create_home(
         USER,
@@ -176,11 +176,9 @@ def test_delete_home_routes_through_trash_and_restores(brain):
     assert homes_service.delete_home(USER, home["id"], deleted_by=USER) is True
     assert homes_service.get_home(USER, home["id"]) is None
 
-    entries = trash_service.list_trash_for_user({"name": USER, "role": "member"}, "personal")
+    entries = trash_service.list_trash_for_user({"name": USER, "role": "member"})
     entry = next(e for e in entries if e["payload"]["id"] == home["id"])
-    restored = trash_service.restore(
-        store_user=USER, workspace="personal", entry_id=entry["id"], actor=USER
-    )
+    restored = trash_service.restore(store_user=USER, entry_id=entry["id"], actor=USER)
     assert restored is not None
     assert homes_service.get_home(USER, home["id"])["name"] == "Doomed"
 
@@ -192,42 +190,34 @@ def test_delete_missing_home_returns_false(brain):
 def test_convert_to_pool_moves_record_and_registers_tag_in_pool_vocabulary(brain):
     home = homes_service.create_home(USER, {"name": "Cabin", "ownership_type": "own"})
 
-    converted = homes_service.convert_to_pool(USER, home["id"], "personal", "_household")
+    converted = homes_service.convert_to_pool(USER, home["id"], "_household")
 
     assert converted["id"] == home["id"]
     assert converted["tag"] == home["tag"]
     assert homes_service.get_home(USER, home["id"]) is None
     assert homes_service.get_home("_household", home["id"]) is not None
-    assert converted["tag"] in tags_service.get_tags("_household", "personal")
+    assert converted["tag"] in tags_service.get_tags("_household")
 
 
 def test_convert_missing_home_to_pool_returns_none(brain):
-    assert homes_service.convert_to_pool(USER, "no-such-id", "personal", "_household") is None
+    assert homes_service.convert_to_pool(USER, "no-such-id", "_household") is None
 
 
 def test_find_home_own_store_hit(brain):
     home = homes_service.create_home(USER, {"name": "Cabin", "ownership_type": "own"})
 
-    found = homes_service.find_home(USER, "personal", home["id"])
+    found = homes_service.find_home(USER, home["id"])
 
-    assert found == (USER, "personal", home)
+    assert found == (USER, home)
 
 
 def test_find_home_household_pool_hit(brain):
     home = homes_service.create_home("_household", {"name": "Shared", "ownership_type": "rent"})
 
-    found = homes_service.find_home(USER, "personal", home["id"])
+    found = homes_service.find_home(USER, home["id"])
 
-    assert found == ("_household", "personal", home)
-
-
-def test_find_home_team_pool_hit(brain):
-    home = homes_service.create_home("_team", {"name": "Office", "ownership_type": "rent"})
-
-    found = homes_service.find_home(USER, "business", home["id"])
-
-    assert found == ("_team", "personal", home)
+    assert found == ("_household", home)
 
 
 def test_find_home_returns_none_when_not_found_anywhere(brain):
-    assert homes_service.find_home(USER, "personal", "no-such-id") is None
+    assert homes_service.find_home(USER, "no-such-id") is None

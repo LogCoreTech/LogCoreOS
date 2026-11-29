@@ -24,7 +24,7 @@ def resolve_today_glance(ctx: BlockRenderCtx) -> BlockRenderResult:
     from services.task_service import list_tasks
 
     today = today_for_user(target).isoformat()
-    due_today = [t for t in list_tasks(target, ctx.workspace) if t.get("due_date") == today]
+    due_today = [t for t in list_tasks(target) if t.get("due_date") == today]
     done_today = [t for t in due_today if t.get("status") == "done"]
     return BlockRenderResult(ok=True, data={"done": len(done_today), "total": len(due_today)})
 

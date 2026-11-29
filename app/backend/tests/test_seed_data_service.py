@@ -24,7 +24,7 @@ def test_seed_note(brain):
     from services.notes_service import list_notes
 
     svc.seed_note(USER)
-    notes = list_notes(USER, "personal")
+    notes = list_notes(USER)
     assert len(notes) == 1
     assert notes[0]["name"].startswith("Example")  # "Example - ..." (colon isn't a valid path char)
 
@@ -50,7 +50,7 @@ def test_seed_goal(brain):
     from module_packages.goals.backend.service import list_goals
 
     svc.seed_goal(USER)
-    goals = list_goals(USER, "personal")
+    goals = list_goals(USER)
     assert len(goals) == 1
     assert goals[0]["title"].startswith("Example: ")
     assert goals[0]["due_date"] is not None  # a good example sets one, even though not required
@@ -60,7 +60,7 @@ def test_seed_asset(brain):
     from services.assets_service import list_assets
 
     svc.seed_asset(USER)
-    assets = list_assets(USER, "personal")
+    assets = list_assets(USER)
     assert len(assets) == 1
     assert assets[0]["name"].startswith("Example: ")
     assert assets[0]["template_id"] is None  # blank, no template
@@ -69,8 +69,8 @@ def test_seed_asset(brain):
 def test_seed_contact(brain):
     from services.contacts_service import list_contacts
 
-    svc.seed_contact(USER, "personal")
-    contacts = list_contacts(USER, "personal")
+    svc.seed_contact(USER)
+    contacts = list_contacts(USER)
     assert len(contacts) == 1
     assert contacts[0]["name"].startswith("Example: ")
 
@@ -79,6 +79,6 @@ def test_seed_finance_book(brain):
     from services.finance_service import list_books
 
     svc.seed_finance_book(USER)
-    books = list_books(USER, "personal")
+    books = list_books(USER)
     assert len(books) == 1
     assert books[0]["name"].startswith("Example: ")

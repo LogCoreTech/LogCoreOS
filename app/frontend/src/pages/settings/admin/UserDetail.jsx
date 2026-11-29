@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { admin as adminApi, features as featuresApi } from '../../../lib/api'
 import { finance as financeApi } from '../../../module_packages/finance/frontend/api'
@@ -6,7 +6,6 @@ import { useAuth } from '../../../lib/auth'
 import { ALL_MODULES } from '../../../lib/constants'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
 import ConfirmDialog from '../../../components/ConfirmDialog'
-import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
 
 const ROLE_COLORS = {
   admin:  'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
@@ -26,15 +25,11 @@ export default function UserDetail() {
 
   const [target, setTarget] = useState(null)
   const [roles, setRoles] = useState(['member', 'guest'])
-  const [enabledWs, setEnabledWs] = useState(['personal', 'business'])
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState(null)
 
   const [role, setRole] = useState('member')
   const [roleSaving, setRoleSaving] = useState(false)
-
-  const [workspaces, setWorkspaces] = useState(['personal'])
-  const [wsSaving, setWsSaving] = useState(false)
 
   const [poolEdit, setPoolEdit] = useState([])
   const [poolSaving, setPoolSaving] = useState(false)
@@ -42,9 +37,7 @@ export default function UserDetail() {
   const [featureRole, setFeatureRole] = useState('guest')
   const [fRoleSaving, setFRoleSaving] = useState(false)
 
-  const [wsTab, setWsTab] = useState('personal')
-  const wsTabRefs = useRef([])
-  const [moduleOverrides, setModuleOverrides] = useState({ personal: [], business: [] })
+  const [moduleOverrides, setModuleOverrides] = useState([])
   const [moduleSaving, setModuleSaving] = useState(false)
 
   // Bank connection
@@ -68,26 +61,23 @@ export default function UserDetail() {
   }
 
   async function load() {
-    const [d, fd, settings, sfRows] = await Promise.all([
+    const [d, fd, sfRows] = await Promise.all([
       adminApi.listUsers(),
       featuresApi.get(),
-      adminApi.getSettings().catch(() => null),
       financeApi.sfConnections().catch(() => []),
     ])
     const list = d.users || d
     const found = list.find(u => u.id === userId)
     setTarget(found || null)
     setRoles(Object.keys(fd.roles || { member: {} }))
-    if (settings?.enabled_workspaces) setEnabledWs(settings.enabled_workspaces)
     if (found) {
       setRole(found.role)
-      setWorkspaces(found.workspaces || ['personal'])
       setPoolEdit(found.pool_edit || [])
       setFeatureRole(found.feature_role || 'guest')
+      // A flat list; users saved before the Business workspace was removed
+      // hold {personal, business} — only the personal list applies now.
       const raw = found.disabled_modules
-      if (Array.isArray(raw)) setModuleOverrides({ personal: raw, business: raw })
-      else if (raw && typeof raw === 'object') setModuleOverrides({ personal: raw.personal || [], business: raw.business || [] })
-      else setModuleOverrides({ personal: [], business: [] })
+      setModuleOverrides(Array.isArray(raw) ? raw : raw?.personal || [])
     }
     setBankRow((Array.isArray(sfRows) ? sfRows : []).find(r => r.user_id === userId) || null)
   }
@@ -109,25 +99,6 @@ export default function UserDetail() {
       flash(false, err.message || 'Failed to update role')
     } finally {
       setRoleSaving(false)
-    }
-  }
-
-  function toggleWorkspace(ws) {
-    setWorkspaces(prev => {
-      const next = prev.includes(ws) ? prev.filter(w => w !== ws) : [...prev, ws]
-      return next.length > 0 ? next : prev
-    })
-  }
-
-  async function saveWorkspaces() {
-    setWsSaving(true)
-    try {
-      await adminApi.updateWorkspaces(userId, workspaces)
-      flash(true, 'Workspace access saved.')
-    } catch (err) {
-      flash(false, err.message || 'Failed to save workspace access')
-    } finally {
-      setWsSaving(false)
     }
   }
 
@@ -161,20 +132,14 @@ export default function UserDetail() {
   }
 
   function toggleModule(modId) {
-    setModuleOverrides(prev => {
-      const list = prev[wsTab] || []
-      return {
-        ...prev,
-        [wsTab]: list.includes(modId) ? list.filter(id => id !== modId) : [...list, modId],
-      }
-    })
+    setModuleOverrides(prev => (prev.includes(modId) ? prev.filter(id => id !== modId) : [...prev, modId]))
   }
 
   async function saveModules() {
     setModuleSaving(true)
     try {
-      await adminApi.updateWorkspaceModules(userId, wsTab, moduleOverrides[wsTab] || [])
-      flash(true, `${wsTab.charAt(0).toUpperCase() + wsTab.slice(1)} module access saved.`)
+      await adminApi.updateUserModules(userId, moduleOverrides)
+      flash(true, 'Module access saved.')
     } catch (err) {
       flash(false, err.message || 'Failed to save module access')
     } finally {
@@ -344,22 +309,6 @@ export default function UserDetail() {
 
       {target.role !== 'admin' && (
         <>
-          {/* Workspace access */}
-          <div className="card p-5">
-            <h2 className="font-semibold mb-3">Workspace Access</h2>
-            <div className="flex items-center gap-4 mb-3">
-              {['personal', 'business'].filter(ws => enabledWs.includes(ws)).map(ws => (
-                <label key={ws} className="flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" checked={workspaces.includes(ws)} onChange={() => toggleWorkspace(ws)} className="accent-orange-500 w-4 h-4" />
-                  <span className="text-sm capitalize">{ws}</span>
-                </label>
-              ))}
-            </div>
-            <button onClick={saveWorkspaces} disabled={wsSaving} className="btn-primary text-sm px-3 py-1.5 disabled:opacity-30">
-              {wsSaving ? '…' : 'Save'}
-            </button>
-          </div>
-
           {/* Pool management */}
           <div className="card p-5">
             <h2 className="font-semibold mb-1">Can Manage</h2>
@@ -367,15 +316,10 @@ export default function UserDetail() {
               Allow this user to add &amp; edit events and add &amp; assign tasks in the shared pool.
             </p>
             <div className="flex items-center gap-4 mb-3">
-              {[
-                { pool: 'household', label: 'Household', ws: 'personal' },
-                { pool: 'team',      label: 'Team',      ws: 'business' },
-              ].filter(p => enabledWs.includes(p.ws)).map(p => (
-                <label key={p.pool} className="flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" checked={poolEdit.includes(p.pool)} onChange={() => togglePoolEdit(p.pool)} className="accent-orange-500 w-4 h-4" />
-                  <span className="text-sm">{p.label}</span>
-                </label>
-              ))}
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked={poolEdit.includes('household')} onChange={() => togglePoolEdit('household')} className="accent-orange-500 w-4 h-4" />
+                <span className="text-sm">Household</span>
+              </label>
             </div>
             <button onClick={savePoolEdit} disabled={poolSaving} className="btn-primary text-sm px-3 py-1.5 disabled:opacity-30">
               {poolSaving ? '…' : 'Save'}
@@ -402,34 +346,9 @@ export default function UserDetail() {
           {/* Module overrides */}
           <div className="card p-5">
             <h2 className="font-semibold mb-3">Module Restrictions</h2>
-            <div role="tablist" aria-label="Workspace" className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 mb-3">
-              {['personal', 'business'].map((ws, i, arr) => (
-                <button
-                  key={ws}
-                  ref={el => { wsTabRefs.current[i] = el }}
-                  role="tab"
-                  aria-selected={wsTab === ws}
-                  tabIndex={wsTab === ws ? 0 : -1}
-                  onClick={() => setWsTab(ws)}
-                  onKeyDown={e => handleTabListKeyDown(e, {
-                    tabs: arr,
-                    activeIndex: i,
-                    onActivate: setWsTab,
-                    refs: wsTabRefs,
-                  })}
-                  className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
-                    wsTab === ws
-                      ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
-                      : 'text-charcoal-500 dark:text-charcoal-400'
-                  }`}
-                >
-                  {ws}
-                </button>
-              ))}
-            </div>
             <div className="space-y-1 mb-3">
               {ALL_MODULES.map(mod => {
-                const disabled = (moduleOverrides[wsTab] || []).includes(mod.id)
+                const disabled = moduleOverrides.includes(mod.id)
                 return (
                   <label key={mod.id} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800 cursor-pointer">
                     <input type="checkbox" checked={!disabled} onChange={() => toggleModule(mod.id)} className="accent-orange-500 w-4 h-4" />
@@ -439,8 +358,8 @@ export default function UserDetail() {
                 )
               })}
             </div>
-            <button onClick={saveModules} disabled={moduleSaving} className="btn-primary text-sm px-3 py-1.5 w-full capitalize">
-              {moduleSaving ? '…' : `Save ${wsTab} overrides`}
+            <button onClick={saveModules} disabled={moduleSaving} className="btn-primary text-sm px-3 py-1.5 w-full">
+              {moduleSaving ? '…' : 'Save module access'}
             </button>
           </div>
         </>

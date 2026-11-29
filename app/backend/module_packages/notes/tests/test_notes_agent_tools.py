@@ -26,100 +26,88 @@ def users(brain):
 
 
 def _share(owner, path, target, access):
-    notes_service.update_access(
-        owner, "personal", path, shared_with=[{"target": target, "access": access}]
-    )
-    notes_service.respond_share(target, owner, "personal", path, accept=True)
+    notes_service.update_access(owner, path, shared_with=[{"target": target, "access": access}])
+    notes_service.respond_share(target, owner, path, accept=True)
 
 
 def test_list_notes_tool_includes_shared_and_pool_notes(users):
-    notes_service.create_note("Alice", "Recipe", "eggs", "personal")
+    notes_service.create_note("Alice", "Recipe", "eggs")
     _share("Alice", "Recipe", "Bob", "read")
-    notes_service.create_note("_household", "Chores", "trash", "personal")
+    notes_service.create_note("_household", "Chores", "trash")
 
-    result = agent_service._execute_tool("list_notes", {}, users["bob"], workspace="personal")
+    result = agent_service._execute_tool("list_notes", {}, users["bob"])
     paths = {(r["path"], r.get("_owner")) for r in result}
     assert ("Recipe", "Alice") in paths
     assert ("Chores", "household") in paths
 
 
 def test_read_note_tool_respects_read_only_share(users):
-    notes_service.create_note("Alice", "Recipe", "two eggs", "personal")
+    notes_service.create_note("Alice", "Recipe", "two eggs")
     _share("Alice", "Recipe", "Bob", "read")
 
     result = agent_service._execute_tool(
-        "read_note", {"path": "Recipe", "owner": "Alice"}, users["bob"], workspace="personal"
+        "read_note", {"path": "Recipe", "owner": "Alice"}, users["bob"]
     )
     assert result["content"] == "two eggs"
 
 
 def test_read_note_tool_denied_without_a_share(users):
-    notes_service.create_note("Alice", "Private", "secret", "personal")
+    notes_service.create_note("Alice", "Private", "secret")
 
-    result = agent_service._execute_tool(
-        "read_note", {"path": "Private"}, users["bob"], workspace="personal"
-    )
+    result = agent_service._execute_tool("read_note", {"path": "Private"}, users["bob"])
     assert "error" in result
 
 
 def test_update_note_tool_requires_contribute_not_just_read(users):
-    notes_service.create_note("Alice", "Recipe", "one egg", "personal")
+    notes_service.create_note("Alice", "Recipe", "one egg")
     _share("Alice", "Recipe", "Bob", "read")
 
     denied = agent_service._execute_tool(
-        "update_note",
-        {"path": "Recipe", "content": "two eggs", "owner": "Alice"},
-        users["bob"],
-        workspace="personal",
+        "update_note", {"path": "Recipe", "content": "two eggs", "owner": "Alice"}, users["bob"]
     )
     assert "error" in denied
-    assert notes_service.get_note("Alice", "Recipe", "personal")["content"] == "one egg"
+    assert notes_service.get_note("Alice", "Recipe")["content"] == "one egg"
 
     _share("Alice", "Recipe", "Bob", "contribute")
     allowed = agent_service._execute_tool(
-        "update_note",
-        {"path": "Recipe", "content": "two eggs", "owner": "Alice"},
-        users["bob"],
-        workspace="personal",
+        "update_note", {"path": "Recipe", "content": "two eggs", "owner": "Alice"}, users["bob"]
     )
     assert allowed["content"] == "two eggs"
-    assert notes_service.get_note("Alice", "Recipe", "personal")["content"] == "two eggs"
+    assert notes_service.get_note("Alice", "Recipe")["content"] == "two eggs"
 
 
 def test_delete_note_tool_requires_edit_not_contribute(users):
-    notes_service.create_note("Alice", "Recipe", "eggs", "personal")
+    notes_service.create_note("Alice", "Recipe", "eggs")
     _share("Alice", "Recipe", "Bob", "contribute")
 
     denied = agent_service._execute_tool(
-        "delete_note", {"path": "Recipe", "owner": "Alice"}, users["bob"], workspace="personal"
+        "delete_note", {"path": "Recipe", "owner": "Alice"}, users["bob"]
     )
     assert "error" in denied
-    assert notes_service.get_note("Alice", "Recipe", "personal") is not None
+    assert notes_service.get_note("Alice", "Recipe") is not None
 
     _share("Alice", "Recipe", "Bob", "edit")
     allowed = agent_service._execute_tool(
-        "delete_note", {"path": "Recipe", "owner": "Alice"}, users["bob"], workspace="personal"
+        "delete_note", {"path": "Recipe", "owner": "Alice"}, users["bob"]
     )
     assert allowed["deleted"] is True
 
 
 def test_own_note_crud_unaffected_by_the_sharing_aware_resolution(users):
     created = agent_service._execute_tool(
-        "create_note", {"path": "Mine", "content": "hi"}, users["alice"], workspace="personal"
+        "create_note", {"path": "Mine", "content": "hi"}, users["alice"]
     )
     assert created["path"] == "Mine"
 
     updated = agent_service._execute_tool(
-        "update_note", {"path": "Mine", "content": "bye"}, users["alice"], workspace="personal"
+        "update_note", {"path": "Mine", "content": "bye"}, users["alice"]
     )
     assert updated["content"] == "bye"
 
     moved = agent_service._execute_tool(
-        "move_note", {"from_path": "Mine", "to_path": "Moved"}, users["alice"], workspace="personal"
+        "move_note", {"from_path": "Mine", "to_path": "Moved"}, users["alice"]
     )
     assert moved["to_path"] == "Moved"
 
-    deleted = agent_service._execute_tool(
-        "delete_note", {"path": "Moved"}, users["alice"], workspace="personal"
-    )
+    deleted = agent_service._execute_tool("delete_note", {"path": "Moved"}, users["alice"])
     assert deleted["deleted"] is True
