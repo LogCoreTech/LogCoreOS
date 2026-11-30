@@ -260,16 +260,6 @@ def job_simplefin_sync():
         logger.exception("simplefin sync failed")
 
 
-def job_n8n_reconcile():
-    """Boot reconcile: keep the bundled n8n running only when needed."""
-    try:
-        from services import n8n_service
-
-        logger.info("n8n reconcile: %s", n8n_service.reconcile())
-    except Exception:
-        logger.exception("n8n reconcile failed")
-
-
 def job_finance_nightly():
     """Missed-bill flags, budget alerts and balance-deviation checks."""
     try:
@@ -380,7 +370,7 @@ def start():
     # sit wrong for up to 24h after a restart before the next midnight run touches
     # it. process_user() is idempotent (a task with nothing stale is a no-op), so
     # this can't double-process anything even if it lands right next to the nightly
-    # run. Same boot-then-periodic shape as simplefin/n8n_reconcile below.
+    # run. Same boot-then-periodic shape as simplefin below.
     scheduler.add_job(
         job_recurring_processor,
         "date",
@@ -429,12 +419,6 @@ def start():
     scheduler.add_job(job_simplefin_sync, _interval(hours=12), id="simplefin_periodic")
     scheduler.add_job(job_finance_nightly, _cron(hour=7, minute=30), id="finance_nightly")
     scheduler.add_job(job_contacts_followups, _cron(hour=8, minute=0), id="contacts_followups")
-    scheduler.add_job(
-        job_n8n_reconcile,
-        "date",
-        run_date=_dt.now(scheduler.timezone) + _td(seconds=100),
-        id="n8n_reconcile_boot",
-    )
     # What's-New catch-up: update.sh stamps installed_version.json only after the
     # restarted app passes its health check, so the in-lifespan announce misses
     # fresh updates. One-shot re-check well after the stamp has landed.

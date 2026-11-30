@@ -1,15 +1,15 @@
-"""Regression test for the demo-login timezone bug: setup_user() used to run
+"""Regression test for a setup timezone bug (found through the since-removed
+demo login): setup_user() used to run
 req.timezone through the markdown-safe sanitizer built for free-text fields
 like `role`. That regex rejects underscores (treating them as markdown italics
 markers), but real IANA timezone identifiers routinely contain them —
 America/New_York, America/Los_Angeles, America/Mexico_City, Asia/Hong_Kong —
-so any visitor in one of those zones was hard-blocked from ever generating a
-demo account. ZoneInfo() already proves the value is a legitimate tzdata
+so anyone in one of those zones was hard-blocked from finishing setup. ZoneInfo() already proves the value is a legitimate tzdata
 identifier, so it should never hit that sanitizer at all.
 
 setup_user()'s own internals (Brain template copy, self-contact creation,
-etc.) are untested anywhere in this suite today and out of scope here, same
-as test_auth_demo_login.py — this stubs shutil.copytree to bail out right
+etc.) are untested anywhere in this suite today and out of scope here —
+this stubs shutil.copytree to bail out right
 after the validation block this bug lives in, so the test only proves that
 block's behavior."""
 

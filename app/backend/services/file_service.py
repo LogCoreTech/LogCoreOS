@@ -93,16 +93,6 @@ def personal_templates_path(user_name: str) -> Path:
     return user_path(user_name) / "Assets" / "templates.json"
 
 
-def automations_path(user_name: str) -> Path:
-    return user_path(user_name) / "Automations" / "workflows.json"
-
-
-def automation_inbox_path(user_name: str) -> Path:
-    """Inbox store for workflow-written reviewable items. user_name is a real
-    user."""
-    return user_path(user_name) / "Automations" / "inbox.json"
-
-
 def contacts_path(user_name: str) -> Path:
     return user_path(user_name) / "Contacts" / "contacts.json"
 

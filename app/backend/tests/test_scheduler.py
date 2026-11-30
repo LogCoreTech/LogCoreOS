@@ -113,7 +113,6 @@ def test_every_start_job_trigger_uses_scheduler_timezone(monkeypatch):
     boot_job_ids = {
         "recurring_boot",
         "simplefin_boot",
-        "n8n_reconcile_boot",
         "whats_new_boot",
     }
     found_boot_ids = {job_id for job_id, _ in date_jobs}

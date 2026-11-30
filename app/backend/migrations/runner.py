@@ -892,6 +892,136 @@ def m036_family_only_notice(brain: Path) -> None:
                 logger.exception("m036: failed to notify admin %r", user.get("name"))
 
 
+# ── Family rework (2026-11-29, docs/FAMILY-REWORK-PLAN.md) ─────────────────────
+# Each removal step tidies what the removed module left in instance-wide files.
+# None of them deletes a user's own data folder: old Automations/ etc. stay on
+# disk, hidden from the Brain browser and the AI by the permanent skip lists.
+
+
+def _retire_modules(
+    brain: Path,
+    module_ids: set[str],
+    block_types: set[str],
+    tool_names: set[str] | None = None,
+    label: str = "family rework",
+) -> None:
+    """Drop every saved reference to removed modules, so nothing breaks on the
+    first save afterwards: users' disabled_modules/shortcuts, role maps, the
+    Mod Store install list, dashboards + dashboard templates (the modules' own
+    block types and any nav_button pointing at them — an unknown block type
+    makes a dashboard unsaveable), and MCP key grants (editing a key that
+    names an unknown group or tool errors)."""
+    tool_names = tool_names or set()
+
+    auth_file = brain / "_system" / "auth.json"
+    names: list[str] = []
+    if auth_file.exists():
+        data = read_json(auth_file, default={"users": []})
+        changed = False
+        for user in data.get("users", []):
+            if user.get("name"):
+                names.append(user["name"])
+            for key in ("disabled_modules", "shortcuts"):
+                value = user.get(key)
+                if isinstance(value, list):
+                    kept = [m for m in value if m not in module_ids]
+                    if kept != value:
+                        user[key] = kept
+                        changed = True
+        if changed:
+            write_json(auth_file, data)
+
+    features_file = brain / "_system" / "features.json"
+    if features_file.exists():
+        data = read_json(features_file, default={})
+        changed = False
+        for role_map in (data.get("roles") or {}).values():
+            if isinstance(role_map, dict):
+                for module_id in module_ids & set(role_map):
+                    del role_map[module_id]
+                    changed = True
+        if changed:
+            write_json(features_file, data)
+
+    def _strip(blocks):
+        return [
+            b
+            for b in blocks or []
+            if b.get("type") not in block_types
+            and not (
+                b.get("type") == "nav_button"
+                and (b.get("config") or {}).get("module") in module_ids
+            )
+        ]
+
+    def _clean(path: Path, list_key: str) -> None:
+        try:
+            data = read_json(path, default=None)
+            if not data:
+                return
+            changed = False
+            for item in data.get(list_key, []):
+                kept = _strip(item.get("blocks"))
+                if len(kept) != len(item.get("blocks") or []):
+                    item["blocks"] = kept
+                    changed = True
+            if changed:
+                write_json(path, data)
+        except Exception:
+            logger.exception("%s: failed to clean %s — skipping", label, path)
+
+    users_dir = brain / "USERS"
+    for store in names + ["_household"]:
+        _clean(users_dir / store / "Dashboards" / "dashboards.json", "dashboards")
+        _clean(users_dir / store / "Dashboards" / "templates.json", "templates")
+    _clean(brain / "_system" / "dashboard_templates.json", "templates")
+
+    keys_file = brain / "_system" / "api_keys.json"
+    if keys_file.exists():
+        data = read_json(keys_file, default={"keys": [], "requests": []})
+        changed = False
+        for entry in list(data.get("keys", [])) + list(data.get("requests", [])):
+            grants = entry.get("grants")
+            if not isinstance(grants, dict):
+                continue
+            access = grants.get("access")
+            if isinstance(access, dict):
+                for group in module_ids & set(access):
+                    del access[group]
+                    changed = True
+            overrides = grants.get("tool_overrides")
+            if isinstance(overrides, dict):
+                for tool in tool_names & set(overrides):
+                    del overrides[tool]
+                    changed = True
+        if changed:
+            write_json(keys_file, data)
+
+    if brain == brain_path():
+        from services import mod_store_service
+
+        for module_id in sorted(module_ids):
+            if mod_store_service.is_installed(module_id):
+                mod_store_service.mark_uninstalled(module_id, by=label)
+
+
+def m037_remove_automations(brain: Path) -> None:
+    """n8n, the Automations module and the shared automation token are gone.
+    Tidy the references, and delete the two secret-bearing settings files they
+    used (the token and any external n8n API key). Users' own
+    Automations/ folders and the old n8n data volume are left alone."""
+    _retire_modules(
+        brain,
+        module_ids={"automations"},
+        block_types={"workflow_status", "inbox_summary"},
+        label="n8n removal",
+    )
+    for name in ("automations_config.json", "n8n_config.json"):
+        path = brain / "_system" / name
+        if path.exists():
+            path.unlink()
+
+
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m001_task_type_field", m001_task_type_field),
     ("m002_task_notes_field", m002_task_notes_field),
@@ -911,6 +1041,7 @@ MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m034_family_only_settings", m034_family_only_settings),
     ("m035_family_only_cleanup", m035_family_only_cleanup),
     ("m036_family_only_notice", m036_family_only_notice),
+    ("m037_remove_automations", m037_remove_automations),
 ]
 
 # ── Runner ─────────────────────────────────────────────────────────────────────

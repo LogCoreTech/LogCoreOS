@@ -29,16 +29,9 @@ services:
       SCHEDULER_TIMEZONE: ${SCHEDULER_TIMEZONE:-America/Chicago}
       MORNING_DIGEST_HOUR: ${MORNING_DIGEST_HOUR:-6}
       OVERDUE_CHECK_HOUR: ${OVERDUE_CHECK_HOUR:-19}
-      DEMO_MODE: ${DEMO_MODE:-false}
-      DEMO_AI_MODEL: ${DEMO_AI_MODEL:-claude-haiku-4-6}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       # Managed hosting only — leave all three blank for self-hosted
-      INFISICAL_URL: ${INFISICAL_URL:-}
-      INFISICAL_TOKEN: ${INFISICAL_TOKEN:-}
-      INFISICAL_ENV: ${INFISICAL_ENV:-prod}
-      INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
-      INFISICAL_CACHE_KEY: ${INFISICAL_CACHE_KEY:-}
       # Optional — encrypts each user's 2FA (TOTP) secret at rest; see docker/.env.example
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:-}
     depends_on:
@@ -51,9 +44,8 @@ services:
       start_period: 15s
 
   # Restricted Docker API gateway. The app manages the cloudflared tunnel
-  # container (recreate it with a new token) and, when n8n is turned on, the
-  # n8n container (start/stop/restart),
-  # so it needs container + image API access — but nothing else. This proxy
+  # container (recreate it with a new token) and restarts itself after a Mod
+  # Store change, so it needs container + image API access — but nothing else. This proxy
   # exposes ONLY those sections over an internal TCP port and mounts the socket
   # read-only, so an app compromise can't reach exec/volumes/networks/swarm/etc.
   # Residual: because the tunnel flow legitimately CREATES a container, POST is
@@ -85,39 +77,3 @@ services:
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
       - app
-
-  # n8n workflow automation is OPT-IN: this service only exists when the
-  # `n8n` compose profile is active (COMPOSE_PROFILES=n8n in docker/.env —
-  # `bash launch.sh --with-n8n`, or set automatically on an instance that
-  # already has n8n data, so an update never drops it). Compose leaves an
-  # already-running n8n container alone when the profile is off, so this is
-  # safe with `--remove-orphans`.
-  n8n:
-    profiles: ["n8n"]
-    image: docker.n8n.io/n8nio/n8n:2.31.3
-    container_name: logcore-n8n
-    restart: unless-stopped
-    ports:
-      # Bound to loopback — the app reaches n8n at http://n8n:5678 on the compose
-      # network; browse the n8n UI via an SSH tunnel or the Cloudflare tunnel.
-      - "127.0.0.1:5678:5678"
-    volumes:
-      - n8n_data:/home/node/.n8n
-    env_file:
-      - n8n.env
-    environment:
-      N8N_API_ENABLED: "true"
-      # launch.sh generates strong random values into docker/.env for NEW installs.
-      # The literal fallbacks are kept ONLY for backward compatibility with existing
-      # installs — do NOT rely on them, and NEVER change N8N_ENCRYPTION_KEY on an
-      # instance that already has n8n data (it decrypts stored credentials; a new
-      # key makes them permanently unreadable). Rotate N8N_API_KEY freely.
-      N8N_API_KEY: ${N8N_API_KEY:-logcore-n8n-key}
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-change-me-n8n}
-      GENERIC_TIMEZONE: ${SCHEDULER_TIMEZONE:-America/Chicago}
-      N8N_BASIC_AUTH_ACTIVE: "false"
-    depends_on:
-      - app
-
-volumes:
-  n8n_data:

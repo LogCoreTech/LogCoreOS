@@ -19,7 +19,6 @@ from services import (
     dashboards_service,
     events_service,
     finance_service,
-    n8n_service,
     notes_service,
     task_service,
 )
@@ -64,10 +63,6 @@ def _resolve_record_title(ctx: BlockRenderCtx, module: str, record_id: str) -> s
         if module == "finance":
             found = finance_service.find_book(ctx.viewer, ctx.viewer_role, ctx.is_admin, record_id)
             return found[1].get("name") if found else None
-        if module == "automations":
-            target = scoped_target(ctx)
-            wf = n8n_service.find_workflow(record_id, target) if target else None
-            return wf.get("name") if wf else None
         if module == "dashboard":
             found = dashboards_service.find_dashboard(
                 ctx.viewer, ctx.viewer_role, ctx.is_admin, record_id

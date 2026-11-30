@@ -10,7 +10,7 @@ import pytest
 
 from services import assets_index
 from services import assets_service as svc
-from services import auth_service, automations_config, task_service
+from services import auth_service, task_service
 from services.file_service import assets_files_path, user_path
 
 PARCEL_FIELDS = [
@@ -784,15 +784,6 @@ def test_attachment_type_size_and_count_limits(parcel):
 # ---------------------------------------------------------------------------
 
 
-def test_automation_token_generated_once_and_rotates(brain):
-    first = automations_config.get_api_token()
-    assert first == automations_config.get_api_token()
-    assert automations_config.verify_api_token(first)
-    rotated = automations_config.rotate_api_token()
-    assert rotated != first
-    assert not automations_config.verify_api_token(first)
-
-
 def test_task_asset_id_passthrough(users):
     task = task_service.add_task("Alice", {"title": "Survey lot", "asset_id": "abc123"})
     assert task["asset_id"] == "abc123"
@@ -1120,34 +1111,6 @@ def test_comment_notifies_edit_audience_not_author(parcel, users):
     )
 
 
-def test_automation_comment_posts_and_notifies(parcel, users):
-    from module_packages.assets.backend.router_automation import (
-        AutomationCommentCreate,
-        automation_add_comment,
-    )
-    from services import suggestions_service
-
-    sub, _ = _tree(users)
-    svc.convert_to_pool("Alice", sub["id"], by="Alice")
-    posted = automation_add_comment(
-        sub["id"],
-        AutomationCommentCreate(user="_household", text="Inspection due"),
-        _auth=None,
-        _rl=None,
-    )
-    assert posted["by"] == "automation"
-    # Pool managers (admin Alice) get the jump-to-asset notification
-    assert any(
-        n.get("action", {}).get("type") == "open_asset" and n["action"]["asset_id"] == sub["id"]
-        for n in suggestions_service.get_notifications("Alice")
-    )
-
-
-# ---------------------------------------------------------------------------
-# Role entries in hidden_from (dynamic role hiding)
-# ---------------------------------------------------------------------------
-
-
 def _give_role(name: str, role: str):
     from services import features_service
 
@@ -1390,30 +1353,6 @@ def test_admin_never_downgraded_by_contributor_entry(parcel, users):
 
 # ---------------------------------------------------------------------------
 # Automation API — read is pool-only (A2: no bulk per-user export)
-# ---------------------------------------------------------------------------
-
-
-def test_automation_list_rejects_arbitrary_user(users):
-    """GET /automation/assets must not dump an arbitrary user's store — only the
-    _household pool is readable via the shared automation token."""
-    import pytest as _pytest
-    from fastapi import HTTPException
-
-    from module_packages.assets.backend.router_automation import automation_list_assets
-
-    with _pytest.raises(HTTPException) as exc:
-        automation_list_assets(user="Bob", _auth=None, _rl=None)
-    assert exc.value.status_code == 403
-
-    # Household pool reads still work; the business team pool and workspace are gone.
-    assert automation_list_assets(user="_household", _auth=None, _rl=None) == []
-    with _pytest.raises(HTTPException) as exc:
-        automation_list_assets(user="_team", _auth=None, _rl=None)
-    assert exc.value.status_code == 403
-
-
-# ---------------------------------------------------------------------------
-# _respond_shares — privilege-escalation fix (2026-09-08)
 # ---------------------------------------------------------------------------
 
 

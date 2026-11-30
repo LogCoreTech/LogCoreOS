@@ -223,7 +223,6 @@ def _get_router():
     from fastapi import APIRouter
 
     from module_packages.contacts.backend import router as _core
-    from module_packages.contacts.backend import router_automation as _automation
     from module_packages.contacts.backend import router_interactions as _interactions
     from module_packages.contacts.backend import router_sharing as _sharing
 
@@ -248,7 +247,6 @@ def _get_router():
     combined.routes.extend(_core.router.routes)
     combined.include_router(_interactions.router)
     combined.include_router(_sharing.router)
-    combined.include_router(_automation.router)
     return combined
 
 

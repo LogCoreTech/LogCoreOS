@@ -79,66 +79,6 @@ migrate_insecure_cors() {
     fi
 }
 
-# ── Infisical cache-encryption key migration ──────────────────────────────────
-# An instance already running before this key existed has no INFISICAL_CACHE_KEY
-# in docker/.env. The app itself degrades gracefully without one (plaintext +
-# a one-time log warning, never a hard failure — unlike the CORS case above),
-# so this isn't required for the update to succeed. It's provisioned here
-# anyway so managed instances actually using Infisical get real encryption on
-# their next update instead of needing a manual .env edit. update.sh doesn't
-# source launch.sh (each script here is self-contained), so the same
-# generate_fernet_key() logic is duplicated inline rather than shared.
-migrate_infisical_cache_key() {
-    [[ -f "$ENV_FILE" ]] || return 0
-    grep -qE '^INFISICAL_CACHE_KEY=.+' "$ENV_FILE" 2>/dev/null && return 0
-
-    local key
-    if command -v python3 &>/dev/null; then
-        key="$(python3 -c "import os, base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")"
-    elif command -v openssl &>/dev/null; then
-        key="$(openssl rand 32 | openssl base64 -A | tr '+/' '-_')"
-    else
-        key="$(head -c 32 /dev/urandom | base64 | tr -d '\n' | tr '+/' '-_')"
-    fi
-
-    if grep -qE '^#?INFISICAL_CACHE_KEY=' "$ENV_FILE" 2>/dev/null; then
-        sed -i "s|^#\?INFISICAL_CACHE_KEY=.*|INFISICAL_CACHE_KEY=${key}|" "$ENV_FILE"
-    else
-        printf '\nINFISICAL_CACHE_KEY=%s\n' "$key" >> "$ENV_FILE"
-    fi
-    log "Generated a new INFISICAL_CACHE_KEY in docker/.env — the Infisical secrets cache/token will now be encrypted at rest."
-}
-
-# ── n8n is an opt-in compose profile ──────────────────────────────────────────
-# docker-compose.yml only defines the n8n service under the "n8n" profile
-# (COMPOSE_PROFILES=n8n in docker/.env). An instance that was already running
-# n8n before that change has no such line, so add it here — otherwise the next
-# `up` would stop managing the container. Instances without n8n are left alone,
-# and so is any instance whose docker/.env already has a COMPOSE_PROFILES line:
-# that line is the owner's choice, even when empty (n8n deliberately off).
-# Fixed 2026-11-29: an empty line used to be treated as "never decided", which
-# switched n8n back on for an instance that only had an old, unused n8n volume.
-migrate_n8n_profile() {
-    [[ -f "$ENV_FILE" ]] || return 0
-    grep -qE '^COMPOSE_PROFILES=' "$ENV_FILE" 2>/dev/null && return 0
-    local current="" project
-
-    project="$(basename "$DOCKER_DIR")"
-    if ! docker volume inspect "${project}_n8n_data" &>/dev/null \
-        && ! docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "logcore-n8n"; then
-        return 0
-    fi
-
-    local value="n8n"
-    [[ -n "$current" ]] && value="${current},n8n"
-    if grep -qE '^#?COMPOSE_PROFILES=' "$ENV_FILE" 2>/dev/null; then
-        sed -i "s|^#\?COMPOSE_PROFILES=.*|COMPOSE_PROFILES=${value}|" "$ENV_FILE"
-    else
-        printf '\nCOMPOSE_PROFILES=%s\n' "$value" >> "$ENV_FILE"
-    fi
-    log "n8n data found — turned its compose profile on (COMPOSE_PROFILES=${value} in docker/.env)."
-}
-
 # ── Logging ───────────────────────────────────────────────────────────────────
 
 log() {
@@ -353,8 +293,6 @@ do_update() {
     log "=== LogCore OS update starting ==="
 
     migrate_insecure_cors
-    migrate_infisical_cache_key
-    migrate_n8n_profile
 
     # 1. Backup Brain before touching anything
     if [[ -f "$DOCKER_DIR/backup.sh" ]]; then

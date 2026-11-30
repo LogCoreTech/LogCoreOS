@@ -46,9 +46,6 @@ export const MODULE_SECTIONS = {
     { value: 'budgets', label: 'Budgets' },
     { value: 'recurring', label: 'Recurring' },
   ],
-  automations: [
-    { value: 'inbox', label: 'Inbox' },
-  ],
   settings: [
     { value: '/settings/appearance', label: 'Appearance' },
     { value: '/settings/notifications', label: 'Notifications' },

@@ -8,7 +8,6 @@ import HomePickerField from '../HomePickerField'
 import TaskPicker from '../TaskPicker'
 import EventPicker from '../EventPicker'
 import NotePicker from '../NotePicker'
-import WorkflowPicker from '../../module_packages/automations/frontend/WorkflowPicker'
 import FinanceBookPicker from '../finance/FinanceBookPicker'
 import ModuleAndRecordPicker from './ModuleAndRecordPicker'
 import AssetSelectFieldPicker from './AssetSelectFieldPicker'
@@ -79,8 +78,6 @@ function renderField(f, config, setConfig, templateMode = false, subjectType = n
       return <EventPicker label={label} value={val} onChange={set} />
     case 'note':
       return <NotePicker label={label} value={val} onChange={set} />
-    case 'workflow':
-      return <WorkflowPicker label={label} value={val} onChange={set} />
     case 'financeBook':
       return <FinanceBookPicker label={label} value={val} onChange={set} optional={f.optional} />
     case 'moduleAndRecord':

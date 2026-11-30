@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed — family rework (in progress on the `family-rework` branch)
+
+- **Demo mode** (`DEMO_MODE`, the one-click demo login, the nightly demo reset script). The "Example:" starter items every new account gets are unchanged.
+- **n8n Automation**: the Automations page and its Inbox, the bundled n8n container, and the shared `X-Automation-Token` API. Outside tools and AI connect through per-person MCP keys (Admin → MCP access). **On update, a running bundled n8n container is stopped and removed; its data volume (`n8n_data`) is left on the server**, and your old workflow records stay in your Automations folder (included in your export). If you rely on n8n, keep running it on its own.
+- **Infisical secrets integration.** Secrets live in `docker/.env`. **If your instance pulled its secrets from Infisical, copy them into `docker/.env` before updating** (`SECRET_KEY` first, or everyone is signed out and 2FA secrets become unreadable).
+
 ### Added — your own private layer (modules, name and colors, AI family notes)
 
 - Point `LOGCORE_LAYER_DIR` in `docker/.env` at a folder of your own (for example a private git repo) and LogCore loads it alongside the app: **your own modules** (they show in the Mod Store and can be limited to named people), **your app name, colors and icons**, and **family notes your AI reads** in every chat. Your folder is never touched by updates, so there is nothing to merge. How to build one: `docs/MODULE_AUTHORING.md` → "Private layer". Without a layer nothing changes.

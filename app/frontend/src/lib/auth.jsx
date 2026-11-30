@@ -14,7 +14,6 @@ export function AuthProvider({ children }) {
     try { return JSON.parse(localStorage.getItem('lc_user')) } catch { return null }
   })
   const [sessionChecked, setSessionChecked] = useState(false)
-  const [demoMode, setDemoMode] = useState(false)
   // Which module_packages/ modules are actually registered in the CURRENT
   // backend process — distinct from user.disabledModules (which reflects the
   // installed_modules.json marker live, even before a pending restart has
@@ -35,16 +34,6 @@ export function AuthProvider({ children }) {
       // (30s, same cadence as refreshUser) will pick up the real state.
     }
   }
-
-  // Instance-wide, not user-specific — fetched once regardless of login
-  // state (the public /auth/status endpoint) and exposed via context so
-  // both Layout.jsx and Login.jsx can render DemoBanner themselves, each
-  // in the right spot for their own page structure — this provider used to
-  // render it once at the very top, above Layout's entire sidebar/header,
-  // which is the "appears above the header" bug that got reported.
-  useEffect(() => {
-    authApi.status().then(s => setDemoMode(!!s.demo_mode)).catch(() => {})
-  }, [])
 
   async function refreshUser() {
     try {
@@ -185,7 +174,7 @@ export function AuthProvider({ children }) {
   )
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, updateUserField, refreshUser, demoMode, activeModuleIds, refreshActiveModules }}>
+    <AuthContext.Provider value={{ user, login, logout, updateUserField, refreshUser, activeModuleIds, refreshActiveModules }}>
       {children}
     </AuthContext.Provider>
   )

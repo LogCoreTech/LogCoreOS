@@ -12,7 +12,6 @@ import { deepLinkUrl } from '../lib/deepLinks'
 import WhatsNewBanner from './WhatsNewBanner'
 import WelcomeBackPopup from './WelcomeBackPopup'
 import OfflineBanner from './OfflineBanner'
-import DemoBanner from './DemoBanner'
 import GlobalSearch from './GlobalSearch'
 import useEscapeToClose from '../lib/useEscapeToClose'
 import useFocusTrap from '../lib/useFocusTrap'
@@ -55,7 +54,6 @@ function NotifBell() {
   // Navigation actions rendered as a View → button.
   function navTarget(action) {
     if (action?.type === 'open_asset') return deepLinkUrl('assets', action.asset_id)
-    if (action?.type === 'open_inbox') return `/automations?view=inbox&inbox=${action.inbox_id || ''}`
     if (action?.type === 'open_admin_banking') return `/settings/admin/users/${action.user_id || ''}`
     if (action?.type === 'open_finance_book') return deepLinkUrl('finance', action.book_id)
     if (action?.type === 'open_contact') return deepLinkUrl('contacts', action.contact_id)
@@ -215,7 +213,7 @@ function NotifBell() {
 }
 
 export default function Layout() {
-  const { user, logout, demoMode } = useAuth()
+  const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [showDrawer, setShowDrawer] = useState(false)
   const drawerCardRef = useRef(null)
@@ -436,7 +434,6 @@ export default function Layout() {
           </div>
         </header>
 
-        {demoMode && <DemoBanner />}
         <OfflineBanner />
         <WhatsNewBanner />
         <WelcomeBackPopup />

@@ -26,7 +26,6 @@ _LOCKED = {"tasks", "chat", "dashboard"}
 _OPTIONAL = {
     "journal",
     "home_assistant",
-    "automations",
     "calendar",
     "household",
     "notes",

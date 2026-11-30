@@ -116,22 +116,3 @@ def test_asset_blocks_gated_by_module_state(brain):
     enabled_types = {c["type"] for c in cat_enabled}
     for t in ("documents", "linked_tasks", "linked_contact", "my_assets_summary", "collection"):
         assert t in enabled_types
-
-
-def test_automation_token_admin_endpoints_moved_to_auth_router(brain):
-    """Gap #3 — the token itself (automations_config.py) stays core and
-    shared by both Assets' and Contacts' own automation APIs, but its only
-    admin-facing view/rotate endpoints used to live inside this router,
-    gated by nothing but require_admin. Confirmed they now live in
-    routers/auth.py instead, surviving Assets being uninstalled."""
-    from routers.auth import get_automation_token, rotate_automation_token
-
-    admin = {"name": "alice", "role": "admin"}
-    result = get_automation_token(admin)
-    assert "token" in result
-
-    # And confirmed NOT still present on the assets router itself.
-    import module_packages.assets.backend.router as assets_router
-
-    assert not hasattr(assets_router, "get_automation_token")
-    assert not hasattr(assets_router, "rotate_automation_token")

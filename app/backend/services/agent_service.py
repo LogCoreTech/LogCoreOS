@@ -44,6 +44,7 @@ def _brain_skip(user: dict) -> set[str]:
         "Contacts",
         "Finance",
         "Goals",
+        "Automations",  # left by the removed n8n module (2026-11-29) — PERMANENT
         "Trash",  # soft-deleted records, structurally mixed JSON+markdown+binary per module
         # The old Business workspace's folder (brain/USERS/{name}/Business/) is
         # NESTED inside the user's root and is left on disk, unread, after the

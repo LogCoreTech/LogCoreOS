@@ -3,8 +3,8 @@
 # Creates a timestamped archive of all user data (Brain files + auth).
 #
 # ⚠️  SECRET-GRADE OUTPUT: the archive contains brain/_system/auth.json (bcrypt
-#     password hashes), Finance/simplefin.json (bank access URLs), and any VAPID /
-#     Infisical key material. Treat every backup file as sensitive — store it with
+#     password hashes), Finance/simplefin.json (bank access URLs), and the VAPID
+#     push keys. Treat every backup file as sensitive — store it with
 #     restrictive permissions and, ideally, encrypted (see below).
 #
 # Usage:

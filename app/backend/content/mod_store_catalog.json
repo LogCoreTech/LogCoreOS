@@ -33,14 +33,6 @@
       "status": "available"
     },
     {
-      "id": "automations",
-      "name": "n8n Automation",
-      "description": "Optional: run background workflows with n8n, and review what they surface in a built-in Inbox.",
-      "category": "general",
-      "icon": "⚙️",
-      "status": "available"
-    },
-    {
       "id": "calendar",
       "name": "Calendar",
       "description": "A month view of your world: events you create plus any tasks that have a due date, all on one grid.",

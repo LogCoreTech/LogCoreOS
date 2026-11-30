@@ -100,7 +100,6 @@ export const auth = {
   register: (email, password, name, session_minutes) =>
     post('/auth/register', { email, password, name, session_minutes }),
   login:            (email, password) => post('/auth/login',   { email, password }),
-  demoLogin:        (timezone)        => post('/auth/demo-login', { timezone }),
   logout:           ()                => post('/auth/logout',  {}),
   token:            (email, password) => post('/auth/token',   { email, password }),
   verifyTotp:       (pendingToken, code) => post('/auth/2fa/verify-login', { pending_token: pendingToken, code }),
@@ -207,11 +206,6 @@ export const admin = {
   getHostingSettings:    ()    => get('/auth/admin/hosting-settings'),
   updateHostingSettings: (s)   => patch('/auth/admin/hosting-settings', s),
   applyHostingSettings:  ()    => post('/auth/admin/hosting-settings/apply', {}),
-  // Automation token (n8n -> LogCore write API) — core-owned since admins
-  // must keep token access regardless of whether Assets (or any other
-  // module the token authenticates writes into) is installed.
-  automationToken:       ()    => get('/auth/admin/automation-token'),
-  rotateAutomationToken: ()    => post('/auth/admin/automation-token/rotate', {}),
 }
 
 export const aiUsage = {
@@ -282,12 +276,6 @@ export const features = {
   deleteRole:  (name)                 => del(`/auth/admin/features/roles/${name}`),
   roleUsers:   (name)                 => get(`/auth/admin/features/roles/${name}/users`),
   setUserRole: (userId, feature_role) => patch(`/auth/admin/features/users/${userId}/role`, { feature_role }),
-}
-
-export const infisical = {
-  getStatus:  ()      => get('/auth/admin/infisical-status'),
-  setToken:   (token) => patch('/auth/admin/infisical-token', { token }),
-  clearToken: ()      => del('/auth/admin/infisical-token'),
 }
 
 export const update = {

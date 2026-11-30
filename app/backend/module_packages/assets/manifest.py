@@ -105,13 +105,11 @@ def _get_router():
     from fastapi import APIRouter
 
     from module_packages.assets.backend import router as _core
-    from module_packages.assets.backend import router_automation as _automation
     from module_packages.assets.backend import router_sharing as _sharing
     from module_packages.assets.backend import router_templates as _templates
 
     combined = APIRouter()
     combined.routes.extend(_templates.router.routes)
-    combined.routes.extend(_automation.router.routes)
     combined.routes.extend(_sharing.router.routes)
     combined.routes.extend(_core.router.routes)
     return combined

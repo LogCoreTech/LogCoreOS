@@ -22,6 +22,9 @@ _ALWAYS_SKIP = {
     "Contacts",  # managed by contacts module, JSON + binary photo files, not editable here
     "Finance",  # managed by finance module, JSON + binary receipt files, not editable here
     "Goals",  # managed by goals module, JSON not markdown, not editable here
+    # Left on disk by the removed n8n/Automations module (2026-11-29): JSON
+    # workflow records and inbox items, not markdown. PERMANENT, like Business.
+    "Automations",
     "Trash",  # soft-deleted records — this raw viewer/editor would otherwise be a
     # backdoor around the dedicated Trash/restore flow (routers/trash.py)
     # The old Business workspace's folder (brain/USERS/{name}/Business/) is

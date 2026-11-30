@@ -117,7 +117,7 @@
         "Open Settings → Admin Settings → Users & Roles to add users, set role (admin/member), and per-user module access — tap a user for their own page.",
         "Create feature roles (e.g. cleaner, crew) from Users & Roles → Role Definitions to control which modules groups of users can see.",
         "Configure the AI provider and web search from Admin Settings → AI — AI Usage & Limits (instance totals + per-user daily/weekly/monthly caps) is on the same page.",
-        "Configure hosting, managed hosting, n8n, and Home Assistant from Admin Settings → Hosting; bank connections live on the Household page. n8n is optional and off unless you turn it on (the Hosting card explains how).",
+        "Configure hosting and Home Assistant from Admin Settings → Hosting; bank connections live on the Household page.",
         "Grant \"Can manage\" on the Household pool from a user's own page in Users & Roles.",
         "Deleting a user who owns items already shared with someone else opens a review page — choose per item whether it transfers to another user, transfers to the household pool, or is deleted, before the account can be removed."
       ],
@@ -182,8 +182,8 @@
       "a": "Enable push in Settings → Notifications for alerts anywhere, including away from home — it's self-hosted (Web Push/VAPID), so no third-party notification service is involved. On iOS, add the app to your home screen first (Safari 16.4+); on other platforms, just tap Enable."
     },
     {
-      "q": "Do I need n8n or Home Assistant to use LogCore?",
-      "a": "No. n8n Automation and Home Assistant are optional integrations — n8n is off unless an admin turns it on. Everything else works without them."
+      "q": "Do I need Home Assistant to use LogCore?",
+      "a": "No. Home Assistant is an optional integration. Everything else works without it."
     },
     {
       "q": "I found a bug or have an idea. How do I tell you?",

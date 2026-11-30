@@ -9,14 +9,12 @@ All authenticated endpoints require `Authorization: Bearer <token>`.
 ## Auth
 
 ### `GET /auth/status`
-Public. Returns whether the very first account can still be registered (`registration_open` is true only while no user exists yet — open self-registration was removed 2026-11-15) and whether this instance is a public demo.
+Public. Returns whether the very first account can still be registered (`registration_open` is true only while no user exists yet — open self-registration was removed 2026-11-15).
 
 **Response**
 ```json
-{ "registration_open": false, "demo_mode": false }
+{ "registration_open": false }
 ```
-
-`demo_mode` mirrors the `DEMO_MODE` env var — the frontend shows a persistent "this is a demo" banner when true. Never true on a personal or managed-hosting instance.
 
 ### `POST /auth/register`
 Create an account. Only the very first user can register this way (they become the admin); everyone else is created by an admin (`POST /auth/admin/users`).
@@ -58,13 +56,6 @@ Create an account. Only the very first user can register this way (they become t
 Revokes the current token. Auth required.
 
 **Response** `{ "ok": true }`
-
-### `POST /auth/demo-login`
-One-click account creation for a public demo instance — no email/password/setup wizard. `404`s on any non-demo instance (gated on `DEMO_MODE`, checked server-side only). Shares the same rate-limit bucket family as registration (5/hour/IP). The created account gets a randomly-generated name/email/password the visitor never sees — the auth cookie set by this call is its only credential.
-
-**Body** `{ "timezone": "America/Chicago" }` — optional, defaults to `"UTC"`; best-effort, not validated against the IANA zone list.
-
-**Response** — same shape as register/login.
 
 ### `POST /auth/token`
 Returns a plain Bearer token instead of a cookie, for CLI/programmatic clients. Browser sessions should use `/login`. Shares `/login`'s rate-limit bucket.
@@ -300,16 +291,6 @@ Update hosting configuration. Takes effect immediately without a restart.
 Cloudflare Tunnel mode only — recreates the `tunnel` Docker container with the currently-saved token (a plain restart would keep the old token baked in from the container's original creation). `400`s if hosting mode isn't `"cloudflare"` or no tunnel token has been saved yet.
 
 **Response** `{ "status": "ok" }`
-
-### `GET /auth/admin/automation-token`
-Get the instance-wide n8n automation token (admin only). Relocated here from `GET /assets/automation/token` when assets/ converted 2026-08-27 — see `## Assets` → Automation API above for why. `automations_config.py` itself stays core, unowned by either Assets or Contacts, both of whose own automation APIs verify against this same token.
-
-**Response** `{ "token": "..." }`
-
-### `POST /auth/admin/automation-token/rotate`
-Rotate the instance-wide n8n automation token (admin only, rate-limited 30/min). Relocated here from `POST /assets/automation/token/rotate` the same day, same reasoning.
-
-**Response** `{ "token": "..." }` (the new token)
 
 ### MCP keys — `/auth/admin/api-keys…` and `/auth/me/api-keys…` (2026-10-25; integration keys removed 2026-11-15)
 API keys (`services/api_key_service.py`, `routers/auth/api_keys.py`; owner decisions in `docs/MEMORY.md` 2026-10-25). UI: Admin → **MCP access** (`/settings/admin/mcp`) and Settings → Account → **MCP**. One kind, **`mcp`** (the lead-intake `integration` kind was removed 2026-11-15):
@@ -1078,19 +1059,6 @@ Router mounted at `/api/v1/assets` (module id `assets` — converted into `modul
 | `GET` | `/assets/{id}/files/{file_id}` | any access | binary response |
 | `DELETE` | `/assets/{id}/files/{file_id}` | owner/edit-share | `204` |
 
-### Automation API (n8n)
-
-Token auth via `X-Automation-Token` header — no JWT. Token lives in `brain/_system/automations_config.json`; admins reveal/rotate it in Admin → n8n or via **`GET`/`POST /auth/admin/automation-token[/rotate]`** (admin JWT) — see the Auth section above. These two endpoints used to live here, as `GET /assets/automation/token` / `POST /assets/automation/token/rotate`, but relocated to `routers/auth.py` when assets/ converted (2026-08-27): they were gated only by `require_admin`, not `require_module`, so leaving them inside this optional module's router meant uninstalling Assets would have silently taken away the admin's only way to view/rotate a token Contacts' own automation API (below) also depends on. The token itself and the endpoints below stay exactly where they were.
-
-| Method | Path | Notes |
-|--------|------|-------|
-| `GET` | `/assets/automation/assets?user=&template=` | `user` may be `_household` (reads are limited to the pool) |
-| `POST` | `/assets/automation/assets` | `{user, template, name, parent_id?, fields?, notes?}` |
-| `PATCH` | `/assets/automation/assets/{id}` | **Edit an asset from a workflow**: `{user, name?, fields?, notes?}`. `fields` merges per key (send `null` to clear a value); values are validated against the asset's template exactly like user edits; the change lands in the asset's `history` attributed `"automation"` |
-| `POST` | `/assets/automation/assets/{id}/comments` | **Post a comment from a workflow**: `{user, text}` (≤2000 chars). Comment is attributed `"automation"` and triggers the same edit-level notifications as a user comment — e.g. an n8n inspection workflow posting "inspection failed" alerts the owner with a jump-to-asset button |
-
-`user` on every automation call names the store the asset lives in (`user` may be `_household` for pool assets). Rate limit 30/min. The automation token is a machine credential — **never hand it to a person**; employees use their own accounts (contribute shares / contributor grants) so writes stay attributed.
-
 ### Task linking
 
 `POST /tasks` and `PATCH /tasks/{id}` accept an optional `asset_id` field linking the task to an asset, and (2026-08-28, mirrors `asset_id` exactly) an optional `goal_id` field linking the task to a Goal — see the Goals section below.
@@ -1264,13 +1232,6 @@ Router mounted at `/api/v1/contacts` (module id `contacts` — converted into `m
 | `POST` | `/contacts/import/csv` · `/import/csv/commit` | module users | preview + column-mapped import (dedup on name/email) |
 | `GET` | `/contacts/export/csv` | module users | CSV of visible contacts |
 
-**Automation API** (`X-Automation-Token`, rate 30/min — **write-focused, no bulk export**):
-
-| Method | Path | Notes |
-|--------|------|-------|
-| `GET` | `/contacts/automation/lookup?user=&email=&name=&phone=&external_id=` | single-contact dedup lookup → `{found, contact_id}`. Deliberately NOT a list endpoint |
-| `POST` | `/contacts/automation/contacts` | create-or-**merge**; `{user, name, type?, emails?, phones?, tags?, notes?, external_id?}`. Match order across the whole store: `external_id` → email → phone (digits only, last 10, ≥7 digits) → exact name. An update **merges** (2026-10-25 fix — it used to wipe every field the caller omitted): emails/phones/tags are unioned, notes appended, the existing name kept, `external_id` stored if the contact had none. `user` may be a real user's name or `_household` |
-| `POST` | `/contacts/automation/interactions` | append an interaction to a contact |
 
 **Agent tools**: `list_contacts`/`get_contact` (read) + `create_contact`/`update_contact`/`log_interaction` (approval-gated; create searches for a match first to avoid duplicates).
 
@@ -1318,74 +1279,6 @@ Overwrite one device's own label (no browser exposes a device's real name/model 
 
 ### `POST /push/test`
 Send a test push notification to **every** device currently subscribed for the current user (as of 2026-08-30 — previously just the one stored subscription); one device failing doesn't block delivery to the others. As of 2026-08-15 the failure cases are distinguishable instead of a collapsed generic error: `400` "No push subscription on file — enable push notifications in Settings first" when the caller has never subscribed on any device, `502` "...push service rejected or failed the send on every device" when at least one subscription exists but every send failed (e.g. `VAPID_SUBJECT` still the default placeholder, every subscription expired, or a network error to the push endpoint).
-
----
-
-## n8n Automation
-
-Router mounted at `/api/v1/automations` (module id `automations` — converted into `module_packages/automations/` 2026-08-25; unlike Home Assistant's full internal rename, only the display name changed here, per the owner's explicit instruction — id/directory/routes/AI-tool-names all stayed as "automations"). Requires the `automations` module to be enabled. The `automations_business` role-editor checkbox mentioned in older docs never actually gated anything at the router level — confirmed by exhaustive grep before removing it as part of this conversion — everything goes through this single `require_module("automations")` check. The n8n admin config endpoints below are called from Admin → Hosting's own section (same pattern as Home Assistant's config form), not a dedicated automations admin page.
-
-### Admin — n8n Config
-
-#### `GET /automations/n8n/status`
-Get n8n connection status and workflow count. Admin only.
-
-#### `POST /automations/n8n/config`
-Save n8n URL and API key. Admin only. Triggers a container reconcile: attaching an **external** n8n (URL not the bundled `n8n:5678`) stops the bundled `logcore-n8n`; `force_on: true` keeps the bundled container running even with no workflows. Otherwise the bundled container runs only while ≥1 workflow is stored (started on first import, stopped on last delete + boot reconcile).
-
-**Body** `{ "url": "http://logcore-n8n:5678", "api_key": "n8n_api_...", "force_on": false }`
-
-#### `POST /automations/n8n/sync-secrets`
-Re-pull Infisical secrets into `docker/n8n.env` and restart the n8n container. Admin only.
-
-### Workflow Management
-
-#### `GET /automations`
-List workflows for the current user. Returns the caller's own workflows. (n8n is opt-in since 2026-11-15: with no bundled n8n container and no external URL, `GET /automations/n8n/status` answers `{ok: false, not_enabled: true}` and `POST /automations/import` answers 409.)
-
-#### `POST /automations/import`
-Import a workflow JSON into n8n and record it in the workflow index.
-
-**Body** — `multipart/form-data` with `file` (workflow JSON) and optional `scope` (`"personal"` | `"business"`).
-
-#### `DELETE /automations/{record_id}`
-Delete a workflow record and remove it from n8n. Returns `204 No Content`.
-
-#### `POST /automations/{record_id}/run`
-Trigger a workflow execution.
-
-**Response** `{ "ok": true, "execution_id": "..." }`
-
-#### `POST /automations/{record_id}/activate`
-Activate a workflow in n8n.
-
-#### `POST /automations/{record_id}/deactivate`
-Deactivate a workflow in n8n.
-
-#### `GET /automations/{record_id}/logs`
-Get recent execution logs for a workflow.
-
-### Automation Inbox
-
-Workflow-written reviewable items inside the Automations module (no separate module). Items live in `USERS/{name}/Automations/inbox.json` (the shared business `_team` inbox was removed 2026-11-15). **Named inboxes** route items by `workflow_key` and carry their own `notify` (pinged on new items) and `reviewers` (may act) lists; unmatched keys land in an auto-created **General** inbox. Retention: 500 items per user, oldest reviewed trimmed first.
-
-**Workflow side — token auth (`X-Automation-Token`, same token as the assets automation API):**
-
-| Method | Path | Notes |
-|--------|------|-------|
-| `POST` | `/automations/inbox/items` | `{user: name, workflow_key, items:[{external_id, title, summary?, url?, fields?}]}` (≤100/batch). Dedup by `(workflow_key, external_id)` — re-posts are skipped. Routes to the claiming inbox; its `notify` members each get ONE batched notification (in-app `open_inbox` action + push deep link `/automations?view=inbox&inbox=<id>`). Returns `{created, skipped, inbox_id}` |
-| `GET` | `/automations/inbox/seen?user=&workflow_key=` | `{seen: [external_ids]}` — all known ids for that workflow, so a run can skip re-qualifying listings it already submitted |
-
-**Human side — JWT, `automations` module:**
-
-| Method | Path | Access | Notes |
-|--------|------|--------|-------|
-| `GET` | `/automations/inbox` | module users | `{inboxes, items}`; each inbox annotated `_can_act`/`_can_manage` |
-| `POST` | `/automations/inbox/items/{id}/status` | admin / inbox reviewer / personal owner | `{status: new\|interested\|passed\|offer_made\|closed, note?}` — records `status_by`/`status_at` |
-| `DELETE` | `/automations/inbox/items/{id}` | admin (business) / owner (personal) | `204` |
-| `POST` | `/automations/inboxes` | admin (business) / owner (personal) | `{name, notify?, reviewers?, workflows?}` |
-| `PATCH` | `/automations/inboxes/{id}` | same | any of name/notify/reviewers/workflows |
-| `DELETE` | `/automations/inboxes/{id}` | same | `409` while it still has items |
 
 ---
 
@@ -1450,23 +1343,6 @@ Get the current user's pinned favourite entity IDs.
 Replace the current user's favourite entity list.
 
 **Body** `{ "favourites": ["light.living_room", "switch.fan"] }`
-
----
-
-## Admin — Infisical
-
-These endpoints are mounted under `/api/v1/auth`. Admin only.
-
-### `GET /auth/admin/infisical-status`
-Get Infisical integration status (whether a token is configured and from which source).
-
-### `PATCH /auth/admin/infisical-token`
-Set or update the Infisical token.
-
-**Body** `{ "token": "st...." }`
-
-### `DELETE /auth/admin/infisical-token`
-Clear the file-stored Infisical token. Only file-sourced tokens can be cleared via UI; env-var tokens cannot.
 
 ---
 

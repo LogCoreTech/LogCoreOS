@@ -38,10 +38,6 @@ class Settings(BaseSettings):
     # cause of pushes silently not arriving. See docker/.env.example.
     vapid_subject: str = "logcore@localhost"
 
-    # n8n workflow automation — bundled service default; override via Admin → n8n
-    n8n_url: str = "http://n8n:5678"
-    n8n_api_key: str = ""
-
     # Escape hatch for local development ONLY. When False (default) the app refuses
     # to start with the placeholder/empty SECRET_KEY, because that key lets anyone
     # mint a valid admin token offline. Set to true to run locally without setting a
@@ -66,20 +62,6 @@ class Settings(BaseSettings):
     scheduler_timezone: str = "America/Chicago"
     morning_digest_hour: int = Field(6, ge=0, le=23)  # 0–23, in scheduler_timezone
     overdue_check_hour: int = Field(19, ge=0, le=23)  # 0–23, in scheduler_timezone
-
-    # Marks this instance as a public demo (e.g. app.logcoretech.com) — surfaces
-    # a "this is a demo, data resets nightly" banner in the UI, and is the
-    # required safety gate for demo_reset.py (it refuses to delete anything
-    # unless this is explicitly true, so a cron job copy-pasted onto a real
-    # personal/family instance by mistake can't silently wipe real user data).
-    # Never set this on a personal or managed-hosting instance.
-    demo_mode: bool = False
-    # Model forced for every AI call when demo_mode is on, regardless of whatever
-    # ai_model an admin has configured — a demo instance takes unattended registrations,
-    # so cost protection can't depend on an admin remembering to pick a cheap model.
-    # Anthropic-only (matches this app's own default provider); has no effect when
-    # ai_provider is "openai" — see ai_provider.py::_get_config().
-    demo_ai_model: str = "claude-haiku-4-6"
 
     # Set to true when running behind a trusted reverse proxy (nginx, Caddy).
     # Allows the rate limiter to read the real client IP from X-Forwarded-For.

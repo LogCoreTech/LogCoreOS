@@ -402,6 +402,8 @@ Shared spaces and family-level features (shared calendar, chores, family dashboa
 
 ## 6. Automation System
 
+> **Removed 2026-11-29 (family rework, `docs/FAMILY-REWORK-PLAN.md`):** n8n, the Automations module and the shared automation token are gone; outside tools connect through per-person MCP keys. The text below is history.
+
 **Built-in scheduler (system automation) — active now:**
 
 The `scheduler.py` background service handles all internal automation:
@@ -571,6 +573,8 @@ Natural language command interface active. Examples that work now:
 ---
 
 ## Phase 3: LogCore Workflows (Automation)
+
+> **Removed 2026-11-29 (family rework, `docs/FAMILY-REWORK-PLAN.md`):** n8n, the Automations module and the shared automation token are gone; outside tools connect through per-person MCP keys. The text below is history.
 
 > **Partly dropped 2026-11-09, corrected 2026-11-15** (see Part 1 → Direction change). The native
 > "LogCore Workflows" engine below won't be built in LogCoreOS. The n8n integration **stays**, opt-in

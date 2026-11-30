@@ -100,7 +100,6 @@ AGENT_CONFIG_SCHEMAS: dict[str, list[dict]] = {
     "note_embed": [{"key": "path", "label": "Note path", "kind": "note"}],
     "journal_entry": [{"key": "date", "label": "Date (YYYY-MM-DD)", "kind": "date"}],
     "single_event": [{"key": "event_id", "label": "Calendar event id", "kind": "event"}],
-    "workflow_status": [{"key": "workflow_id", "label": "n8n workflow id", "kind": "workflow"}],
     "text_block": [{"key": "text", "label": "Text", "kind": "textarea"}],
     "link_button": [
         {"key": "label", "label": "Button label", "kind": "text"},

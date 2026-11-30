@@ -80,7 +80,6 @@ bash launch.sh --install-deps   # install any missing deps, then launch
 bash launch.sh --skip-build     # restart only (skip npm build if nothing changed)
 bash launch.sh --reconfigure    # reset docker/.env and start fresh
 bash launch.sh --tunnel-token <token>   # set/replace the Cloudflare Tunnel token
-bash launch.sh --with-n8n              # also run the optional n8n workflow-automation container (off by default)
 ```
 
 ---

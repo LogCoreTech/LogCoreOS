@@ -34,7 +34,6 @@ FLAG_RECONFIGURE=false
 FLAG_SKIP_BUILD=false
 FLAG_INSTALL_DEPS=false
 FLAG_TUNNEL_TOKEN=""
-FLAG_WITH_N8N=false
 
 # ── Flags ─────────────────────────────────────────────────────────────────────
 
@@ -50,12 +49,11 @@ parse_flags() {
       --reconfigure)     FLAG_RECONFIGURE=true    ;;
       --skip-build)      FLAG_SKIP_BUILD=true     ;;
       --install-deps)    FLAG_INSTALL_DEPS=true   ;;
-      --with-n8n)        FLAG_WITH_N8N=true       ;;
       --tunnel-token)    expect_token=true        ;;
       --tunnel-token=*)  FLAG_TUNNEL_TOKEN="${arg#*=}" ;;
       *)
         echo "ERROR: Unknown flag: $arg"
-        echo "Usage: bash launch.sh [--install-deps] [--reconfigure] [--skip-build] [--with-n8n] [--tunnel-token <token>]"
+        echo "Usage: bash launch.sh [--install-deps] [--reconfigure] [--skip-build] [--tunnel-token <token>]"
         exit 1
         ;;
     esac
@@ -303,65 +301,10 @@ generate_secret_key() {
   fi
 }
 
-# A Fernet key (used for INFISICAL_CACHE_KEY) is 32 random bytes, urlsafe-base64
-# encoded — not the hex format generate_secret_key() produces. Deliberately does
-# NOT rely on the `cryptography` package being importable by the host's python3
-# (only the app container has it installed) — plain stdlib os/base64 is enough.
-generate_fernet_key() {
-  if command -v python3 &>/dev/null; then
-    python3 -c "import os, base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
-  elif command -v openssl &>/dev/null; then
-    openssl rand 32 | openssl base64 -A | tr '+/' '-_'
-  else
-    head -c 32 /dev/urandom | base64 | tr -d '\n' | tr '+/' '-_'
-  fi
-}
-
-# ── .env helpers ──────────────────────────────────────────────────────────────
-
-env_set() {
-  local key="$1" value="$2"
-  if grep -qE "^#?${key}=" "$ENV_FILE" 2>/dev/null; then
-    sed -i "s|^#\?${key}=.*|${key}=${value}|" "$ENV_FILE"
-  else
-    printf '\n%s=%s\n' "$key" "$value" >> "$ENV_FILE"
-  fi
-}
-
-env_get() {
-  grep -E "^${1}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2-
-}
-
 # ── Environment setup ─────────────────────────────────────────────────────────
-
-# True if a previous launch already created the n8n container and/or its
-# `n8n_data` volume — the signal that this is NOT a fresh install and n8n may
-# already hold real, encrypted workflow credentials. Volume name follows
-# Compose's default <project>_<volume> naming; project name defaults to the
-# --project-directory basename ("docker"), matching launch_containers()'s own
-# --project-directory "$DOCKER_DIR" call below.
-n8n_data_exists() {
-  local project
-  project="$(basename "$DOCKER_DIR")"
-  if docker volume inspect "${project}_n8n_data" &>/dev/null; then
-    return 0
-  fi
-  if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "logcore-n8n"; then
-    return 0
-  fi
-  return 1
-}
 
 generate_env() {
   log_step "Creating docker/.env"
-
-  # Grab the CURRENT N8N_ENCRYPTION_KEY (if any) before it's overwritten below —
-  # needed so an existing instance's key can be preserved rather than replaced
-  # with a fresh one that can't decrypt anything already encrypted with it.
-  local existing_n8n_key=""
-  if [[ -f "$ENV_FILE" ]]; then
-    existing_n8n_key="$(env_get N8N_ENCRYPTION_KEY 2>/dev/null || true)"
-  fi
 
   cp "$ENV_EXAMPLE" "$ENV_FILE"
 
@@ -376,39 +319,6 @@ generate_env() {
   env_set COOKIE_SECURE       "true"
   env_set TRUST_PROXY_HEADERS "false"
   env_set DOCKER_GID          "$(stat -c '%g' /var/run/docker.sock 2>/dev/null || echo '999')"
-
-  # Strong per-install n8n keys (fresh install → no existing n8n data, so it is
-  # safe to set the encryption key now). Never regenerated for an existing .env
-  # under normal operation — this function only runs on a truly fresh install
-  # or under --reconfigure, and the block below guards the --reconfigure case.
-  env_set N8N_API_KEY         "$(generate_secret_key)"
-
-  if n8n_data_exists; then
-    if [[ -n "$existing_n8n_key" ]]; then
-      # Preserve it instead of regenerating — a new key would make every
-      # credential already stored in n8n's existing workflows permanently
-      # undecryptable, even though the workflows themselves would still load.
-      env_set N8N_ENCRYPTION_KEY "$existing_n8n_key"
-      log_warn "Existing n8n data detected — kept the current N8N_ENCRYPTION_KEY instead of"
-      log_warn "  generating a new one (a new key would make n8n workflow credentials"
-      log_warn "  permanently undecryptable)."
-    else
-      log_warn "Existing n8n data detected (container/volume already present) but no prior"
-      log_warn "  N8N_ENCRYPTION_KEY was found to preserve."
-      log_warn "  Generating a NEW key now WILL make every credential already stored in n8n's"
-      log_warn "  existing workflows PERMANENTLY UNDECRYPTABLE."
-      log_warn "Press Ctrl+C now to abort and recover the old key first, or wait 10 seconds to proceed."
-      sleep 10
-      env_set N8N_ENCRYPTION_KEY "$(generate_secret_key)"
-    fi
-  else
-    env_set N8N_ENCRYPTION_KEY "$(generate_secret_key)"
-  fi
-
-  # Same reasoning: fresh install → no encrypted Infisical cache/token file yet,
-  # so it's safe to set this now. Never regenerated for an existing .env — see
-  # the INFISICAL_CACHE_KEY comment in docker/.env.example.
-  env_set INFISICAL_CACHE_KEY "$(generate_fernet_key)"
 
   log_info "docker/.env created with a generated SECRET_KEY."
   log_info "After first login, go to Admin → AI Settings to add your API key."
@@ -507,37 +417,8 @@ build_frontend() {
 
 # ── Docker ────────────────────────────────────────────────────────────────────
 
-# n8n is an opt-in compose profile (see docker-compose.yml). A fresh install
-# only gets it with --with-n8n; an instance that already has n8n data (container
-# or volume) keeps it automatically, so a relaunch or update never drops it.
-ensure_n8n_profile() {
-  if [[ "$FLAG_WITH_N8N" != "true" ]] && ! n8n_data_exists; then
-    return 0
-  fi
-  local current
-  current="$(env_get COMPOSE_PROFILES || true)"
-  if [[ ",${current}," == *",n8n,"* ]]; then
-    return 0
-  fi
-  if [[ -z "$current" ]]; then
-    env_set COMPOSE_PROFILES "n8n"
-  else
-    env_set COMPOSE_PROFILES "${current},n8n"
-  fi
-  log_info "n8n workflow automation turned on (COMPOSE_PROFILES=n8n in docker/.env)."
-}
-
-ensure_n8n_env() {
-  local n8n_env="$DOCKER_DIR/n8n.env"
-  if [[ ! -f "$n8n_env" ]]; then
-    touch "$n8n_env"
-    log_info "Created empty docker/n8n.env (populated by LogCore when Infisical is connected)."
-  fi
-}
-
 launch_containers() {
   log_step "Starting Docker containers"
-  ensure_n8n_env
   # --remove-orphans stops/removes any running container whose service no
   # longer exists in docker-compose.yml (e.g. logcore-ntfy on an instance
   # upgrading past the 2026-09-06 ntfy removal) instead of leaving it running
@@ -674,8 +555,6 @@ main() {
     env_set CLOUDFLARE_TUNNEL_TOKEN "$FLAG_TUNNEL_TOKEN"
     log_info "Cloudflare tunnel token set from --tunnel-token."
   fi
-
-  ensure_n8n_profile
 
   # Keep DOCKER_GID current (socket GID can vary by host/distro)
   env_set DOCKER_GID "$(stat -c '%g' /var/run/docker.sock 2>/dev/null || echo '999')"

@@ -8,7 +8,7 @@ This used to be a single ~1230-line routers/auth.py. It has been split into
                       require_module, require_pool_edit) plus small shared
                       helpers (_COOKIE, _set_auth_cookie, _clear_auth_cookie,
                       _validate_timezone, _admin_limit).
-- session.py          login/logout/register/token/status/demo-login.
+- session.py          login/logout/register/token/status.
 - profile.py          self-service /me endpoints (profile, background
                       image, /today).
 - admin_users.py      admin user management (create/list/update-role/
@@ -59,14 +59,11 @@ from .admin_settings import (
     AdminSettingsRequest,
     HostingSettingsRequest,
     SearchSettingsRequest,
-    _automation_token_limit,
     ai_settings_path,
     apply_hosting_settings,
     get_admin_settings,
-    get_automation_token,
     get_hosting_settings,
     get_search_settings,
-    rotate_automation_token,
     update_admin_settings,
     update_search_settings,
 )
@@ -167,19 +164,13 @@ from .profile import (
     upload_background,
 )
 
-# --- session.py: login/logout/register/token/status/demo-login -----------
+# --- session.py: login/logout/register/token/status -----------
 from .session import (
-    _DEMO_ADJECTIVES,
-    _DEMO_NOUNS,
-    _DEMO_PRIORITIES,
-    DemoLoginRequest,
     LoginRequest,
     RegisterRequest,
-    _demo_login_limit,
     _login_limit,
     _register_limit,
     _status_limit,
-    demo_login,
     get_token,
     login,
     logout,
@@ -229,17 +220,11 @@ __all__ = [
     "require_module",
     "require_pool_edit",
     # session
-    "_DEMO_ADJECTIVES",
-    "_DEMO_NOUNS",
-    "_DEMO_PRIORITIES",
-    "_demo_login_limit",
     "_login_limit",
     "_register_limit",
     "_status_limit",
-    "DemoLoginRequest",
     "LoginRequest",
     "RegisterRequest",
-    "demo_login",
     "get_token",
     "login",
     "logout",
@@ -303,7 +288,6 @@ __all__ = [
     "update_user_pool_edit",
     "update_user_role_legacy",
     # admin_settings
-    "_automation_token_limit",
     "_HOSTING_SETTINGS_PATH",
     "AdminSettingsRequest",
     "HostingSettingsRequest",
@@ -311,10 +295,8 @@ __all__ = [
     "ai_settings_path",
     "apply_hosting_settings",
     "get_admin_settings",
-    "get_automation_token",
     "get_hosting_settings",
     "get_search_settings",
-    "rotate_automation_token",
     "update_admin_settings",
     "update_search_settings",
     # totp
