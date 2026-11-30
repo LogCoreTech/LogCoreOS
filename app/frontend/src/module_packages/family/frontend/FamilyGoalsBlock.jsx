@@ -2,9 +2,9 @@ function Empty({ text }) {
   return <p className="text-sm text-charcoal-400 dark:text-charcoal-500">{text}</p>
 }
 
-export default function HouseholdGoalsBlock({ data }) {
+export default function FamilyGoalsBlock({ data }) {
   const goals = data?.goals || []
-  if (!goals.length) return <Empty text="No household goals yet." />
+  if (!goals.length) return <Empty text="No family goals yet." />
   return (
     <div className="space-y-2">
       {goals.map(g => (

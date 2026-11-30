@@ -37,7 +37,7 @@ _ROLE_ALIASES = {"parent": "member"}
 # A Kid gets everything except these (money, people/PII, the house, device control).
 KID_OFF = frozenset({"finance", "contacts", "homes", "home_assistant"})
 # A Guest gets only these.
-GUEST_ON = frozenset({"dashboard", "tasks", "calendar", "household"})
+GUEST_ON = frozenset({"dashboard", "tasks", "calendar", "family"})
 
 
 def all_module_ids() -> list[str]:

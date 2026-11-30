@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import HelpButton from '../../../components/HelpButton'
-import { shared as sharedApi } from './api'
+import { tasks as tasksApi } from '../../tasks/frontend/api'
+import { calendar as calendarApi } from '../../calendar/frontend/api'
+import { FAMILY, canCompleteItem, canEditItem, isGuest } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
 import TaskModal from '../../../components/TaskModal'
 import EventModal from '../../../components/EventModal'
@@ -36,11 +38,12 @@ function todayStr() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export default function Household() {
+export default function Family() {
   const { user } = useAuth()
-  const isAdmin  = user?.role === 'admin'
-  // Pool-manager rights: admins always; others need an explicit household grant.
-  const canEdit  = isAdmin || (user?.poolEdit || []).includes('household')
+  // Anyone but a guest can add family items. Changing one is decided per
+  // item (the person who added it, or a Parent): see lib/familyScope.js.
+  const canAdd   = !isGuest(user)
+  const calendarOn = !user?.disabledModules?.includes('calendar')
   const today    = new Date()
 
   const [view, setView]     = useState('calendar')
@@ -56,18 +59,18 @@ export default function Household() {
   const [editTask, setEditTask]           = useState(null)
   const [showEventModal, setShowEventModal] = useState(false)
   const [editEvent, setEditEvent]         = useState(null)
-  const [users, setUsers]                 = useState([])
 
   async function load() {
-    const [t, e] = await Promise.allSettled([sharedApi.list(), sharedApi.sharedEvents()])
+    const [t, e] = await Promise.allSettled([
+      tasksApi.list(FAMILY),
+      calendarOn ? calendarApi.events(FAMILY) : Promise.resolve([]),
+    ])
     if (t.status === 'fulfilled') setTasks(t.value)
     if (e.status === 'fulfilled') setEvents(e.value)
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [])
-  useEffect(() => {
-    if (canEdit) sharedApi.members().then(setUsers).catch(() => {})
-  }, [canEdit])
 
   function prev() {
     if (month === 0) { setYear(y => y - 1); setMonth(11) }
@@ -90,7 +93,7 @@ export default function Household() {
   }
   async function toggleDone(task) {
     const newStatus = task.status === 'done' ? 'pending' : 'done'
-    await sharedApi.update(task.id, { status: newStatus })
+    await tasksApi.update(task.id, { status: newStatus })
     load()
   }
 
@@ -105,12 +108,6 @@ export default function Household() {
     taskFilter === 'overdue' ? (t.status === 'pending' && t.due_date && t.due_date < _today) : true
   )
 
-  const householdEventApi = {
-    add:    body       => sharedApi.addSharedEvent(body),
-    update: (id, body) => sharedApi.updateSharedEvent(id, body),
-    remove: id         => sharedApi.removeSharedEvent(id),
-  }
-
   const pull = usePullToRefresh(load)
 
   return (
@@ -119,12 +116,12 @@ export default function Household() {
 
       {/* Header */}
       <div>
-        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Household</h1><HelpButton section="household" /></span>
-        <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-0.5">Shared space for everyone</p>
+        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Family</h1><HelpButton section="family" /></span>
+        <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-0.5">Everything shared with the whole family</p>
       </div>
 
       {/* Tab bar */}
-      <div role="tablist" aria-label="Household view" className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
+      <div role="tablist" aria-label="Family view" className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
         {TABS.map(({ id, label }, i, arr) => (
           <button
             key={id}
@@ -183,7 +180,7 @@ export default function Household() {
                 </button>
               ))}
             </div>
-            {canEdit && (
+            {canAdd && (
               <div className="flex gap-2 ml-auto">
                 <button
                   onClick={() => { setEditEvent(null); setShowEventModal(true) }}
@@ -211,9 +208,9 @@ export default function Household() {
               month={month}
               selectedDay={selected}
               onSelectDay={ds => setSelected(ds ?? todayStr())}
-              readOnly={!canEdit}
+              readOnly={!canAdd}
               onEditTask={task => { setEditTask(task); setShowTaskModal(true) }}
-              onEditEvent={ev  => { setEditEvent(ev);  setShowEventModal(true) }}
+              onEditEvent={ev  => { if (!canEditItem(user, ev)) return; setEditEvent(ev); setShowEventModal(true) }}
               onAddTask={() => { setEditTask(null); setShowTaskModal(true) }}
               onAddEvent={() => { setEditEvent(null); setShowEventModal(true) }}
             />
@@ -241,7 +238,7 @@ export default function Household() {
                 </button>
               ))}
             </div>
-            {canEdit && (
+            {canAdd && (
               <button
                 onClick={() => { setEditTask(null); setShowTaskModal(true) }}
                 className="btn-primary text-sm px-3 py-1.5 shrink-0"
@@ -255,18 +252,19 @@ export default function Household() {
           {filteredTasks.length === 0 ? (
             <EmptyState
               icon="✓"
-              title="No shared tasks yet"
-              description="Add a task for the household to get started."
-              ctaLabel={canEdit ? '+ Task' : undefined}
-              onCta={canEdit ? () => { setEditTask(null); setShowTaskModal(true) } : undefined}
+              title="No family tasks here"
+              description="A task becomes a family task when you pick Family on it."
+              ctaLabel={canAdd ? '+ Task' : undefined}
+              onCta={canAdd ? () => { setEditTask(null); setShowTaskModal(true) } : undefined}
             />
           ) : (
             <div className="space-y-2">
               {filteredTasks.map(task => (
-                <HouseholdTaskCard
+                <FamilyTaskCard
                   key={task.id}
                   task={task}
-                  canEdit={canEdit}
+                  canEdit={canEditItem(user, task)}
+                  canComplete={canCompleteItem(user, task)}
                   today={_today}
                   onDone={() => toggleDone(task)}
                   onEdit={() => { setEditTask(task); setShowTaskModal(true) }}
@@ -284,8 +282,7 @@ export default function Household() {
       {showTaskModal && (
         <TaskModal
           task={editTask}
-          saveApi={sharedApi}
-          users={canEdit ? users : undefined}
+          defaultScope={FAMILY}
           onClose={() => { setShowTaskModal(false); setEditTask(null) }}
           onSave={() => { setShowTaskModal(false); setEditTask(null); load() }}
           onDelete={() => { setShowTaskModal(false); setEditTask(null); load() }}
@@ -295,7 +292,7 @@ export default function Household() {
         <EventModal
           event={editEvent}
           defaultDate={selected || undefined}
-          saveApi={householdEventApi}
+          defaultScope={FAMILY}
           onClose={() => { setShowEventModal(false); setEditEvent(null) }}
           onSave={() => { setShowEventModal(false); setEditEvent(null); load() }}
         />
@@ -304,7 +301,7 @@ export default function Household() {
   )
 }
 
-function HouseholdTaskCard({ task, canEdit, today, onDone, onEdit }) {
+function FamilyTaskCard({ task, canEdit, canComplete, today, onDone, onEdit }) {
   const overdue = task.status === 'pending' && task.due_date && task.due_date < today
 
   return (
@@ -312,7 +309,10 @@ function HouseholdTaskCard({ task, canEdit, today, onDone, onEdit }) {
       {/* Checkbox */}
       <button
         onClick={onDone}
-        className={`mt-0.5 shrink-0 w-5 h-5 rounded transition-colors flex items-center justify-center text-white text-xs ${
+        disabled={!canComplete}
+        aria-label={task.status === 'done' ? 'Mark not done' : 'Mark done'}
+        title={canComplete ? undefined : 'Only the person this is assigned to, the person who added it, or a parent can tick this off'}
+        className={`mt-0.5 shrink-0 w-5 h-5 rounded transition-colors flex items-center justify-center text-white text-xs disabled:opacity-40 disabled:cursor-not-allowed ${
           task.status === 'done'
             ? 'bg-orange-500 hover:bg-orange-400'
             : 'border-2 border-charcoal-300 dark:border-charcoal-600 hover:border-orange-500 hover:bg-orange-500'
@@ -339,8 +339,8 @@ function HouseholdTaskCard({ task, canEdit, today, onDone, onEdit }) {
           {task.assigned_to && (
             <p className="text-xs text-blue-500 dark:text-blue-400 font-medium">→ {task.assigned_to}</p>
           )}
-          {task.created_by && (
-            <p className="text-xs text-charcoal-400 dark:text-charcoal-500">by {task.created_by}</p>
+          {(task.owner || task.created_by) && (
+            <p className="text-xs text-charcoal-400 dark:text-charcoal-500">by {task.owner || task.created_by}</p>
           )}
         </div>
         {task.notes && (
@@ -348,7 +348,7 @@ function HouseholdTaskCard({ task, canEdit, today, onDone, onEdit }) {
         )}
       </div>
 
-      {/* Edit — pool managers only */}
+      {/* Edit — the person who added it, or a parent */}
       {canEdit && (
         <button onClick={onEdit} aria-label="Edit" className="text-charcoal-400 hover:text-orange-500 p-1 text-xs shrink-0">✎</button>
       )}

@@ -354,7 +354,7 @@ Grant or revoke pool-management rights for a user. Admin only.
 
 **Body** `{ "pool_edit": ["household"] }`
 
-Valid pool value: `"household"`. A grant lets the user add/edit/delete events and add/edit/delete/assign tasks in that shared pool — full parity with an admin. Default is `[]` (no grant); admins always have full access regardless. This is a dedicated per-user grant, **not** part of `disabled_modules` (that union model can only remove access, never grant it).
+Valid pool value: `"household"`. Since 2026-11-30 this grant no longer applies to tasks and events (the family role decides: see "Mine or Family" at the top). It still governs the shared pools of contacts, finance, notes and homes until those are reworked. Before that, a grant let the user add/edit/delete events and add/edit/delete/assign tasks in that shared pool — full parity with an admin. Default is `[]` (no grant); admins always have full access regardless. This is a dedicated per-user grant, **not** part of `disabled_modules` (that union model can only remove access, never grant it).
 
 **Response** `{ "ok": true, "pool_edit": ["household"] }`
 
@@ -449,15 +449,7 @@ Return completed tasks (most recent first).
 - `offset` — integer ≥ 0, default 0
 
 ### `GET /tasks/assigned`
-Return pending tasks from the household pool that are assigned to the current user.
-
-**Response** — array of task objects. Each task has a `_source` field: `"household"`.
-
-```json
-[
-  { "id": "...", "title": "Grocery run", "_source": "household", ... }
-]
-```
+Return open **family** tasks assigned to the current user (each with `scope: "family"` and `owner`). The old `_source: "household"` field is gone; the Tasks page now reads everything with `GET /tasks?scope=all`.
 
 ### `POST /tasks`
 Create a task.

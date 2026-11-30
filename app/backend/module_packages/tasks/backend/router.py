@@ -44,20 +44,13 @@ def all_scored(current_user: dict = Depends(_require_tasks)):
 
 @router.get("/assigned")
 def assigned_tasks(current_user: dict = Depends(_require_tasks)):
-    """Return pool tasks assigned to the current user.
-
-    Household pool tasks assigned to this user.
-    """
-    user_name = current_user["name"]
-    pool, source = "_household", "household"
-
-    all_tasks = TASKS.read(pool).get("tasks", [])
-    assigned = [
-        {**t, "_source": source}
-        for t in all_tasks
-        if t.get("assigned_to") == user_name and t.get("status") == "pending"
+    """Open family tasks assigned to this person (they show in the person's
+    own task list and calendar with a family badge)."""
+    return [
+        t
+        for t in family_scope.listing(TASKS.rows, current_user, "family")
+        if t.get("assigned_to") == current_user["name"] and t.get("status") == "pending"
     ]
-    return assigned
 
 
 @router.get("/history")

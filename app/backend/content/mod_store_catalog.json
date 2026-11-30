@@ -41,9 +41,9 @@
       "status": "available"
     },
     {
-      "id": "household",
-      "name": "Household",
-      "description": "A shared pool of tasks and events for your family or household.",
+      "id": "family",
+      "name": "Family",
+      "description": "Everything shared with the whole family in one place: tasks, events and goals.",
       "category": "personal",
       "icon": "🏠",
       "status": "available"

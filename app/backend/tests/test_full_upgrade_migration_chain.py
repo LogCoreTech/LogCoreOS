@@ -28,7 +28,6 @@ _OPTIONAL = {
     "journal",
     "home_assistant",
     "calendar",
-    "household",
     "notes",
     "contacts",
     "finance",

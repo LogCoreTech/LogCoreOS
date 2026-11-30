@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { calendar as calendarApi } from '../module_packages/calendar/frontend/api'
 import { tags as tagsApi } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import { FAMILY, PRIVATE, canMakePrivate, isGuest } from '../lib/familyScope'
+import ScopeToggle from './ScopeToggle'
 import TagInput from './TagInput'
 import ConfirmDialog from './ConfirmDialog'
 import useEscapeToClose from '../lib/useEscapeToClose'
@@ -18,11 +21,10 @@ export const EVENT_COLORS = {
   yellow: '#eab308',
 }
 
-// saveApi: { add, update, remove } — defaults to personal calendar endpoints
-// poolSaveApi: same shape, shared pool endpoints — enables "Add to Household/Teams" button
-// poolLabel: display name for the shared pool ('Household' or 'Teams')
-// isHouseholdEvent: true when the event being edited is already a shared pool event
-export default function EventModal({ event, defaultDate, onClose, onSave, saveApi, poolSaveApi, poolLabel = 'Household', isHouseholdEvent }) {
+// saveApi: { add, update, remove } — defaults to the calendar endpoints
+// defaultScope: 'private' (default) or 'family' — which side a NEW event starts on
+export default function EventModal({ event, defaultDate, defaultScope, onClose, onSave, saveApi }) {
+  const { user } = useAuth()
   const editing = !!event
   const api = saveApi || {
     add:    (body)       => calendarApi.addEvent(body),
@@ -40,8 +42,8 @@ export default function EventModal({ event, defaultDate, onClose, onSave, saveAp
     color:      event?.color      || 'blue',
     notes:      event?.notes      || '',
     tags:       event?.tags       || [],
+    scope:      event?.scope      || defaultScope || PRIVATE,
   })
-  const [shareToPool, setShareToPool] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError]     = useState('')
   const [tagSuggestions, setTagSuggestions] = useState([])
@@ -49,11 +51,10 @@ export default function EventModal({ event, defaultDate, onClose, onSave, saveAp
   const cardRef = useRef(null)
 
   // Item #9, 2026-09-04 UX Polish Batch — warn before discarding unsaved
-  // changes. Captured once at mount (shareToPool included since it's a real
-  // save-destination choice, not just UI state) so a real edit always
-  // compares against the form's true starting point.
-  const [initialFormJson] = useState(() => JSON.stringify({ form, shareToPool }))
-  const hasUnsavedChanges = JSON.stringify({ form, shareToPool }) !== initialFormJson
+  // changes. Captured once at mount so a real edit always compares against
+  // the form's true starting point.
+  const [initialFormJson] = useState(() => JSON.stringify(form))
+  const hasUnsavedChanges = JSON.stringify(form) !== initialFormJson
 
   function confirmDiscard(onConfirm) {
     setConfirmState({
@@ -77,10 +78,21 @@ export default function EventModal({ event, defaultDate, onClose, onSave, saveAp
   useFocusTrap(cardRef)
   useScrollLock()
 
+  // Family events use the family's tag list.
+  const isFamilyEvent = form.scope === FAMILY
   useEffect(() => {
-    const pool = !!isHouseholdEvent || shareToPool
-    tagsApi.list(pool).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
-  }, [isHouseholdEvent, shareToPool])
+    tagsApi.list(isFamilyEvent).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
+  }, [isFamilyEvent])
+
+  // Which side of the Mine / Family switch is closed to this person, and why.
+  let scopeLockedTo, scopeLockedHint
+  if (isGuest(user)) {
+    scopeLockedTo = editing ? form.scope : PRIVATE
+    scopeLockedHint = "Guests can't add family items."
+  } else if (editing && event.scope === FAMILY && !canMakePrivate(user, event)) {
+    scopeLockedTo = FAMILY
+    scopeLockedHint = `Only ${event.owner || 'the person who added it'} can make this private again.`
+  }
 
   function set(field, value) {
     setForm(f => ({ ...f, [field]: value }))
@@ -105,15 +117,7 @@ export default function EventModal({ event, defaultDate, onClose, onSave, saveAp
         notes:      form.notes      || null,
       }
 
-      if (shareToPool && poolSaveApi) {
-        if (editing) {
-          // Convert personal → shared pool: delete personal, create in pool
-          await api.remove(event.id)
-          await poolSaveApi.add(payload)
-        } else {
-          await poolSaveApi.add(payload)
-        }
-      } else if (editing) {
+      if (editing) {
         await api.update(event.id, payload)
       } else {
         await api.add(payload)
@@ -175,9 +179,9 @@ export default function EventModal({ event, defaultDate, onClose, onSave, saveAp
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <h2 className="font-semibold">{editing ? 'Edit Event' : 'Add Event'}</h2>
-            {isHouseholdEvent && (
+            {isFamilyEvent && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-medium">
-                🏠 Household
+                🏠 Family
               </span>
             )}
           </div>
@@ -289,20 +293,13 @@ export default function EventModal({ event, defaultDate, onClose, onSave, saveAp
             />
           </div>
 
-          {/* Add to shared pool toggle — shown when poolSaveApi provided and not already a pool event */}
-          {poolSaveApi && !isHouseholdEvent && (
-            <button
-              type="button"
-              onClick={() => setShareToPool(h => !h)}
-              className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg border text-sm font-medium transition-colors ${
-                shareToPool
-                  ? 'bg-blue-500 border-blue-500 text-white'
-                  : 'border-charcoal-300 dark:border-charcoal-600 text-charcoal-600 dark:text-charcoal-300 hover:border-blue-400 hover:text-blue-500'
-              }`}
-            >
-              {shareToPool ? `Will be added to ${poolLabel}` : `Add to ${poolLabel}`}
-            </button>
-          )}
+          {/* Mine or Family */}
+          <ScopeToggle
+            value={form.scope}
+            onChange={scope => set('scope', scope)}
+            lockedTo={scopeLockedTo}
+            lockedHint={scopeLockedHint}
+          />
 
           {error && <p className="text-red-500 text-sm">{error}</p>}
 
@@ -321,7 +318,7 @@ export default function EventModal({ event, defaultDate, onClose, onSave, saveAp
             )}
             <button type="button" onClick={attemptClose} className="btn-ghost flex-1">Cancel</button>
             <button type="submit" disabled={loading} className="btn-primary flex-1">
-              {loading ? 'Saving…' : editing ? 'Save Changes' : shareToPool ? `Add to ${poolLabel}` : 'Add Event'}
+              {loading ? 'Saving…' : editing ? 'Save Changes' : 'Add Event'}
             </button>
           </div>
         </form>

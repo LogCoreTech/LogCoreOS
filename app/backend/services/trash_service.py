@@ -218,7 +218,7 @@ def allowed_stores_for(user: dict) -> list[str]:
 
     disabled = set(user.get("disabled_modules", []))
     stores: list[str] = [user["name"]]
-    pool_module = "household"
+    pool_module = "family"
     if user.get("role") == "admin" and pool_module not in disabled:
         stores.append(contacts_service.pool_for())
     return stores

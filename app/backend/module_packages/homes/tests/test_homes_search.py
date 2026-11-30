@@ -50,21 +50,12 @@ def test_never_matches_its_own_tag_or_any_tag_search(home):
     assert results == []
 
 
-def test_pool_home_visible_when_household_installed(brain):
+def test_family_home_is_visible_to_everyone(brain):
     from services import auth_service, mod_store_service
 
-    mod_store_service.mark_installed("household", by="test-fixture")
     bob = auth_service.create_user("bob@example.com", "password123", "Bob")
     homes_service.create_home("_household", {"name": "Shared Cabin", "ownership_type": "own"})
 
     results = _search_homes("Shared Cabin", [], bob)
 
     assert any(r["title"] == "Shared Cabin" for r in results)
-
-
-def test_pool_home_excluded_when_household_not_installed(brain):
-    homes_service.create_home("_household", {"name": "Shared Cabin", "ownership_type": "own"})
-
-    results = _search_homes("Shared Cabin", [], {"name": "Bob"})
-
-    assert results == []

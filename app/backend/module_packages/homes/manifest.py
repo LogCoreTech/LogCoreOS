@@ -58,7 +58,7 @@ def _search_homes(query: str, tags: list[str], user: dict) -> list[dict]:
     from services import mod_store_service
 
     homes = homes_service.list_homes(user["name"])
-    if mod_store_service.is_installed("household"):
+    if mod_store_service.is_installed("family"):
         homes = homes + homes_service.list_homes("_household")
 
     results = []

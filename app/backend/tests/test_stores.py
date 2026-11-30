@@ -463,3 +463,68 @@ def test_import_makes_pool_records_family_records_with_an_owner(brain):
     counts = importer.state()["families"]["tasks"]["counts"]
     assert counts["tasks"] == 4
     assert counts["skipped_duplicate_id"] == 1 and counts["given_an_id"] == 1
+
+
+def test_import_carries_old_household_references_over_to_family(brain):
+    from services import api_key_service, dashboards_service
+
+    testkit.legacy_user(
+        brain,
+        "Mom",
+        role="admin",
+        id="u1",
+        disabled_modules=["household", "finance"],
+        enabled_modules=["household"],
+        shortcuts=["tasks", "household", "family"],
+    )
+    legacy.mark_installed(brain, "household", by="test")
+    legacy.mark_installed(brain, "notes", by="test")
+    legacy.create_dashboard(
+        brain,
+        "Mom",
+        "Mom",
+        "Home",
+        "🏠",
+        [
+            {"id": "b1", "type": "pool_tasks", "config": {}},
+            {"id": "b2", "type": "household_goals", "config": {}},
+            {"id": "b3", "type": "nav_button", "config": {"to": "/household", "label": "Go"}},
+            {"id": "b4", "type": "top3_tasks", "config": {}},
+        ],
+    )
+    write_json(
+        brain / "_system" / "api_keys.json",
+        {
+            "keys": [
+                {
+                    "id": "k1",
+                    "kind": "mcp",
+                    "user_id": "u1",
+                    "grants": {"access": {"household": "write", "tasks": "read"}},
+                    "proposed_grants": None,
+                }
+            ],
+            "requests": [],
+        },
+    )
+    kv.delete("installed_modules")
+
+    importer.run(brain)
+
+    mom = auth_service.get_user_by_name("Mom")
+    assert mom["disabled_modules"] == ["family", "finance"]
+    assert mom["enabled_modules"] == ["family"]
+    assert mom["shortcuts"] == ["tasks", "family"]
+    assert mod_store_service.get_installed_ids() == {"notes"}  # startup adds the always-on ones
+    blocks = dashboards_service.list_dashboards("Mom")[0]["blocks"]
+    assert [b["type"] for b in blocks] == [
+        "family_tasks",
+        "family_goals",
+        "nav_button",
+        "top3_tasks",
+    ]
+    assert blocks[2]["config"]["to"] == "/family"
+    assert api_key_service.grants_of(api_key_service.get_key("k1"))["access"] == {
+        "family": "write",
+        "tasks": "read",
+    }

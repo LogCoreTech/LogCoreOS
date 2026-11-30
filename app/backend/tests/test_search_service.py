@@ -93,7 +93,7 @@ def test_search_filters_by_tag(user_brain):
 
 @pytest.fixture()
 def pool_brain(user_brain):
-    mod_store_service.mark_installed("household", by="test")
+    mod_store_service.mark_installed("family", by="test")
     return user_brain
 
 
@@ -101,9 +101,9 @@ def test_household_providers_discovered_when_installed(pool_brain):
     from module_registry import search_providers
 
     providers = search_providers()
-    assert "household:tasks" in providers
-    assert "household:goals" in providers
-    assert "household:events" in providers
+    assert "family:tasks" in providers
+    assert "family:goals" in providers
+    assert "family:events" in providers
     assert "team:tasks" not in providers  # the Team module was removed
 
 
@@ -113,7 +113,7 @@ def test_search_finds_household_pool_task(pool_brain):
     task_service.add_task("_household", {"title": "Buy groceries", "category": "Home"})
 
     results = search_service.search("groceries", [], _user())
-    assert any(r["title"] == "Buy groceries" and r["_module"] == "household" for r in results)
+    assert any(r["title"] == "Buy groceries" and r["_module"] == "family" for r in results)
 
 
 def test_search_respects_disabled_household_module(pool_brain):
@@ -122,13 +122,13 @@ def test_search_respects_disabled_household_module(pool_brain):
     task_service.add_task("_household", {"title": "Buy groceries", "category": "Home"})
 
     # Household disabled for this user, but Tasks/Goals stay enabled.
-    results = search_service.search("groceries", [], _user(disabled_modules=["household"]))
+    results = search_service.search("groceries", [], _user(disabled_modules=["family"]))
     assert results == []
 
     # A personal task with the same word IS still found — only the pool
     # provider was skipped, not the caller's own Tasks provider.
     task_service.add_task(USER, {"title": "Buy groceries too", "category": "Home"})
-    results = search_service.search("groceries", [], _user(disabled_modules=["household"]))
+    results = search_service.search("groceries", [], _user(disabled_modules=["family"]))
     titles = [r["title"] for r in results]
     assert "Buy groceries too" in titles
     assert "Buy groceries" not in titles
@@ -142,7 +142,7 @@ def test_household_and_personal_tasks_dont_leak_into_each_other(pool_brain):
 
     results = search_service.search("widget", [], _user())
     by_module = {r["title"]: r["_module"] for r in results}
-    assert by_module["Household-only widget"] == "household"
+    assert by_module["Household-only widget"] == "family"
     assert by_module["Personal-only widget"] == "tasks"
 
 

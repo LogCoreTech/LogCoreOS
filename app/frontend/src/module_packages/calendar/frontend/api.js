@@ -4,8 +4,9 @@
 import { get, post, patch, del } from '../../../lib/api'
 
 export const calendar = {
-  tasks:       ()           => get('/calendar/tasks'),
-  events:      ()           => get('/calendar/events'),
+  // scope: 'mine' (default) | 'family' | 'all'. Every record carries `scope` and `owner`.
+  tasks:       (scope = 'mine') => get(`/calendar/tasks?scope=${scope}`),
+  events:      (scope = 'mine') => get(`/calendar/events?scope=${scope}`),
   addEvent:    (body)       => post('/calendar/events', body),
   getEvent:    (id)         => get(`/calendar/events/${id}`),
   updateEvent: (id, body)   => patch(`/calendar/events/${id}`, body),

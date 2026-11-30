@@ -42,8 +42,8 @@ function Portal({ children }) {
 }
 
 export async function poolTaskApi() {
-  const { shared } = await import('../../household/frontend/api')
-  return shared
+  const { familyTasks } = await import('../../family/frontend/api')
+  return familyTasks
 }
 
 /**

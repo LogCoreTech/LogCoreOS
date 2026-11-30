@@ -40,9 +40,8 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
   useFocusTrap(cardRef)
   useScrollLock()
 
-  // Pool context is identified by a saveApi override, same convention
-  // TaskModal.jsx already uses for tag-suggestion lookups.
-  const pool = !!saveApi
+  // A family task's linked goal lives on the family side too.
+  const pool = task.scope === 'family'
 
   useEffect(() => {
     if (task.goal_id) {

@@ -15,7 +15,7 @@ import useScrollLock from '../../../lib/useScrollLock'
 import { useToast } from '../../../lib/toast'
 import { tasks as tasksApi } from './api'
 import { priorities as prioritiesApi, auth as authApi } from '../../../lib/api'
-import { shared as sharedApi } from '../../household/frontend/api'
+import { canEditItem, isFamily } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
 import TaskModal from '../../../components/TaskModal'
 import { catColor, scoreTask } from '../../../lib/constants'
@@ -36,7 +36,6 @@ function fmtDueTime(due_time) {
 export default function Tasks() {
   const { user, updateUserField } = useAuth()
   const [taskList, setTaskList] = useState([])
-  const [assignedPoolTasks, setAssignedPoolTasks] = useState([])
   const [priorityOrder, setPriorityOrder] = useState([])
   // 2026-09-04 UX Polish Batch item #22 — server-side, per-account (syncs
   // across devices), replacing the old localStorage-only sort mode and the
@@ -114,19 +113,15 @@ export default function Tasks() {
     // ever actually apply.
     const myGeneration = ++loadGeneration.current
     setLoading(true)
-    const [all, prio, pool] = await Promise.allSettled([
-      tasksApi.list(),
+    const [all, prio] = await Promise.allSettled([
+      tasksApi.list('all'),
       prioritiesApi.get(),
-      tasksApi.assigned(),
     ])
     if (loadGeneration.current !== myGeneration) return
     if (all.status === 'fulfilled') setTaskList(all.value)
     if (prio.status === 'fulfilled') {
       setPriorityOrder(prio.value.order || [])
       setTempOrder(prio.value.order || [])
-    }
-    if (pool.status === 'fulfilled') {
-      setAssignedPoolTasks(pool.value)
     }
     setLoading(false)
   }
@@ -137,11 +132,7 @@ export default function Tasks() {
 
   async function toggleDone(task) {
     const newStatus = task.status === 'done' ? 'pending' : 'done'
-    if (task._source === 'household') {
-      await sharedApi.update(task.id, { status: newStatus })
-    } else {
-      await tasksApi.update(task.id, { status: newStatus })
-    }
+    await tasksApi.update(task.id, { status: newStatus })
     load()
   }
 
@@ -186,11 +177,12 @@ export default function Tasks() {
   const _today = new Date()
   const _todayStr = `${_today.getFullYear()}-${String(_today.getMonth() + 1).padStart(2, '0')}-${String(_today.getDate()).padStart(2, '0')}`
 
-  // Merge personal tasks + assigned pool tasks (tagged with _source from backend).
-  const allTasks = [
-    ...taskList,
-    ...assignedPoolTasks,
-  ]
+  // "My tasks" = everything private, plus the family tasks that are mine to
+  // do: assigned to me, or added by me and not handed to anyone yet. The rest
+  // of the family's tasks are on the Family page.
+  const allTasks = taskList.filter(t =>
+    !isFamily(t) || t.assigned_to === user?.name || (t.owner === user?.name && !t.assigned_to)
+  )
 
   const filtered = allTasks
     .filter(t =>
@@ -326,7 +318,7 @@ export default function Tasks() {
               onDone={() => toggleDone(task)}
               onOpen={() => { setEditTask(task); setShowModal(true) }}
               onTagClick={t => setTagFilter(t)}
-              selectable={!task._source}
+              selectable={canEditItem(user, task)}
               selectActive={bulkSelect.active}
               selected={bulkSelect.isSelected(task)}
               onToggleSelect={() => bulkSelect.toggle(task)}
@@ -448,7 +440,7 @@ function TaskCard({ task, catColor, today, onDone, onOpen, onTagClick, selectabl
           <span className="badge bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300">
             {task.priority}
           </span>
-          {task._source === 'household' && <span className="text-xs text-blue-500 dark:text-blue-400">🏠</span>}
+          {isFamily(task) && <span className="text-xs text-blue-500 dark:text-blue-400" title="Family task">🏠 Family</span>}
           {task.streak_count > 0 && (
             <span className="text-xs text-orange-500">🔥 {task.streak_count}</span>
           )}

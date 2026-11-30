@@ -100,8 +100,8 @@ function presetRecurrence(key) {
 // locally too) — Homes keeps its own pieces self-contained, same convention
 // homes/backend/service.py's own docstring already states.
 async function poolTaskApi() {
-  const { shared } = await import('../../household/frontend/api')
-  return shared
+  const { familyTasks } = await import('../../family/frontend/api')
+  return familyTasks
 }
 
 function fmtMoney(n) {

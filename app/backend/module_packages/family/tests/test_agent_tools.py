@@ -1,7 +1,7 @@
-"""Tests for household's own agent tools — member-name resolution on shared
+"""Tests for the Family module's agent tools — member-name resolution on shared
 task assignment (_resolve_member_name) and the tool executor integration
 (_execute_tool, still core — its module-dispatch fallback routes here via
-module_packages/household/backend/agent_tools.py's execute())."""
+module_packages/family/backend/agent_tools.py's execute())."""
 
 import sys
 from pathlib import Path
@@ -10,15 +10,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
 import pytest
 
-from module_packages.household.backend.agent_tools import _resolve_member_name
-from services import auth_service, mod_store_service, task_service
+from module_packages.family.backend.agent_tools import _resolve_member_name
+from services import auth_service, task_service
 from services.agent_service import _execute_tool
 
 
 @pytest.fixture()
 def members(brain):
     """Three users: an admin plus two members whose first names collide on a prefix."""
-    mod_store_service.mark_installed("household", by="tester")
     admin = auth_service.create_user(
         "admin@example.com", "password123", "Alice Smith", role="admin"
     )
@@ -158,7 +157,46 @@ def test_list_household_members(members):
     assert {"name": "Bob Jones"} in result and {"name": "Bonnie Ray"} in result
 
 
-def test_list_household_members_requires_admin(members):
-    non_admin = auth_service.get_user_by_email("bob@example.com")
-    result = _execute_tool("list_household_members", {}, non_admin)
-    assert result == {"error": "Admin access required"}
+def test_members_list_is_for_the_family_not_for_guests(members):
+    parent = auth_service.get_user_by_email("bob@example.com")
+    assert {"name": "Bonnie Ray"} in _execute_tool("list_household_members", {}, parent)
+    guest = {**parent, "feature_role": "guest"}
+    assert "error" in _execute_tool("list_household_members", {}, guest)
+
+
+def test_family_task_rules_for_a_kid_and_a_guest(members):
+    kid = {**auth_service.get_user_by_email("bob@example.com"), "feature_role": "kid"}
+    guest = {**auth_service.get_user_by_email("bonnie@example.com"), "feature_role": "guest"}
+
+    # A kid may add a family task and change their own.
+    own = _execute_tool("add_shared_task", {"title": "Kid's chore", "category": "Home"}, kid)
+    assert own["created_by"] == kid["name"]
+    assert (
+        _execute_tool("update_shared_task", {"task_id": own["id"], "priority": "High"}, kid)[
+            "priority"
+        ]
+        == "High"
+    )
+
+    # A parent's family task: the kid can't change or delete it, but can tick
+    # it off once it is assigned to them.
+    parents = _execute_tool(
+        "add_shared_task",
+        {"title": "Dishes", "category": "Home", "assigned_to": kid["name"]},
+        members,
+    )
+    assert "error" in _execute_tool(
+        "update_shared_task", {"task_id": parents["id"], "title": "Nope"}, kid
+    )
+    assert "error" in _execute_tool("delete_shared_task", {"task_id": parents["id"]}, kid)
+    assert (
+        _execute_tool("complete_shared_task", {"task_id": parents["id"]}, kid)["status"] == "done"
+    )
+
+    # A guest reads the list but adds nothing and completes nothing that isn't theirs.
+    assert len(_execute_tool("list_shared_tasks", {}, guest)) == 2
+    assert "error" in _execute_tool("add_shared_task", {"title": "x", "category": "Home"}, guest)
+    assert "error" in _execute_tool("complete_shared_task", {"task_id": own["id"]}, guest)
+
+    # A parent may remove the kid's family task.
+    assert _execute_tool("delete_shared_task", {"task_id": own["id"]}, members) == {"deleted": True}

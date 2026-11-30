@@ -38,6 +38,44 @@ class ImportFailed(RuntimeError):
     """The file-to-database import could not finish; nothing was written."""
 
 
+# The Household module became the always-on Family module (2026-11-30), and
+# its dashboard blocks were renamed with it. Stored references are carried
+# over here, once, as the data comes in.
+_MODULE_RENAMES = {"household": "family"}
+_BLOCK_RENAMES = {
+    "pool_tasks": "family_tasks",
+    "household_tasks": "family_tasks",
+    "household_goals": "family_goals",
+}
+_PATH_RENAMES = {"/household": "/family"}
+
+
+def _rename_modules(ids) -> list:
+    """A list of module ids with retired ids renamed (no duplicates)."""
+    out: list = []
+    for module_id in ids if isinstance(ids, list) else []:
+        module_id = _MODULE_RENAMES.get(module_id, module_id)
+        if module_id not in out:
+            out.append(module_id)
+    return out
+
+
+def _rename_in_blocks(blocks) -> list:
+    out = []
+    for block in blocks if isinstance(blocks, list) else []:
+        if isinstance(block, dict):
+            block = dict(block)
+            block["type"] = _BLOCK_RENAMES.get(block.get("type"), block.get("type"))
+            config = block.get("config")
+            if isinstance(config, dict):
+                block["config"] = {
+                    k: _PATH_RENAMES.get(v, v) if isinstance(v, str) else v
+                    for k, v in config.items()
+                }
+        out.append(block)
+    return out
+
+
 def _user_dirs(brain: Path) -> list[Path]:
     root = brain / "USERS"
     if not root.is_dir():
@@ -57,12 +95,28 @@ def _copy_system_doc(brain: Path, filename: str, key: str) -> int:
 
 
 def _import_system(brain: Path) -> dict[str, int]:
+    installed = read_json(brain / "_system" / "installed_modules.json", default=None)
+    if isinstance(installed, dict) and isinstance(installed.get("installed"), dict):
+        # Retired ids are dropped; their replacements are always-on modules
+        # that startup marks installed by itself.
+        installed["installed"] = {
+            k: v for k, v in installed["installed"].items() if k not in _MODULE_RENAMES
+        }
+        kv.set("installed_modules", installed)
+    api_keys = read_json(brain / "_system" / "api_keys.json", default=None)
+    if isinstance(api_keys, dict) and (api_keys.get("keys") or api_keys.get("requests")):
+        for key in api_keys.get("keys", []):
+            for field in ("grants", "proposed_grants"):
+                access = (key.get(field) or {}).get("access")
+                if isinstance(access, dict):
+                    key[field]["access"] = {_MODULE_RENAMES.get(k, k): v for k, v in access.items()}
+        kv.set("api_keys", api_keys)
     counts = {
-        "installed_modules": _copy_system_doc(brain, "installed_modules.json", "installed_modules"),
+        "installed_modules": 1 if installed else 0,
         "installed_modules_history": _copy_system_doc(
             brain, "installed_modules_history.json", "installed_modules_history"
         ),
-        "api_keys": _copy_system_doc(brain, "api_keys.json", "api_keys"),
+        "api_keys": len((api_keys or {}).get("keys", [])) if isinstance(api_keys, dict) else 0,
         "ai_usage": _copy_system_doc(brain, "ai_usage.json", "ai_usage"),
         "whats_new_state": _copy_system_doc(brain, "whats_new_state.json", "whats_new_state"),
     }
@@ -91,6 +145,9 @@ def _import_system(brain: Path) -> dict[str, int]:
 def _import_accounts(brain: Path) -> dict[str, int]:
     auth = legacy.load_auth(brain)
     for user in auth["users"]:
+        for field in ("disabled_modules", "enabled_modules", "shortcuts"):
+            if isinstance(user.get(field), list):
+                user[field] = _rename_modules(user[field])
         try:
             users_store.insert(user)
         except users_store.DuplicateUser as exc:
@@ -285,16 +342,22 @@ def _import_dashboards(brain: Path) -> dict[str, int]:
         dashboards = _records(
             folder / "dashboards.json", "dashboards", f"{store} dashboards", counts
         )
+        for dashboard in dashboards:
+            dashboard["blocks"] = _rename_in_blocks(dashboard.get("blocks"))
         if dashboards:
             DASHBOARDS.write(store, {"dashboards": dashboards})
             counts["dashboards"] += len(dashboards)
         templates = _records(folder / "templates.json", "templates", f"{store} templates", counts)
+        for template in templates:
+            template["blocks"] = _rename_in_blocks(template.get("blocks"))
         if templates:
             TEMPLATES.write(store, {"templates": templates})
             counts["templates"] += len(templates)
     shared = _records(
         brain / "_system" / "dashboard_templates.json", "templates", "global templates", counts
     )
+    for template in shared:
+        template["blocks"] = _rename_in_blocks(template.get("blocks"))
     if shared:
         TEMPLATES.write("_global", {"templates": shared})
         counts["templates"] += len(shared)

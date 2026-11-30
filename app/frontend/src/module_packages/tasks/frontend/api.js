@@ -4,7 +4,8 @@
 import { get, post, patch, del } from '../../../lib/api'
 
 export const tasks = {
-  list:     ()                             => get('/tasks'),
+  // scope: 'mine' (default) | 'family' | 'all'. Every task carries `scope` and `owner`.
+  list:     (scope = 'mine')               => get(`/tasks?scope=${scope}`),
   top3:     ()                             => get('/tasks/top3'),
   scored:   ()                             => get('/tasks/scored'),
   assigned: ()                             => get('/tasks/assigned'),

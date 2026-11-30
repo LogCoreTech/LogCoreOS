@@ -45,6 +45,7 @@ export function AuthProvider({ children }) {
         role:            me.role,
         disabledModules: me.disabled_modules || [],
         poolEdit:        me.pool_edit     || [],
+        featureRole:     me.feature_role  || 'member',
         timezone:        me.timezone     || 'UTC',
         accentColor:     me.accent_color || null,
         darkMode:        me.dark_mode    || 'system',

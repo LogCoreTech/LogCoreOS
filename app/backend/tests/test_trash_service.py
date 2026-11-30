@@ -168,7 +168,7 @@ def test_allowed_stores_for_excludes_disabled_pool(user_brain):
     assert "_household" in stores
 
     stores_disabled = trash_service.allowed_stores_for(
-        _user_dict(USER, disabled=["household"], role="admin")
+        _user_dict(USER, disabled=["family"], role="admin")
     )
     assert "_household" not in stores_disabled
 

@@ -1,22 +1,21 @@
-"""AI agent tools owned by the household module — TOOL_SCHEMAS is folded into
-_get_tools()'s returned list (filtered by disabled_modules first, then by
-admin_agent_tool_names() for the 4 admin-only ones below), and execute() is
-what agent_service.py's tool executor falls back to for any name its own
-core match/case doesn't handle. Returning None means "not one of mine" so
-the dispatcher can try the next module.
+"""AI agent tools owned by the Family module: reading and changing the
+family's tasks. TOOL_SCHEMAS is folded into _get_tools()'s list (filtered by
+disabled modules), and execute() is what agent_service.py's tool executor
+falls back to for any name its own match/case doesn't handle. Returning None
+means "not one of mine" so the dispatcher can try the next module.
 
-complete_shared_task is member-accessible (its own admin-or-assignee check
-happens inside execute()); the other 4 are listed in the manifest's
-admin_agent_tools too, so their schemas are only ever offered to admin
-callers in the first place — household is the first converted module to
-need that distinction, see module_registry.py's admin_agent_tool_names()."""
+The tool names still say "shared" / "household" (they are stored in MCP
+grants and in saved chats); they work on family records and follow the same
+rules as the app, enforced inside execute() (services/family_scope.py)."""
 
-from services import auth_service, task_service
+from services import auth_service, family_scope, task_service
+from services.store.scoped import FAMILY_STORE
+from services.store.tasks import TASKS
 
 TOOL_SCHEMAS = [
     {
         "name": "complete_shared_task",
-        "description": "Mark a shared household task as done. Only works if you are the assigned member or an admin.",
+        "description": "Mark a family task as done. Works for the person it is assigned to, the person who added it, or a parent.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -30,17 +29,17 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "list_household_members",
-        "description": "List the names of household members valid for shared task assignment (admin only). Call this before assigning a shared task if you are not certain of the exact member name.",
+        "description": "List the names of family members a family task can be assigned to. Call this before assigning a shared task if you are not certain of the exact member name.",
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
         "name": "list_shared_tasks",
-        "description": "List all shared household tasks (admin only).",
+        "description": "List all family tasks (the ones everyone in the family sees).",
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
         "name": "add_shared_task",
-        "description": "Add a task to the shared household list (admin only).",
+        "description": "Add a family task (one everyone in the family sees). Guests can't.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -51,7 +50,7 @@ TOOL_SCHEMAS = [
                 "notes": {"type": "string"},
                 "assigned_to": {
                     "type": "string",
-                    "description": "Name of the member responsible for this task. Must match a real household member — first names are matched automatically; if the name is ambiguous or unknown the tool returns an error listing valid members, and you should ask the user which member they meant.",
+                    "description": "Name of the member responsible for this task. Must match a real family member — first names are matched automatically; if the name is ambiguous or unknown the tool returns an error listing valid members, and you should ask the user which member they meant.",
                 },
             },
             "required": ["title", "category"],
@@ -59,7 +58,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "update_shared_task",
-        "description": "Update a shared household task (admin only). Members can only check tasks off via complete_shared_task.",
+        "description": "Update a family task. Only the person who added it or a parent can; someone it is assigned to checks it off with complete_shared_task.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -72,7 +71,7 @@ TOOL_SCHEMAS = [
                 "notes": {"type": "string"},
                 "assigned_to": {
                     "type": "string",
-                    "description": "Reassign to a different member. Must match a real household member; ambiguous or unknown names return an error listing valid members.",
+                    "description": "Reassign to a different member. Must match a real family member; ambiguous or unknown names return an error listing valid members.",
                 },
             },
             "required": ["task_id"],
@@ -80,7 +79,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "delete_shared_task",
-        "description": "Delete a shared household task (admin only).",
+        "description": "Delete a family task. Only the person who added it or a parent can.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -125,21 +124,31 @@ def _resolve_member_name(raw: str) -> tuple[str | None, str | None]:
             + ". Ask the user which member they meant."
         )
     return None, (
-        f"No household member matching {raw!r}. Members: "
+        f"No family member matching {raw!r}. Members: "
         + ", ".join(sorted(names))
         + ". Ask the user which member they meant — do not guess."
     )
 
 
+def _family_row(task_id: str):
+    row = TASKS.rows.row(task_id)
+    if row is None or row["scope"] != "family":
+        return None
+    return {**row, "store": FAMILY_STORE}
+
+
 def execute(name: str, inputs: dict, user: dict):
+    """Family tasks for the AI, under the same rules as the app
+    (services/family_scope.py): everyone reads, anyone but a Guest adds, the
+    owner or a Parent changes and removes, the assignee may tick it off."""
     if name == "complete_shared_task":
-        task = task_service.get_task("_household", inputs["task_id"])
-        if task is None:
+        row = _family_row(inputs["task_id"])
+        if row is None:
             return {"error": f"Shared task {inputs['task_id']!r} not found"}
-        if user.get("role") != "admin" and task.get("assigned_to") != user["name"]:
+        if not family_scope.can_complete(user, row):
             return {"error": "Not authorized — you can only complete tasks assigned to you"}
         result = task_service.update_task(
-            "_household",
+            FAMILY_STORE,
             inputs["task_id"],
             {
                 "status": "done",
@@ -149,44 +158,52 @@ def execute(name: str, inputs: dict, user: dict):
         return result or {"error": "Update failed"}
 
     if name == "list_household_members":
-        if user.get("role") != "admin":
-            return {"error": "Admin access required"}
+        if family_scope.is_guest(user):
+            return {"error": "Guests can't see the member list"}
         return [{"name": u["name"]} for u in auth_service.list_users()]
 
     if name == "list_shared_tasks":
-        if user.get("role") != "admin":
-            return {"error": "Admin access required"}
-        return task_service.list_tasks("_household")
+        return task_service.list_tasks(FAMILY_STORE)
 
     if name == "add_shared_task":
-        if user.get("role") != "admin":
-            return {"error": "Admin access required"}
+        if family_scope.is_guest(user):
+            return {"error": "Guests can't add family items"}
         if inputs.get("assigned_to") is not None:
             resolved, err = _resolve_member_name(inputs["assigned_to"])
             if err:
                 return {"error": err}
             inputs = {**inputs, "assigned_to": resolved}
-        return task_service.add_task("_household", inputs)
+        return task_service.add_task(FAMILY_STORE, {**inputs, "created_by": user["name"]})
 
     if name == "update_shared_task":
-        if user.get("role") != "admin":
-            return {"error": "Admin access required"}
         task_id = inputs["task_id"]
+        row = _family_row(task_id)
+        if row is None:
+            return {"error": f"Shared task {task_id!r} not found"}
+        if not family_scope.can_edit(user, row):
+            return {
+                "error": "Not authorized — only the person who added it or a parent can change it"
+            }
         updates = {k: v for k, v in inputs.items() if k != "task_id"}
         if updates.get("assigned_to") is not None:
             resolved, err = _resolve_member_name(updates["assigned_to"])
             if err:
                 return {"error": err}
             updates["assigned_to"] = resolved
-        result = task_service.update_task("_household", task_id, updates)
+        result = task_service.update_task(FAMILY_STORE, task_id, updates)
         if result is None:
             return {"error": f"Shared task {task_id!r} not found"}
         return result
 
     if name == "delete_shared_task":
-        if user.get("role") != "admin":
-            return {"error": "Admin access required"}
-        ok = task_service.delete_task("_household", inputs["task_id"], deleted_by=user["name"])
+        row = _family_row(inputs["task_id"])
+        if row is None:
+            return {"deleted": False}
+        if not family_scope.can_edit(user, row):
+            return {
+                "error": "Not authorized — only the person who added it or a parent can remove it"
+            }
+        ok = task_service.delete_task(FAMILY_STORE, inputs["task_id"], deleted_by=user["name"])
         return {"deleted": ok}
 
     return None

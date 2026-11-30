@@ -3,9 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
 import { calendar as calendarApi } from './api'
-import { shared as sharedApi } from '../../household/frontend/api'
+import { canEditItem, isFamily } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
-import { isPackageModule } from '../../../lib/moduleRegistry'
 import TaskModal from '../../../components/TaskModal'
 import EventModal from '../../../components/EventModal'
 import CalendarGrid from '../../../components/CalendarGrid'
@@ -28,30 +27,17 @@ function todayStr() {
 }
 
 export default function Calendar() {
-  const { user, activeModuleIds } = useAuth()
-  const isAdmin  = user?.role === 'admin'
-  const poolApi  = sharedApi
+  const { user } = useAuth()
   const poolEmoji = '🏠'
-  const poolLabel = 'Household'
-  // Can this user push events into / edit the household pool?
-  const poolKey = 'household'
-  const canEditPool = isAdmin || (user?.poolEdit || []).includes(poolKey)
-  // Same stacked installed+active check ModuleRoute/Hosting.jsx already use
-  // for a converted module's own route/admin section — Household
-  // hasn't converted yet, so isPackageModule() is false today and
-  // this check trivially passes, but it's already correct for when it does
-  // (owner request, 2026-08-25: hide the pool toggle entirely rather than
-  // show a button that silently does nothing).
-  const poolModuleVisible = !user?.disabledModules?.includes(poolKey)
-    && (!isPackageModule(poolKey) || activeModuleIds.includes(poolKey))
+  const poolLabel = 'Family'
+  // The family side can be switched off for a person (Admin → Users).
+  const poolModuleVisible = !user?.disabledModules?.includes('family')
 
   const today = new Date()
   const [year, setYear]   = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth())
   const [tasks, setTasks]               = useState([])
-  const [assignedPoolTasks, setAssignedPoolTasks] = useState([])
   const [events, setEvents]             = useState([])
-  const [poolEvents, setPoolEvents]     = useState([])
   const [selected, setSelected] = useState(todayStr())
   const [shownPriorities, setShownPriorities] = useState(['High', 'Medium', 'Low'])
   const [showPool, setShowPool]         = useState(true)
@@ -81,28 +67,17 @@ export default function Calendar() {
     setSearchParams(searchParams, { replace: true })
   }, [searchParams, setSearchParams])
 
-  const poolEventApi = {
-    add:    body       => poolApi.addSharedEvent(body),
-    update: (id, body) => poolApi.updateSharedEvent(id, body),
-    remove: id         => poolApi.removeSharedEvent(id),
-  }
-
   async function load() {
     setLoading(true)
-    const [t, e, pe, pt] = await Promise.allSettled([
-      calendarApi.tasks(),
-      calendarApi.events(),
-      poolModuleVisible ? poolApi.sharedEvents() : Promise.resolve([]),
-      poolModuleVisible ? poolApi.list() : Promise.resolve([]),
+    // One call each: my own records and the family's come back together,
+    // every one marked with its `scope` and `owner`.
+    const which = poolModuleVisible ? 'all' : 'mine'
+    const [t, e] = await Promise.allSettled([
+      calendarApi.tasks(which),
+      calendarApi.events(which),
     ])
-    if (t.status  === 'fulfilled') setTasks(t.value)
-    if (e.status  === 'fulfilled') setEvents(e.value)
-    if (pe.status === 'fulfilled') setPoolEvents(pe.value)
-    if (pt.status === 'fulfilled') {
-      setAssignedPoolTasks(
-        pt.value.filter(task => task.assigned_to === user?.name)
-      )
-    }
+    if (t.status === 'fulfilled') setTasks(t.value)
+    if (e.status === 'fulfilled') setEvents(e.value)
     setLoading(false)
   }
 
@@ -131,21 +106,19 @@ export default function Calendar() {
     )
   }
 
-  const allCalendarTasks = [
-    ...tasks.filter(t => t.status !== 'done'),
-    ...(poolModuleVisible && showPool
-      ? assignedPoolTasks.filter(t => t.status !== 'done').map(t => ({ ...t, _household: true, _poolEmoji: poolEmoji }))
-      : []),
-  ]
+  // My own tasks always; a family task shows when it is mine to do (assigned
+  // to me, or added by me and not handed to anyone) and the 🏠 filter is on.
+  const allCalendarTasks = tasks
+    .filter(t => t.status !== 'done')
+    .filter(t => !isFamily(t)
+      || (showPool && (t.assigned_to === user?.name || (t.owner === user?.name && !t.assigned_to))))
+    .map(t => (isFamily(t) ? { ...t, _household: true, _poolEmoji: poolEmoji } : t))
   const visibleTasks = allCalendarTasks.filter(t => shownPriorities.includes(t.priority))
 
-  // Merge personal + shared pool events; tag pool ones for CalendarGrid display
-  const allEvents = [
-    ...events,
-    ...(poolModuleVisible && showPool ? poolEvents.map(e => ({ ...e, _household: true, _poolEmoji: poolEmoji })) : []),
-  ]
-
-  const isPoolEv = editEvent?._household === true
+  // My events plus the family's; family ones are tagged for CalendarGrid's 🏠 mark.
+  const allEvents = events
+    .filter(e => !isFamily(e) || showPool)
+    .map(e => (isFamily(e) ? { ...e, _household: true, _poolEmoji: poolEmoji } : e))
 
   return (
     <div className="w-full max-w-4xl mx-auto space-y-4">
@@ -219,7 +192,7 @@ export default function Calendar() {
           onSelectDay={ds => setSelected(ds ?? todayStr())}
           onEditTask={task => { setEditTask(task); setShowModal(true) }}
           onEditEvent={ev => {
-            if (ev._household && !canEditPool) return
+            if (!canEditItem(user, ev)) return
             setEditEvent(ev)
             setShowEventModal(true)
           }}
@@ -243,10 +216,6 @@ export default function Calendar() {
         <EventModal
           event={editEvent}
           defaultDate={selected || undefined}
-          saveApi={isPoolEv ? poolEventApi : undefined}
-          poolSaveApi={!isPoolEv && canEditPool && poolModuleVisible ? poolEventApi : undefined}
-          poolLabel={poolLabel}
-          isHouseholdEvent={isPoolEv}
           onClose={() => { setShowEventModal(false); setEditEvent(null) }}
           onSave={() => { setShowEventModal(false); setEditEvent(null); load() }}
         />

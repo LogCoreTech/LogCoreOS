@@ -16,6 +16,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Custom feature roles.** Every account now has one of three family roles: **Parent** (everything), **Kid** (everything except money, contacts, homes and smart-home control) or **Guest** (only the home screen, tasks, calendar and family items), and an admin can switch single modules on or off for one account on top of that. **Nobody's access changes on update:** each account keeps exactly what it could use before, saved as per-account switches, and an account on a custom role moves to the closest of the three. One thing does stop working: an item that was shared with a custom role (rather than with a person or the household) is no longer shared with those people; share it with them again.
 - **Infisical secrets integration.** Secrets live in `docker/.env`. **If your instance pulled its secrets from Infisical, copy them into `docker/.env` before updating** (`SECRET_KEY` first, or everyone is signed out and 2FA secrets become unreadable).
 
+### Changed — Mine or Family, and the Family page (family rework, in progress)
+
+- **Every task and calendar event is now either Mine or Family.** A switch on the add/edit form decides: *Mine* is seen only by you, *Family* by everyone. Sharing something later, or taking it back, is the same switch.
+- **Family tasks can be assigned to someone.** They show up in that person's own Tasks and Calendar with a 🏠 mark, and that person can tick them off.
+- **The Household page is now the Family page**, and it is always there (no Mod Store install). It shows the family's calendar and task list.
+- **Who can change a family item:** the person who added it and any Parent. Kids can add family items and change their own. Guests can see family tasks and the family calendar but can't add to them. The old per-person "can manage Household" setting no longer applies to tasks and events.
+- For integrations: the `/api/v1/shared/...` routes are gone. Use `/api/v1/tasks` and `/api/v1/calendar/events` with `scope` (see `docs/API.md`).
+
 ### Added — a real database under the hood (family rework, in progress)
 
 - **PostgreSQL now runs beside the app** (a second small container, set up for you). Nothing uses it for your data yet on this branch; modules move onto it stage by stage. It has no password to manage and no network port: only the app container can reach it.

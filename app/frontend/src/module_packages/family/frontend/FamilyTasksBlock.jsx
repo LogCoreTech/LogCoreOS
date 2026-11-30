@@ -6,9 +6,9 @@ function Empty({ text }) {
   return <p className="text-sm text-charcoal-400 dark:text-charcoal-500">{text}</p>
 }
 
-export default function HouseholdTasksBlock({ data }) {
+export default function FamilyTasksBlock({ data }) {
   const tasks = data?.tasks || []
-  if (!tasks.length) return <Empty text="No pending pool tasks." />
+  if (!tasks.length) return <Empty text="No open family tasks." />
   return (
     <div className="space-y-2">
       {tasks.map(t => (

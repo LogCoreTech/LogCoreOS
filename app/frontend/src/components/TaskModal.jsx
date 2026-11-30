@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
 import { tasks as tasksApi } from '../module_packages/tasks/frontend/api'
-import { priorities as prioritiesApi, tags as tagsApi } from '../lib/api'
+import { priorities as prioritiesApi, tags as tagsApi, get } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import { FAMILY, PRIVATE, canEditItem, canMakePrivate, isGuest } from '../lib/familyScope'
+import ScopeToggle from './ScopeToggle'
 import TagInput from './TagInput'
 import RecurrencePicker, { describeRecurrence } from './RecurrencePicker'
 import TaskView from './TaskView'
@@ -12,11 +15,13 @@ import useScrollLock from '../lib/useScrollLock'
 const PRIORITIES = ['High', 'Medium', 'Low']
 const TYPES = ['todo', 'recurring', 'appointment']
 
-export default function TaskModal({ task, categories: propCategories, defaultType, saveApi, users, defaultGoalId, defaultTitle, defaultTags, defaultRecurrence, onClose, onSave, onDelete }) {
+// defaultScope: 'private' (default) or 'family' — which side a NEW task starts on.
+export default function TaskModal({ task, categories: propCategories, defaultType, saveApi, users, defaultScope, defaultGoalId, defaultTitle, defaultTags, defaultRecurrence, onClose, onSave, onDelete }) {
+  const { user } = useAuth()
   const editing = !!task
-  // Assigned household tasks live in another store — open them view-only.
-  // Tasks page tags them with `_source`; Calendar tags them with `_household`.
-  const readOnly = editing && (task._source === 'household' || task._household === true)
+  // A family task someone else added opens view-only unless you are a Parent
+  // (the person it is assigned to can still tick it off from the list).
+  const readOnly = editing && !canEditItem(user, task)
   // Read-first: an existing task opens in view mode (more room to show a
   // recurring task's real history — see TaskView), same pattern Assets/Goals
   // already use (AssetModal/AssetView, GoalModal's own `editing` state). A
@@ -38,7 +43,10 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
     asset_id:    task?.asset_id    || '',
     goal_id:     task?.goal_id     || defaultGoalId || '',
     tags:        task?.tags        || defaultTags || [],
+    // A family-side context passes a saveApi that says so (family/frontend/api.js).
+    scope:       task?.scope       || defaultScope || saveApi?.scope || PRIVATE,
   })
+  const [members, setMembers] = useState(users || [])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [tagSuggestions, setTagSuggestions] = useState([])
@@ -85,13 +93,27 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
   useFocusTrap(cardRef, mode !== 'view')
   useScrollLock(mode !== 'view')
 
-  // A pool context is identified by a saveApi override (household's
-  // own client) being passed in — mirrors how goal_id linking already tells
-  // pool vs. personal apart elsewhere in this same round's changes.
+  // Family tasks use the family's tag list and can be assigned to someone;
+  // both follow the Mine / Family switch.
+  const isFamilyTask = form.scope === FAMILY
   useEffect(() => {
-    tagsApi.list(!!saveApi).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
+    tagsApi.list(isFamilyTask).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
+  }, [isFamilyTask])
+  useEffect(() => {
+    if (!isFamilyTask || users || members.length > 0) return
+    get('/family/members').then(list => setMembers(list || [])).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [isFamilyTask])
+
+  // Which side of the switch is closed to this person, and why.
+  let scopeLockedTo, scopeLockedHint
+  if (isGuest(user)) {
+    scopeLockedTo = editing ? form.scope : PRIVATE
+    scopeLockedHint = "Guests can't add family items."
+  } else if (editing && task.scope === FAMILY && !canMakePrivate(user, task)) {
+    scopeLockedTo = FAMILY
+    scopeLockedHint = `Only ${task.owner || 'the person who added it'} can make this private again.`
+  }
 
   // Mount-only: pick an initial category once. Deliberately not re-run on
   // form.category/propCategories changes — both are written by this same
@@ -142,7 +164,8 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
         due_time:    (form.due_date && form.due_time) ? form.due_time : null,
         recurrence:  form.type === 'recurring' ? form.recurrence : null,
         notes:       form.notes      || null,
-        assigned_to: form.assigned_to || null,
+        // Only a family task can be assigned to someone.
+        assigned_to: (isFamilyTask && form.assigned_to) || null,
         asset_id:    form.asset_id   || null,
         goal_id:     form.goal_id    || null,
         tags:        form.tags,
@@ -392,13 +415,21 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
             />
           </div>
 
-          {/* Assign to — only shown in household context when users list provided */}
-          {users && users.length > 0 && (
+          {/* Mine or Family */}
+          <ScopeToggle
+            value={form.scope}
+            onChange={scope => set('scope', scope)}
+            lockedTo={scopeLockedTo}
+            lockedHint={scopeLockedHint}
+          />
+
+          {/* Assign to — family tasks only */}
+          {isFamilyTask && members.length > 0 && (
             <div>
-              <label className="block text-sm font-medium mb-1">Assign to</label>
-              <select value={form.assigned_to} onChange={e => set('assigned_to', e.target.value)} className="input">
-                <option value="">Unassigned</option>
-                {users.map(u => <option key={u.name} value={u.name}>{u.name}</option>)}
+              <label className="block text-sm font-medium mb-1" htmlFor="task-assigned-to">Assign to</label>
+              <select id="task-assigned-to" value={form.assigned_to} onChange={e => set('assigned_to', e.target.value)} className="input">
+                <option value="">Anyone</option>
+                {members.map(u => <option key={u.name} value={u.name}>{u.name}</option>)}
               </select>
             </div>
           )}

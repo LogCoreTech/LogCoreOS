@@ -37,9 +37,8 @@ def _pool_id() -> str:
 
 
 def _pool_installed() -> bool:
-    from services import mod_store_service
-
-    return mod_store_service.is_installed(_pool_id())
+    """The family side is always there now (the Family module is always on)."""
+    return True
 
 
 def _require_pool_write(current_user: dict) -> None:
