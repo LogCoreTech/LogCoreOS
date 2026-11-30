@@ -95,10 +95,32 @@ def test_list_metric_providers_includes_manual(users):
 # ---------------------------------------------------------------------------
 
 
-def test_create_pool_goal_requires_pool_edit_or_admin(users):
+def test_family_goal_rules(users):
+    """Family-side goals follow the family rules (services/family_scope.py):
+    a Guest can't add one; the person who added it or a Parent can change it;
+    a Kid can't change a Parent's."""
+    guest = {**users["bob"], "feature_role": "guest"}
+    kid = {**users["bob"], "feature_role": "kid"}
+
     with pytest.raises(HTTPException) as exc:
-        create_goal(GoalCreate(title="Pool goal", pool=True), users["bob"])
+        create_goal(GoalCreate(title="Guest goal", pool=True), guest)
     assert exc.value.status_code == 403
+
+    parents = create_goal(GoalCreate(title="Save for a trip", pool=True), users["alice"])
+    with pytest.raises(HTTPException) as exc:
+        update_goal(parents["id"], GoalUpdate(title="Kid edit", pool=True), kid)
+    assert exc.value.status_code == 403
+
+    kids = create_goal(GoalCreate(title="Read 10 books", pool=True), kid)
+    assert update_goal(kids["id"], GoalUpdate(title="Read 12 books", pool=True), kid)["title"] == (
+        "Read 12 books"
+    )
+    # A Parent may change the kid's family goal.
+    assert update_goal(kids["id"], GoalUpdate(category="Growth", pool=True), users["alice"])
+
+    listed = {g["title"]: g for g in list_goals(guest)}
+    assert listed["Save for a trip"]["scope"] == "family"
+    assert listed["Save for a trip"]["owner"] == users["alice"]["name"]
 
 
 def test_admin_can_always_create_pool_goal(users):
@@ -110,19 +132,8 @@ def test_admin_can_always_create_pool_goal(users):
     assert any(g["id"] == created["id"] and g["_owner"] == "_household" for g in bob_list)
 
 
-def test_member_with_pool_edit_grant_can_create_pool_goal(users):
-    from services import auth_service
-
-    auth_service.update_user(users["bob"]["id"], {"pool_edit": ["household"]})
-    bob = auth_service.get_user_by_name("Bob")
-
-    created = create_goal(GoalCreate(title="Granted", pool=True), bob)
+def test_a_parent_who_is_not_an_admin_can_add_a_family_goal(users):
+    """The old per-person "can manage the pool" grant is gone for goals: the
+    family role decides, and Bob's (Parent, not admin) is enough."""
+    created = create_goal(GoalCreate(title="Granted", pool=True), users["bob"])
     assert created["title"] == "Granted"
-
-
-def test_pool_goal_hidden_when_household_not_installed(users):
-    from services import mod_store_service
-
-    mod_store_service.mark_uninstalled("household", by="test-fixture")
-    result = list_goals(users["bob"])
-    assert result == []  # bob's own list is empty, and no pool leakage/crash

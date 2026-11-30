@@ -32,8 +32,8 @@ export default function Goals() {
   // goals. Hidden entirely when that pool module isn't installed/enabled
   // for you — a member without pool_edit still sees it (read-only, same as
   // pool tasks/notes today), it only disappears when the module itself is off.
-  const poolId = 'household'
-  const poolLabel = 'Household'
+  const poolId = 'family'
+  const poolLabel = 'Family'
   const poolAvailable = activeModuleIds?.includes(poolId) && !user?.disabledModules?.includes(poolId)
 
   async function load() {

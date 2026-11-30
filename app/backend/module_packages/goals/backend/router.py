@@ -8,9 +8,11 @@ rather than needing Household to import a sibling module's service.
 Every non-list endpoint takes an explicit `pool: bool` (default False)
 rather than trying to infer "which store does this id belong to" —
 mirrors the existing precedent on POST /notes/file's own `pool: true` flag.
-Reads require only require_module("goals"); pool WRITES additionally
-require_pool_edit for the household pool, exactly like household's own
-existing task/event endpoints."""
+Reads require only require_module("goals"); family-side WRITES follow the
+family rules in services/family_scope.py (2026-11-30): anyone but a Guest
+adds, the person who added a goal or a Parent changes it. `pool: true` on
+these routes means "the family side"; a `scope` field like tasks have, and
+moving a goal between Mine and Family, are still to come."""
 
 from typing import Literal
 from uuid import UUID
@@ -20,7 +22,10 @@ from pydantic import BaseModel, Field
 
 from module_packages.goals.backend import service as goals_service
 from routers.auth import require_module
+from services import family_scope
 from services.rate_limiter import rate_limit
+from services.store.goals import GOALS
+from services.store.scoped import scope_of_store
 
 _require_goals = require_module("goals")
 _write_limit = rate_limit(30, 60)
@@ -32,24 +37,22 @@ def _pool_user() -> str:
     return "_household"
 
 
-def _pool_id() -> str:
-    return "household"
-
-
 def _pool_installed() -> bool:
     """The family side is always there now (the Family module is always on)."""
     return True
 
 
-def _require_pool_write(current_user: dict) -> None:
-    """Re-implements require_pool_edit's own check inline — that dependency
-    factory is bound to a fixed pool string at router-build time, but here
-    the pool is resolved at call time."""
-    if current_user.get("role") == "admin":
+def _require_pool_write(current_user: dict, goal_id: str | None = None) -> None:
+    """Family-side writes follow the family rules (services/family_scope.py):
+    anyone but a Guest may add a family goal; an existing one is changed by
+    the person who added it or by a Parent."""
+    if goal_id is None:
+        family_scope.require_can_add(current_user, "family")
         return
-    if _pool_id() in (current_user.get("pool_edit") or []):
-        return
-    raise HTTPException(status_code=403, detail="You don't have permission to make changes here.")
+    row = GOALS.rows.row(goal_id)
+    if row is None or row["scope"] != "family":
+        raise HTTPException(status_code=404, detail="Goal not found")
+    family_scope.require_can_edit(current_user, row)
 
 
 def _store_for(pool: bool, current_user: dict) -> str:
@@ -97,11 +100,16 @@ class MetricLog(BaseModel):
 
 
 def _annotate_with_progress(goals: list[dict], store_user: str, owner_label: str) -> list[dict]:
+    """Each goal with its progress, the older `_owner` list label, and (like
+    tasks and events) its `scope` and the `owner` who added it."""
     user = {"name": store_user}
+    scope = scope_of_store(store_user)
     return [
         {
             **g,
             "_owner": owner_label,
+            "scope": scope,
+            "owner": store_user if scope == "private" else (g.get("created_by") or ""),
             "progress": goals_service.compute_progress(store_user, g, user, goals),
         }
         for g in goals
@@ -215,7 +223,7 @@ def update_goal(
 ):
     _validate_id(goal_id)
     if req.pool:
-        _require_pool_write(current_user)
+        _require_pool_write(current_user, goal_id)
     store_user = _store_for(req.pool, current_user)
     updates = req.model_dump(exclude_unset=True, exclude={"pool"})
     try:
@@ -242,7 +250,7 @@ def delete_goal(
     more idiomatic REST shape anyway."""
     _validate_id(goal_id)
     if pool:
-        _require_pool_write(current_user)
+        _require_pool_write(current_user, goal_id)
     store_user = _store_for(pool, current_user)
     result = goals_service.delete_goal(
         store_user,
@@ -269,7 +277,7 @@ def log_metric_value(
     shared goal is exactly the kind of write that grant already governs."""
     _validate_id(goal_id)
     if req.pool:
-        _require_pool_write(current_user)
+        _require_pool_write(current_user, goal_id)
     store_user = _store_for(req.pool, current_user)
     result = goals_service.log_manual_value(store_user, goal_id, req.value, req.date)
     if result is None:
