@@ -43,6 +43,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The admin Audit Log now keeps every entry (it used to drop everything past the newest 500).
 - Admin → a user's module list showed modules that aren't installed yet (like Home Assistant) as on for a Kid or Guest; it now shows the role's real default. The Kid description no longer says "except money" (a Kid has their own book).
 - Admin → a user's "Can Manage → Household" checkbox is gone: the family role (Parent / Kid / Guest) decides who changes family items. **For API users:** `PATCH /auth/admin/users/{id}/pool-edit` is removed and `pool_edit` is no longer in `/auth/me` or the admin user list.
+- Finance is quieter about books: most families need one. The book switcher shows only when there's more than one, and "＋ Book" is a small button once your first book exists.
 - **Every person in Contacts has a profile page**: write what's worth remembering about them, or add a quick dated note. The AI can read it and add notes when you ask. A family member's own page is seen only by them and the parents.
 - **Goals are Mine or Family like tasks.** The goal form has the same switch; moving a top goal takes its sub-goals and their tasks along. The goal form also got the padding it was missing.
 - **Money records now live in the database** (books, transactions, rules, budgets, repeating bills, planned items). Receipt pictures stay files. Deleting a book and restoring it from Trash brings back everything in it.

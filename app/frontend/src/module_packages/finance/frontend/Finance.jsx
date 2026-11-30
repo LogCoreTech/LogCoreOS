@@ -123,7 +123,7 @@ export default function Finance() {
           <h1 className="text-2xl font-bold">Finance</h1>
           <HelpButton section="finance" />
           <TrashLink module="finance" />
-          {canMakeBooks && <button onClick={() => setShowNewBook(true)} className="btn-primary text-sm whitespace-nowrap md:hidden">＋ New book</button>}
+          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary text-sm whitespace-nowrap md:hidden">＋ New book</button>}
         </span>
         <div className="flex flex-wrap gap-2 min-w-0">
           <button onClick={() => setShowBank(true)} className="btn-ghost text-sm whitespace-nowrap">🏦 Bank</button>
@@ -140,12 +140,18 @@ export default function Finance() {
           >
             {showArchived ? 'Hide archived' : 'Show archived'}
           </button>
-          {canMakeBooks && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap hidden md:inline-block">＋ New book</button>}
+          {/* Books are tucked away (owner, 2026-11-30: keep them, "it won't be needed
+              likely"): the big button only starts the first book; after that a
+              quiet one makes another. */}
+          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap hidden md:inline-block">＋ New book</button>}
+          {canMakeBooks && books.length > 0 && (
+            <button onClick={() => setShowNewBook(true)} className="btn-ghost text-sm whitespace-nowrap" title="Start another money book">＋ Book</button>
+          )}
         </div>
       </div>
 
-      {/* Book chips */}
-      {books.length > 0 && (
+      {/* Book chips: only when there is more than one book to switch between */}
+      {books.length > 1 && (
         <div className="flex gap-2 flex-wrap">
           {books.map(b => (
             <button
