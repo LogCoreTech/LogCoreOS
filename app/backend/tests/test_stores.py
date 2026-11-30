@@ -587,6 +587,31 @@ def test_import_turns_contact_shares_into_mine_or_family_without_widening(brain)
     assert counts["made_family"] == 1 and counts["unshared"] == 1
 
 
+def test_import_turns_home_money_into_cents(brain):
+    from module_packages.homes.backend import service as homes_service
+
+    testkit.legacy_user(brain, "Mom", role="admin")
+    write_json(
+        brain / "USERS" / "Mom" / "Homes" / "homes.json",
+        {
+            "homes": [
+                {
+                    "id": "h1",
+                    "name": "Main",
+                    "ownership_type": "rent",
+                    "rent": {"monthly_rent": 1617.5, "landlord_name": "Bo"},
+                    "own": None,
+                }
+            ]
+        },
+    )
+
+    importer.run(brain)
+
+    rent = homes_service.get_home("Mom", "h1")["rent"]
+    assert rent == {"monthly_rent_cents": 161750, "landlord_name": "Bo"}
+
+
 def test_import_money_books_and_their_records(brain):
     from services import finance_service
     from services.store import finance_docs

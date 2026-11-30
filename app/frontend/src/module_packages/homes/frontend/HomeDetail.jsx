@@ -107,9 +107,27 @@ async function poolTaskApi() {
   return familyTasks
 }
 
-function fmtMoney(n) {
-  if (n === null || n === undefined) return null
-  return `$${Number(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+// Money is stored as whole cents (`monthly_rent_cents`); the forms type dollars
+// under the plain name (`monthly_rent`), which the backend turns into cents.
+function fmtMoney(cents) {
+  if (cents === null || cents === undefined) return null
+  return `$${(cents / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+}
+
+// For the edit form: each `<field>_cents` becomes typed dollars under `<field>`, and
+// the cents keys are dropped so clearing a box really clears the amount.
+const CENTS_SUFFIX = '_cents'
+function withDollars(variant) {
+  const out = {}
+  for (const [key, value] of Object.entries(variant || {})) {
+    if (!key.endsWith(CENTS_SUFFIX)) {
+      out[key] = value
+    } else if (value !== null && value !== undefined) {
+      const field = key.slice(0, key.length - CENTS_SUFFIX.length)
+      out[field] = value % 100 === 0 ? String(value / 100) : (value / 100).toFixed(2)
+    }
+  }
+  return out
 }
 
 function StatChip({ label, value }) {
@@ -165,8 +183,8 @@ export default function HomeDetail({
       address: home.address || '',
       notes: home.notes || '',
       ownership_type: home.ownership_type,
-      rent: { ...(home.rent || {}) },
-      own: { ...(home.own || {}) },
+      rent: withDollars(home.rent),
+      own: withDollars(home.own),
     })
     setError('')
     setEditing(true)
@@ -225,7 +243,7 @@ export default function HomeDetail({
       <div className="flex gap-2 flex-wrap">
         {isRent ? (
           <>
-            <StatChip label="Rent" value={fmtMoney(variant?.monthly_rent) ? `${fmtMoney(variant.monthly_rent)}/mo` : null} />
+            <StatChip label="Rent" value={fmtMoney(variant?.monthly_rent_cents) ? `${fmtMoney(variant.monthly_rent_cents)}/mo` : null} />
             <StatChip
               label="Lease"
               value={
@@ -234,13 +252,13 @@ export default function HomeDetail({
                   : 'Month-to-month'
               }
             />
-            <StatChip label="Deposit" value={fmtMoney(variant?.security_deposit)} />
+            <StatChip label="Deposit" value={fmtMoney(variant?.security_deposit_cents)} />
           </>
         ) : (
           <>
-            <StatChip label="Payment" value={fmtMoney(variant?.monthly_payment) ? `${fmtMoney(variant.monthly_payment)}/mo` : null} />
+            <StatChip label="Payment" value={fmtMoney(variant?.monthly_payment_cents) ? `${fmtMoney(variant.monthly_payment_cents)}/mo` : null} />
             <StatChip label="Owned" value={variant?.purchase_date ? `${yearsSince(variant.purchase_date)}y` : null} />
-            <StatChip label="Property tax" value={fmtMoney(variant?.property_tax_annual) ? `${fmtMoney(variant.property_tax_annual)}/yr` : null} />
+            <StatChip label="Property tax" value={fmtMoney(variant?.property_tax_annual_cents) ? `${fmtMoney(variant.property_tax_annual_cents)}/yr` : null} />
           </>
         )}
         <StatChip label="Open tasks" value={loading ? '…' : taskCount} />

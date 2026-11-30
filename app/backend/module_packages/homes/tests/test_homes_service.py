@@ -27,7 +27,7 @@ def test_create_home_rent(brain):
     )
     assert home["ownership_type"] == "rent"
     assert home["own"] is None
-    assert home["rent"]["monthly_rent"] == 1500.0
+    assert home["rent"]["monthly_rent_cents"] == 150000
     assert home["tag"].startswith("home:123-main-st-")
     assert len(home["tag"]) <= 30
 
@@ -43,7 +43,7 @@ def test_create_home_own(brain):
     )
     assert home["ownership_type"] == "own"
     assert home["rent"] is None
-    assert home["own"]["purchase_price"] == 350000.0
+    assert home["own"]["purchase_price_cents"] == 35000000
 
 
 def test_create_home_requires_name(brain):
@@ -106,7 +106,32 @@ def test_comma_formatted_money_field_accepted(brain):
     home = homes_service.create_home(
         USER, {"name": "X", "ownership_type": "own", "own": {"monthly_payment": "$1,617.50"}}
     )
-    assert home["own"]["monthly_payment"] == 1617.50
+    assert home["own"]["monthly_payment_cents"] == 161750
+    assert "monthly_payment" not in home["own"]
+
+
+def test_money_as_cents_and_typed_dollars_win_on_an_edit(brain):
+    home = homes_service.create_home(
+        USER, {"name": "X", "ownership_type": "rent", "rent": {"monthly_rent_cents": 99_999}}
+    )
+    assert home["rent"]["monthly_rent_cents"] == 99_999
+    # An edit form carries the stored cents along with the newly typed dollars.
+    updated = homes_service.update_home(
+        USER,
+        home["id"],
+        {"ownership_type": "rent", "rent": {**home["rent"], "monthly_rent": "1,200"}},
+    )
+    assert updated["rent"]["monthly_rent_cents"] == 120_000
+    with pytest.raises(ValueError):
+        homes_service.create_home(
+            USER, {"name": "Y", "ownership_type": "rent", "rent": {"monthly_rent_cents": 12.5}}
+        )
+
+
+def test_old_dollar_amounts_become_cents():
+    assert homes_service.money_to_cents(
+        {"monthly_rent": 1617.5, "security_deposit": "oops", "landlord_name": "Bo"}
+    ) == {"monthly_rent_cents": 161750, "landlord_name": "Bo"}
 
 
 def test_invalid_date_field_rejected(brain):
@@ -161,7 +186,7 @@ def test_switching_ownership_type_clears_stale_variant(brain):
         USER, home["id"], {"ownership_type": "own", "own": {"purchase_price": 200000}}
     )
     assert updated["rent"] is None
-    assert updated["own"]["purchase_price"] == 200000.0
+    assert updated["own"]["purchase_price_cents"] == 20000000
 
 
 def test_delete_home_routes_through_trash_and_restores(brain):

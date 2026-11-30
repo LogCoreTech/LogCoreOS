@@ -14,6 +14,7 @@ name "_household" still addresses those."""
 import re
 import uuid
 from datetime import date, datetime, timezone
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from services import contacts_service, db, tags_service, trash_service
 from services.store.homes import HOMES
@@ -64,37 +65,49 @@ def _generate_tag(name: str) -> str:
     return f"home:{_slugify(name)}-{uuid.uuid4().hex[:8]}"
 
 
+def _dollars_to_cents(value, key: str) -> int:
+    """Tolerant of how a human actually types money ("$1,617", "1,617.50",
+    stray whitespace), since the forms and the AI pass typed text (a real gap
+    found live 2026-09-18: a number input silently blocked the form on a comma).
+    Rounds to whole cents."""
+    cleaned = str(value).strip().replace(",", "").replace("$", "")
+    try:
+        amount = Decimal(cleaned)
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{key} must be a number")
+    if not amount.is_finite() or amount < 0 or amount > _MONEY_MAX:
+        raise ValueError(f"{key} must be between 0 and {_MONEY_MAX}")
+    return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _variant_money(key: str, variant: dict) -> int | None:
+    """A money field arrives as typed dollars under its plain name
+    (`monthly_rent`, from the forms and the AI) or as whole cents under
+    `<name>_cents`; the typed dollars win when both are sent (an edit form
+    carries the stored cents along). Stored and returned as `<name>_cents`."""
+    typed = variant.get(key)
+    if typed not in (None, ""):
+        return _dollars_to_cents(typed, key)
+    return _cents_or_none(variant.get(f"{key}_cents"), f"{key}_cents")
+
+
 def _validate_variant_fields(ownership_type: str, variant: dict, store_user: str) -> dict:
     """Validates and returns a clean variant dict for the given
     ownership_type. Raises ValueError (the router converts to 400) on any
     bad field — unknown keys are dropped silently (never persisted), not
     just ignored, since this is the one place a client-supplied dict gets
-    written to disk almost verbatim."""
+    written almost verbatim. Money is stored as `<field>_cents`."""
     allowed = _RENT_FIELDS if ownership_type == "rent" else _OWN_FIELDS
+    variant = variant or {}
     clean: dict = {}
-    for key, value in (variant or {}).items():
-        if key not in allowed or value is None or value == "":
+    for key in sorted(allowed & _MONEY_FIELDS):
+        cents = _variant_money(key, variant)
+        if cents is not None:
+            clean[f"{key}_cents"] = cents
+    for key, value in variant.items():
+        if key not in allowed or key in _MONEY_FIELDS or value is None or value == "":
             continue
-        if key in _MONEY_FIELDS:
-            # Tolerant of how a human actually types money — "$1,617",
-            # "1,617.50", stray whitespace — not just a bare float string.
-            # Real gap found live (2026-09-18): a plain `<input type="number">`
-            # on the frontend silently blocks the whole form's submission
-            # (native HTML5 validation, before React's onSubmit even fires)
-            # the instant a comma is typed, with zero visible error — fixed
-            # there too (switched to text+inputMode="decimal"), but the
-            # backend should never have been strict about this in the first
-            # place, since the AI agent tools accept this same field from
-            # free-form natural language ("rent is $1,617/mo").
-            cleaned = str(value).strip().replace(",", "").replace("$", "")
-            try:
-                amount = float(cleaned)
-            except (TypeError, ValueError):
-                raise ValueError(f"{key} must be a number")
-            if amount < 0 or amount > _MONEY_MAX:
-                raise ValueError(f"{key} must be between 0 and {_MONEY_MAX}")
-            clean[key] = amount
-        elif key in _DATE_FIELDS:
+        if key in _DATE_FIELDS:
             try:
                 clean[key] = date.fromisoformat(str(value)).isoformat()
             except ValueError:
@@ -109,6 +122,20 @@ def _validate_variant_fields(ownership_type: str, variant: dict, store_user: str
             if text:
                 clean[key] = text
     return clean
+
+
+def money_to_cents(variant: dict) -> dict:
+    """File-era homes kept money as float dollars under the plain names; the
+    import turns them into `<field>_cents` (a value that can't be read is
+    dropped rather than failing the whole import)."""
+    out = {k: v for k, v in (variant or {}).items() if k not in _MONEY_FIELDS}
+    for key in _MONEY_FIELDS:
+        if key in (variant or {}) and f"{key}_cents" not in out:
+            try:
+                out[f"{key}_cents"] = _dollars_to_cents(variant[key], key)
+            except ValueError:
+                pass
+    return out
 
 
 def list_homes(store_user: str) -> list[dict]:

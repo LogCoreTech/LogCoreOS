@@ -557,6 +557,8 @@ def _import_contacts(brain: Path) -> dict[str, int]:
 
 
 def _import_homes(brain: Path) -> dict[str, int]:
+    """Homes, with their rent/own money turned from float dollars into cents."""
+    from module_packages.homes.backend.service import money_to_cents
     from services.store.homes import HOMES
 
     counts = {"homes": 0}
@@ -571,6 +573,10 @@ def _import_homes(brain: Path) -> dict[str, int]:
             seen,
         )
         homes = _with_family_owner(homes, store, admin)
+        for home in homes:
+            for variant in ("rent", "own"):
+                if isinstance(home.get(variant), dict):
+                    home[variant] = money_to_cents(home[variant])
         if homes:
             HOMES.write(store, {"homes": homes})
             counts["homes"] += len(homes)

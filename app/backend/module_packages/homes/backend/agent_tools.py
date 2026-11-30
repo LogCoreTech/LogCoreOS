@@ -34,11 +34,11 @@ TOOL_SCHEMAS = [
                 "notes": {"type": "string"},
                 "rent": {
                     "type": "object",
-                    "description": "Only used when ownership_type is 'rent': landlord_name, monthly_rent, lease_start, lease_end, security_deposit",
+                    "description": "Only used when ownership_type is 'rent': landlord_name, monthly_rent, lease_start, lease_end, security_deposit. Money as dollars (e.g. '1,617.50'); homes are returned with <field>_cents",
                 },
                 "own": {
                     "type": "object",
-                    "description": "Only used when ownership_type is 'own': lender_name, monthly_payment, purchase_date, purchase_price, property_tax_annual",
+                    "description": "Only used when ownership_type is 'own': lender_name, monthly_payment, purchase_date, purchase_price, property_tax_annual. Money as dollars; returned as <field>_cents",
                 },
             },
             "required": ["name", "ownership_type"],
