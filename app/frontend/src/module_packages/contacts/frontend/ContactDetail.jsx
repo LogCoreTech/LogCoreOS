@@ -164,7 +164,9 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
             {(contact.emails || []).map(e => <p key={e}>✉️ <a href={`mailto:${e}`} className="text-orange-600">{e}</a></p>)}
             {(contact.phones || []).map((p, i) => <p key={i}>📞 {formatPhone(p)}</p>)}
             {contact.address && <p className="flex items-center gap-1.5">📍 {contact.address} {isHidden('address') && <HiddenBadge />}</p>}
+            {contact.relationship && <p className="capitalize">👪 {contact.relationship}</p>}
             {contact.birthday && <p>🎂 {contact.birthday}</p>}
+            {contact.anniversary && <p>💍 {contact.anniversary}</p>}
             {(contact.city || contact.state || contact.country) && (
               <p>🌎 {[contact.city, contact.state, contact.country].filter(Boolean).join(', ')}</p>
             )}

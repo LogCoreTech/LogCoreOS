@@ -111,6 +111,28 @@ _PLAIN_STRING_SHORT_FIELDS = (_BASIC_SHORT_FIELDS | _PRIVATE_SHORT_FIELDS) - {
     "work_end",
 }
 
+# Who someone is to the family (People, 2026-11-30). Shown on the card and
+# used for reminders' wording.
+RELATIONSHIPS = (
+    "spouse",
+    "partner",
+    "child",
+    "parent",
+    "sibling",
+    "grandparent",
+    "grandchild",
+    "aunt or uncle",
+    "niece or nephew",
+    "cousin",
+    "in-law",
+    "friend",
+    "neighbor",
+    "doctor",
+    "teacher",
+    "church",
+    "other",
+)
+
 GENDERS = {"male", "female"}
 HEIGHT_UNITS = {"ftin", "cm"}
 WEIGHT_UNITS = {"lbs", "kg"}
@@ -589,6 +611,19 @@ def _validate_contact(data: dict, partial: bool = False) -> dict:
             except ValueError:
                 raise ValueError("birthday must be YYYY-MM-DD")
         out["birthday"] = bd or None
+    if "anniversary" in data:
+        ad = (data.get("anniversary") or "").strip()
+        if ad:
+            try:
+                date.fromisoformat(ad)
+            except ValueError:
+                raise ValueError("anniversary must be YYYY-MM-DD")
+        out["anniversary"] = ad or None
+    if "relationship" in data:
+        rel = (data.get("relationship") or "").strip().lower()
+        if rel and rel not in RELATIONSHIPS:
+            raise ValueError(f"relationship must be one of: {', '.join(RELATIONSHIPS)}")
+        out["relationship"] = rel or None
     if "status" in data:
         out["status"] = (data.get("status") or "").strip()[:40]
     if "notes" in data:
@@ -851,6 +886,8 @@ def create_contact(store_user: str, data: dict, created_by: str) -> dict:
         "company_id": None,
         "tags": [],
         "birthday": None,
+        "anniversary": None,
+        "relationship": None,
         "status": "",
         "notes": "",
         "custom": {},

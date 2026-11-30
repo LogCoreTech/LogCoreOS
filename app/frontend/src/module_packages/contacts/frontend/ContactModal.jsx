@@ -12,6 +12,13 @@ import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
 
+// Who someone is to the family (same list the server accepts).
+const RELATIONSHIPS = [
+  'spouse', 'partner', 'child', 'parent', 'sibling', 'grandparent', 'grandchild',
+  'aunt or uncle', 'niece or nephew', 'cousin', 'in-law', 'friend', 'neighbor',
+  'doctor', 'teacher', 'church', 'other',
+]
+
 const DEFAULT_PRIORITY_ORDER = ['Religion', 'Family', 'Job', 'Personal Growth', 'Hobbies']
 const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown']
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -408,6 +415,8 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
     emails: (contact?.emails || []).join(', '),
     address: contact?.address || '',
     birthday: contact?.birthday || '',
+    anniversary: contact?.anniversary || '',
+    relationship: contact?.relationship || '',
     status: contact?.status || '',
     notes: contact?.notes || '',
     custom: { ...(contact?.custom || {}) },
@@ -592,6 +601,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
       phones: phones.filter(p => p.number),
       address: form.address, tags,
       birthday: form.birthday || null, status: form.status,
+      anniversary: form.anniversary || null, relationship: form.relationship || null,
       notes: form.notes, custom: form.custom,
       pronouns: form.pronouns, gender: form.gender, city: form.city, state: form.state, country: form.country,
       marital_status: form.marital_status, pets: form.pets,
@@ -716,9 +726,23 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
         )}
         <TagInput value={tags} onChange={setTags} suggestions={tagSuggestions} placeholder="Add a tag…" />
         <input className="input" placeholder="Status" value={form.status} onChange={e => set('status', e.target.value)} maxLength={40} />
+        {form.type === 'person' && !isSelf && (
+          <Field label="Who they are to the family">
+            <select className="input" value={form.relationship || ''} onChange={e => set('relationship', e.target.value)}>
+              <option value="">—</option>
+              {RELATIONSHIPS.map(r => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Birthday">
           <input type="date" className="input" value={form.birthday || ''} onChange={e => set('birthday', e.target.value)} />
         </Field>
+        {form.type === 'person' && (
+          <Field label="Anniversary (optional)">
+            <input type="date" className="input" value={form.anniversary || ''} onChange={e => set('anniversary', e.target.value)} />
+          </Field>
+        )}
+        <p className="text-[11px] text-charcoal-400 -mt-1">You&apos;ll get a reminder a week before and on the day.</p>
         {fields.filter(f => (f.applies_to || ['person', 'company']).includes(form.type)).map(f => (
           <label key={f.key} className="block text-sm font-medium mb-1">{f.label}
             {f.type === 'select' ? (

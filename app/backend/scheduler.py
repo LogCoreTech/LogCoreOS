@@ -280,6 +280,16 @@ def job_finance_nightly():
         logger.exception("finance nightly failed")
 
 
+def job_people_reminders():
+    """Birthdays and anniversaries: a week ahead and on the day."""
+    try:
+        from services import people_reminders
+
+        people_reminders.run()
+    except Exception:
+        logger.exception("people reminders failed")
+
+
 def job_contacts_followups():
     """Notify owners of due CRM follow-ups (interactions + deals)."""
     try:
@@ -430,6 +440,7 @@ def start():
     scheduler.add_job(job_simplefin_sync, _interval(hours=12), id="simplefin_periodic")
     scheduler.add_job(job_finance_nightly, _cron(hour=7, minute=30), id="finance_nightly")
     scheduler.add_job(job_contacts_followups, _cron(hour=8, minute=0), id="contacts_followups")
+    scheduler.add_job(job_people_reminders, _cron(hour=8, minute=5), id="people_reminders")
     # What's-New catch-up: update.sh stamps installed_version.json only after the
     # restarted app passes its health check, so the in-lifespan announce misses
     # fresh updates. One-shot re-check well after the stamp has landed.
