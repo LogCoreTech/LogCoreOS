@@ -11,14 +11,16 @@ existing records — so the picker's suggestions reflect every tag ever used,
 even after the last record carrying it is deleted (matches how the owner
 described wanting search/autocomplete to behave)."""
 
-from services.file_service import read_json, tags_path, update_json
+from services.store import user_kv
+
+_KEY = "tags"  # this owner's tag vocabulary: {"tags": [...]}
 
 _TAG_MAX_LEN = 30
 _VOCAB_CAP = 500  # generous ceiling against unbounded growth; not a realistic limit in practice
 
 
 def get_tags(store_user: str) -> list[str]:
-    return read_json(tags_path(store_user), default={"tags": []}).get("tags", [])
+    return user_kv.get(store_user, _KEY, {"tags": []}).get("tags", [])
 
 
 def register_tags(store_user: str, tags: list[str]) -> list[str]:
@@ -40,5 +42,5 @@ def register_tags(store_user: str, tags: list[str]) -> list[str]:
         data["tags"] = existing[:_VOCAB_CAP]
         return data
 
-    result = update_json(tags_path(store_user), _update, default={"tags": []})
+    result = user_kv.update(store_user, _KEY, _update, default={"tags": []})
     return result["tags"]

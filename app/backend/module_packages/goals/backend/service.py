@@ -23,13 +23,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from services.auth_service import get_user_timezone
-from services.file_service import (
-    goal_progress_history_path,
-    goals_path,
-    read_json,
-    update_json,
-    write_json,
-)
+from services.store import user_kv
+from services.store.goals import GOALS, PROGRESS_KEY
 
 # ---------------------------------------------------------------------------
 # Basic CRUD
@@ -37,7 +32,7 @@ from services.file_service import (
 
 
 def list_goals(store_user: str) -> list[dict]:
-    return read_json(goals_path(store_user), default={"goals": []}).get("goals", [])
+    return GOALS.read(store_user).get("goals", [])
 
 
 def get_goal(store_user: str, goal_id: str) -> dict | None:
@@ -100,7 +95,7 @@ def create_goal(store_user: str, data: dict) -> dict:
         store["goals"].append(goal)
         return store
 
-    update_json(goals_path(store_user), _add, default={"goals": []})
+    GOALS.update(store_user, _add)
 
     if tags:
         from services.tags_service import register_tags
@@ -140,7 +135,7 @@ def update_goal(store_user: str, goal_id: str, updates: dict) -> dict | None:
             break
         return store
 
-    update_json(goals_path(store_user), _update, default={"goals": []})
+    GOALS.update(store_user, _update)
     if error:
         raise ValueError(error)
     if found and updates.get("tags"):
@@ -218,7 +213,7 @@ def delete_goal(
             store["goals"] = new_goals
         return store
 
-    update_json(goals_path(store_user), _delete, default={"goals": []})
+    GOALS.update(store_user, _delete)
     result: dict[str, Any] = {"deleted_goal_ids": sorted(to_delete)}
 
     from services import task_service
@@ -296,7 +291,7 @@ def log_manual_value(
             break
         return store
 
-    update_json(goals_path(store_user), _update, default={"goals": []})
+    GOALS.update(store_user, _update)
     return found
 
 
@@ -450,7 +445,7 @@ def snapshot_progress(store_user: str, user: dict) -> list[dict]:
     today = datetime.now(ZoneInfo("UTC")).date().isoformat()
     snapshot = {g["id"]: compute_progress(store_user, g, user, goals)["pct"] for g in goals}
 
-    hist = read_json(goal_progress_history_path(store_user), default={"entries": []})
+    hist = user_kv.get(store_user, PROGRESS_KEY, {"entries": []})
     prior_entries = [e for e in (hist.get("entries") or []) if e.get("date") != today]
     prior = prior_entries[-1]["pct_by_goal"] if prior_entries else {}
     newly_complete = [
@@ -464,7 +459,7 @@ def snapshot_progress(store_user: str, user: dict) -> list[dict]:
         hist["entries"] = entries[-_SNAPSHOT_CAP:]
         return hist
 
-    update_json(goal_progress_history_path(store_user), _update, default={"entries": []})
+    user_kv.update(store_user, PROGRESS_KEY, _update, default={"entries": []})
     return newly_complete
 
 
@@ -472,7 +467,7 @@ def progress_snapshot_days_ago(store_user: str, goal_id: str, days: int) -> int 
     """This goal's snapshotted percent from `days` ago, or None if no
     snapshot old enough exists yet (e.g. the goal was created recently)."""
     target_date = (datetime.now(ZoneInfo("UTC")).date() - timedelta(days=days)).isoformat()
-    hist = read_json(goal_progress_history_path(store_user), default={"entries": []})
+    hist = user_kv.get(store_user, PROGRESS_KEY, {"entries": []})
     entries = sorted(hist.get("entries") or [], key=lambda e: e["date"])
     candidate = None
     for e in entries:
@@ -507,10 +502,3 @@ def goal_from_legacy_task(task: dict) -> dict:
         "created_at": task.get("created_at") or datetime.now(ZoneInfo("UTC")).isoformat(),
         "updated_at": datetime.now(ZoneInfo("UTC")).isoformat(),
     }
-
-
-def write_json_direct(store_user: str, data: dict) -> None:
-    """Thin pass-through so the migration (which already holds its own lock
-    semantics across tasks.json + goals.json together) can write without a
-    second nested update_json lock acquisition."""
-    write_json(goals_path(store_user), data)

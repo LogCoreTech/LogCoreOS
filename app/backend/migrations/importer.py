@@ -174,11 +174,54 @@ def _import_tasks(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_events(brain: Path) -> dict[str, int]:
+    from services.store.events import EVENTS
+
+    counts = {"events": 0}
+    for store in _stores(brain):
+        path = brain / "USERS" / store / "Calendar" / "events.json"
+        events = _records(path, "events", f"{store} events", counts)
+        if events:
+            EVENTS.write(store, {"events": events})
+            counts["events"] += len(events)
+    return counts
+
+
+def _import_goals(brain: Path) -> dict[str, int]:
+    from services.store.goals import GOALS, PROGRESS_KEY
+
+    counts = {"goals": 0, "progress_histories": 0}
+    for store in _stores(brain):
+        folder = brain / "USERS" / store / "Goals"
+        goals = _records(folder / "goals.json", "goals", f"{store} goals", counts)
+        if goals:
+            GOALS.write(store, {"goals": goals})
+            counts["goals"] += len(goals)
+        history = read_json(folder / "goal_progress_history.json", default=None)
+        if isinstance(history, dict) and history.get("entries"):
+            user_kv.set(store, PROGRESS_KEY, history)
+            counts["progress_histories"] += 1
+    return counts
+
+
+def _import_tags(brain: Path) -> dict[str, int]:
+    counts = {"vocabularies": 0}
+    for store in _stores(brain):
+        data = read_json(brain / "USERS" / store / "Tags" / "tags.json", default=None)
+        if isinstance(data, dict) and data.get("tags"):
+            user_kv.set(store, "tags", {"tags": [t for t in data["tags"] if isinstance(t, str)]})
+            counts["vocabularies"] += 1
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
     ("accounts", _import_accounts),
     ("tasks", _import_tasks),
+    ("events", _import_events),
+    ("goals", _import_goals),
+    ("tags", _import_tags),
 ]
 
 

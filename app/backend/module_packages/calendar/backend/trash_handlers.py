@@ -7,8 +7,8 @@ docs/MEMORY.md's 2026-08-25 entry on why events_service.py stayed core).
 Pure JSON-array record — no associated file.
 """
 
-from services.events_service import get_event, list_events
-from services.file_service import events_path, write_json
+from services.events_service import get_event
+from services.store.events import EVENTS
 
 RECORD_TYPES = ["event"]
 
@@ -27,9 +27,7 @@ def restore(store_user: str, entry: dict) -> dict:
             "An event with this ID already exists — it may have already been restored."
         )
 
-    events = list_events(store_user)
-    events.append(event)
-    write_json(events_path(store_user), {"events": events})
+    EVENTS.rows.append(store_user, event)
     return event
 
 

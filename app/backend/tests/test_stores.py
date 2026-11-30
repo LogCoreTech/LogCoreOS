@@ -195,7 +195,7 @@ def test_import_copies_accounts_settings_and_system_state(brain):
     )
     kv.delete("installed_modules")  # the brain fixture's own installs: start as a real first boot
 
-    assert importer.run(brain) == ["system", "accounts", "tasks"]
+    assert importer.run(brain) == ["system", "accounts", "tasks", "events", "goals", "tags"]
 
     assert [u["name"] for u in auth_service.all_users()] == ["Mom", "Kid One"]
     kid = auth_service.get_user_by_name("Kid One")
@@ -220,14 +220,14 @@ def test_import_copies_accounts_settings_and_system_state(brain):
 
 def test_import_runs_once(brain):
     testkit.legacy_user(brain, "Mom")
-    assert importer.run(brain) == ["system", "accounts", "tasks"]
+    assert importer.run(brain) == ["system", "accounts", "tasks", "events", "goals", "tags"]
     testkit.legacy_user(brain, "Late")  # a file change after the import is not picked up
     assert importer.run(brain) == []
     assert [u["name"] for u in auth_service.all_users()] == ["Mom"]
 
 
 def test_import_of_a_fresh_install_is_empty_and_harmless(brain):
-    assert importer.run(brain) == ["system", "accounts", "tasks"]
+    assert importer.run(brain) == ["system", "accounts", "tasks", "events", "goals", "tags"]
     assert auth_service.all_users() == []
 
 
@@ -297,3 +297,41 @@ def test_import_tasks_history_and_daily_override(brain):
         "skipped_duplicate_id": 1,
         "skipped_not_a_record": 1,
     }
+
+
+def test_import_events_goals_progress_and_tags(brain):
+    from module_packages.goals.backend import service as goals_service
+    from services import events_service, tags_service
+    from services.store.goals import PROGRESS_KEY
+
+    testkit.legacy_user(brain, "Mom")
+    home = brain / "USERS" / "Mom"
+    write_json(
+        home / "Calendar" / "events.json",
+        {"events": [{"id": "e1", "title": "Dentist", "start_date": "2026-12-01"}]},
+    )
+    write_json(
+        home / "Goals" / "goals.json",
+        {"goals": [{"id": "g1", "title": "Run a 5k", "status": "pending", "parent_id": None}]},
+    )
+    write_json(
+        home / "Goals" / "goal_progress_history.json",
+        {"entries": [{"date": "2026-11-29", "pct_by_goal": {"g1": 40}}]},
+    )
+    write_json(home / "Tags" / "tags.json", {"tags": ["health", "family", 7]})
+    write_json(
+        brain / "USERS" / "_household" / "Calendar" / "events.json",
+        {"events": [{"id": "pe", "title": "Family dinner", "start_date": "2026-12-02"}]},
+    )
+
+    importer.run(brain)
+
+    assert [e["title"] for e in events_service.list_events("Mom")] == ["Dentist"]
+    assert [e["title"] for e in events_service.list_events("_household")] == ["Family dinner"]
+    assert [g["title"] for g in goals_service.list_goals("Mom")] == ["Run a 5k"]
+    assert user_kv.get("Mom", PROGRESS_KEY)["entries"][0]["pct_by_goal"] == {"g1": 40}
+    assert tags_service.get_tags("Mom") == ["health", "family"]
+    families = importer.state()["families"]
+    assert families["events"]["counts"] == {"events": 2}
+    assert families["goals"]["counts"] == {"goals": 1, "progress_histories": 1}
+    assert families["tags"]["counts"] == {"vocabularies": 1}

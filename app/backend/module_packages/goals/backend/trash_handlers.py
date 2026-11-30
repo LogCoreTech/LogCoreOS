@@ -7,8 +7,8 @@ re-parenting/goal_id-clearing side effects that already happened to other
 records, only the raw goal record itself. Pure JSON-array record.
 """
 
-from module_packages.goals.backend.service import _by_id, goals_path, list_goals
-from services.file_service import update_json
+from module_packages.goals.backend.service import _by_id, list_goals
+from services.store.goals import GOALS
 
 RECORD_TYPES = ["goal"]
 
@@ -28,7 +28,7 @@ def restore(store_user: str, entry: dict) -> dict:
         store.setdefault("goals", []).append(goal)
         return store
 
-    update_json(goals_path(store_user), _add, default={"goals": []})
+    GOALS.update(store_user, _add)
     return goal
 
 

@@ -13,7 +13,7 @@ _mock_auth.get_user_timezone.return_value = "America/Chicago"
 sys.modules.setdefault("services.auth_service", _mock_auth)
 
 from services.events_service import add_event, delete_event, get_event, list_events, update_event
-from services.file_service import events_path
+from services.store.events import EVENTS
 
 USER = "EventUser"
 
@@ -106,10 +106,10 @@ def test_delete_event_missing_returns_false(brain):
     assert delete_event(USER, "00000000-0000-0000-0000-000000000000") is False
 
 
-def test_events_stored_in_calendar_dir(brain):
+def test_events_are_stored_per_owner(brain):
     add_event(USER, _make_event())
-    assert events_path(USER).exists()
-    assert events_path(USER).parent.name == "Calendar"
+    assert [e["title"] for e in EVENTS.items(USER)] == [_make_event()["title"]]
+    assert EVENTS.items("Someone Else") == []
 
 
 def test_add_event_with_times(brain):

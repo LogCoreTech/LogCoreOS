@@ -29,7 +29,8 @@ Keep this up to date. When a task is completed, **remove it** rather than checki
     - [x] generic stores (`kv`, `user_kv`, `Collection`), the importer, `legacy.py` (2026-11-30)
     - [x] accounts + signed-out tokens + system settings; installed modules; audit log; MCP keys; AI usage; what's-new state; presence; push devices (2026-11-30)
     - [x] tasks, task history, daily category override (2026-11-30): `services/store/tasks.py` (`TASKS`, `HISTORY` as `ListDoc`s: `.read/.write/.update(owner, ...)` take the place of `read_json/write_json/update_json(tasks_path(owner), ...)`), importer family `tasks` (drops and counts a second record with the same id)
-    - [ ] events, goals (+ progress history; m031 uses goals-service helpers, move them to `legacy.py`), tags, notifications/suggestions, trash, dashboards + templates, chats/agent state. Porting aid for imports after a mechanical replace: `~/.cache/lcos-scratch/fix_imports.py` (reads pylint E0602/W0611 lines)
+    - [x] events, goals + daily progress snapshots, tag vocabularies (2026-11-30): `store/events.py`, `store/goals.py`; event updates and deletes are now locked read-change-writes (they were plain read then write)
+    - [ ] notifications/suggestions, trash, dashboards + templates, chats/agent state. Porting aid for imports after a mechanical replace: `~/.cache/lcos-scratch/fix_imports.py` (reads pylint E0602/W0611 lines)
     - [ ] per-person export (`routers/export.py`) must write each ported family out as JSON again (today it zips the folder, which no longer holds ported records)
   - [ ] **Stage 3** — one family model: `scope` on every record, Household module and `_household` pool removed, Mine/Family switch + Family view
   - [ ] **Stage 4** — documents: Notes + Journal on one indexed markdown store; library and profile kinds; library import command

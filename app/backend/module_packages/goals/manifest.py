@@ -105,8 +105,7 @@ def m031_migrate_goals(brain: Path) -> None:
 
     legacy.mark_installed(brain, "goals", by="migration:m031")
 
-    from migrations import legacy
-    from module_packages.goals.backend.service import goal_from_legacy_task, write_json_direct
+    from module_packages.goals.backend.service import goal_from_legacy_task
     from services.file_service import goals_path, read_json, tasks_path, write_json
 
     stores: list[str] = [u["name"] for u in legacy.list_users(brain)]
@@ -115,16 +114,18 @@ def m031_migrate_goals(brain: Path) -> None:
     for store_user in stores:
         tpath = tasks_path(store_user)
         tdata = read_json(tpath, default={"tasks": []})
-        legacy = [t for t in tdata.get("tasks", []) if t.get("type") == "goal"]
-        if not legacy:
+        goal_tasks = [t for t in tdata.get("tasks", []) if t.get("type") == "goal"]
+        if not goal_tasks:
             continue
 
         gdata = read_json(goals_path(store_user), default={"goals": []})
-        gdata["goals"] = list(gdata.get("goals", [])) + [goal_from_legacy_task(t) for t in legacy]
-        write_json_direct(store_user, gdata)
+        gdata["goals"] = list(gdata.get("goals", [])) + [
+            goal_from_legacy_task(t) for t in goal_tasks
+        ]
+        write_json(goals_path(store_user), gdata)
 
-        legacy_ids = {t["id"] for t in legacy}
-        tdata["tasks"] = [t for t in tdata["tasks"] if t["id"] not in legacy_ids]
+        moved_ids = {t["id"] for t in goal_tasks}
+        tdata["tasks"] = [t for t in tdata["tasks"] if t["id"] not in moved_ids]
         write_json(tpath, tdata)
 
 

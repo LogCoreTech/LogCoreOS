@@ -6,11 +6,11 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from services.auth_service import get_user_timezone
-from services.file_service import events_path, read_json, write_json
+from services.store.events import EVENTS
 
 
 def list_events(user_name: str) -> list[dict]:
-    return read_json(events_path(user_name), default={"events": []}).get("events", [])
+    return EVENTS.items(user_name)
 
 
 def get_event(user_name: str, event_id: str) -> dict | None:
@@ -18,7 +18,6 @@ def get_event(user_name: str, event_id: str) -> dict | None:
 
 
 def add_event(user_name: str, event_data: dict) -> dict:
-    data = read_json(events_path(user_name), default={"events": []})
     tz = ZoneInfo(get_user_timezone(user_name))
     event: dict[str, Any] = {
         "id": str(uuid.uuid4()),
@@ -36,8 +35,7 @@ def add_event(user_name: str, event_data: dict) -> dict:
     for extra in ("created_by",):
         if extra in event_data:
             event[extra] = event_data[extra]
-    data["events"].append(event)
-    write_json(events_path(user_name), data)
+    EVENTS.rows.append(user_name, event)
 
     if event["tags"]:
         from services.tags_service import register_tags
@@ -48,19 +46,23 @@ def add_event(user_name: str, event_data: dict) -> dict:
 
 
 def update_event(user_name: str, event_id: str, updates: dict) -> dict | None:
-    data = read_json(events_path(user_name), default={"events": []})
-    for i, event in enumerate(data["events"]):
-        if event["id"] == event_id:
-            data["events"][i] = {**event, **updates}
-            write_json(events_path(user_name), data)
+    found: dict | None = None
 
-            if updates.get("tags"):
-                from services.tags_service import register_tags
+    def _update(data: dict) -> dict:
+        nonlocal found
+        for i, event in enumerate(data["events"]):
+            if event["id"] == event_id:
+                data["events"][i] = {**event, **updates}
+                found = data["events"][i]
+                break
+        return data
 
-                register_tags(user_name, updates["tags"])
+    EVENTS.update(user_name, _update)
+    if found is not None and updates.get("tags"):
+        from services.tags_service import register_tags
 
-            return data["events"][i]
-    return None
+        register_tags(user_name, updates["tags"])
+    return found
 
 
 def delete_event(user_name: str, event_id: str, deleted_by: str = "") -> bool:
@@ -83,10 +85,14 @@ def delete_event(user_name: str, event_id: str, deleted_by: str = "") -> bool:
         subtitle=subtitle,
     )
 
-    data = read_json(events_path(user_name), default={"events": []})
-    original_len = len(data["events"])
-    data["events"] = [e for e in data["events"] if e["id"] != event_id]
-    if len(data["events"]) == original_len:
-        return False
-    write_json(events_path(user_name), data)
-    return True
+    deleted = False
+
+    def _delete(data: dict) -> dict:
+        nonlocal deleted
+        original_len = len(data["events"])
+        data["events"] = [e for e in data["events"] if e["id"] != event_id]
+        deleted = len(data["events"]) != original_len
+        return data
+
+    EVENTS.update(user_name, _delete)
+    return deleted
