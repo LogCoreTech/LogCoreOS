@@ -545,7 +545,20 @@ def test_import_contacts_and_their_interactions(brain):
     )
     write_json(
         brain / "USERS" / "Mom" / "Contacts" / "interactions.json",
-        {"interactions": [{"id": "i1", "contact_id": "c1", "summary": "Checkup"}]},
+        {
+            "interactions": [
+                {"id": "i1", "contact_id": "c1", "summary": "Checkup", "date": "2026-03-01"},
+                {
+                    "id": "i2",
+                    "contact_id": "c1",
+                    "type": "call",
+                    "summary": "Results",
+                    "date": "2026-03-05",
+                    "follow_up": "2026-04-01",
+                },
+                {"id": "i3", "contact_id": "gone", "summary": "Lost"},
+            ]
+        },
     )
     write_json(brain / "_system" / "contact_fields.json", {"fields": [{"key": "x", "label": "X"}]})
 
@@ -556,11 +569,23 @@ def test_import_contacts_and_their_interactions(brain):
     assert (
         CONTACTS.rows.row("s1")["owner"] == "Mom" and CONTACTS.rows.row("s1")["scope"] == "family"
     )
-    assert [i["summary"] for i in contacts_service.list_interactions("Mom", "c1")] == ["Checkup"]
     assert importer.state()["families"]["contacts"]["counts"] == {
         "contacts": 2,
-        "interactions": 1,
+        "interactions": 3,
         "custom_fields": 1,
+    }
+    # The interactions log became notes on the profile page, the open
+    # follow-up a task (contacts_cleanup, family rework 5c).
+    from services import profiles_service, task_service
+
+    page = profiles_service.page_file("Mom", "c1").read_text()
+    assert "- 2026-03-01: Checkup\n- 2026-03-05: (call) Results (follow up 2026-04-01)" in page
+    follow = [t for t in task_service.list_tasks("Mom") if t["title"] == "Follow up with Dr. Lee"]
+    assert [t["due_date"] for t in follow] == ["2026-04-01"]
+    assert importer.state()["families"]["contacts_cleanup"]["counts"] == {
+        "notes": 2,
+        "tasks": 1,
+        "orphaned": 1,
     }
 
 

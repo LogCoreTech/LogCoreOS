@@ -1,4 +1,4 @@
-"""Contacts (CRM) module: CRUD, custom fields, pipeline, interactions, deals,
+"""Contacts (the family address book; its CRM parts were removed 2026-11-30):
 dedup, and asset-style sharing (handshake, specificity, hidden_from, pool)."""
 
 import pytest
@@ -79,169 +79,16 @@ def test_valid_email_accepted(brain):
     assert updated["emails"] == ["a@b.com"]
 
 
-def test_delete_cascades_interactions(brain):
-    c = _contact()
-    crm.add_interaction("Owner", c["id"], {"summary": "hi"}, "Owner")
-    assert crm.delete_contact("Owner", c["id"]) is True
-    assert crm.list_interactions("Owner", c["id"]) == []
-
-
 # --- Custom fields ---------------------------------------------------------
-
-
-def test_custom_fields_validation(brain):
-    crm.set_custom_fields(
-        [
-            {
-                "key": "Lead Source",
-                "label": "Lead Source",
-                "type": "select",
-                "options": ["Ref", "Ad"],
-            },
-            {"key": "score", "label": "Score", "type": "number"},
-        ]
-    )
-    fields = crm.get_custom_fields()
-    keys = {f["key"] for f in fields}
-    assert "lead_source" in keys and "score" in keys
-    c = _contact(custom={"score": "42", "lead_source": "Ref", "unknown": "x", "bad_select": "Nope"})
-    assert c["custom"]["score"] == 42.0
-    assert c["custom"]["lead_source"] == "Ref"
-    assert "unknown" not in c["custom"]  # unknown key dropped
 
 
 # --- Custom field person/company scoping (2026-08-15) -----------------------
 
 
-def test_set_custom_fields_defaults_applies_to_both(brain):
-    crm.set_custom_fields([{"key": "notes2", "label": "Notes 2", "type": "text"}])
-    field = crm.get_custom_fields()[0]
-    assert field["applies_to"] == ["company", "person"]
-
-
-def test_set_custom_fields_respects_explicit_applies_to(brain):
-    crm.set_custom_fields([{"key": "hq", "label": "HQ", "type": "text", "applies_to": ["company"]}])
-    field = crm.get_custom_fields()[0]
-    assert field["applies_to"] == ["company"]
-
-
-def test_set_custom_fields_rejects_unknown_applies_to_values(brain):
-    crm.set_custom_fields(
-        [{"key": "x", "label": "X", "type": "text", "applies_to": ["bogus", "also-bogus"]}]
-    )
-    field = crm.get_custom_fields()[0]
-    assert field["applies_to"] == ["company", "person"]  # invalid input falls back to both
-
-
-def test_fields_for_type_filters_by_scope(brain):
-    crm.set_custom_fields(
-        [
-            {"key": "hq", "label": "HQ", "type": "text", "applies_to": ["company"]},
-            {"key": "hobby", "label": "Hobby", "type": "text", "applies_to": ["person"]},
-            {
-                "key": "notes2",
-                "label": "Notes 2",
-                "type": "text",
-                "applies_to": ["person", "company"],
-            },
-        ]
-    )
-    person_keys = {f["key"] for f in crm.fields_for_type("person")}
-    company_keys = {f["key"] for f in crm.fields_for_type("company")}
-    assert person_keys == {"hobby", "notes2"}
-    assert company_keys == {"hq", "notes2"}
-
-
-def test_fields_for_type_treats_missing_applies_to_as_both(brain):
-    # Simulates a definition written before applies_to existed.
-    from services.store import kv
-
-    kv.set(
-        crm.CUSTOM_FIELDS_KEY, {"fields": [{"key": "legacy", "label": "Legacy", "type": "text"}]}
-    )
-    assert "legacy" in {f["key"] for f in crm.fields_for_type("person")}
-    assert "legacy" in {f["key"] for f in crm.fields_for_type("company")}
-
-
 # --- Company vs. person fields (2026-08-14) ---------------------------------
 
 
-def test_locations_and_hours_validation(brain):
-    c = _contact(
-        name="Acme Hardware",
-        type="company",
-        locations=[
-            {"label": "Main St", "address": "123 Main St"},
-            {"label": "", "address": ""},  # dropped — both blank
-            {"label": "Warehouse", "address": "9 Industrial Way"},
-        ],
-        hours=[
-            {"day": "mon", "open": "09:00", "close": "17:00"},
-            {"day": "sat", "closed": True},
-            {"day": "bogus", "open": "09:00", "close": "17:00"},  # dropped
-        ],
-    )
-    assert len(c["locations"]) == 2
-    assert c["locations"][0]["label"] == "Main St"
-    assert {loc["id"] for loc in c["locations"]}  # ids assigned
-
-    assert len(c["hours"]) == 7  # always all 7 days, in order
-    assert [h["day"] for h in c["hours"]] == ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-    mon = next(h for h in c["hours"] if h["day"] == "mon")
-    assert mon == {"day": "mon", "open": "09:00", "close": "17:00", "closed": False}
-    tue = next(h for h in c["hours"] if h["day"] == "tue")  # not provided -> defaults closed
-    assert tue == {"day": "tue", "open": "", "close": "", "closed": True}
-    sat = next(h for h in c["hours"] if h["day"] == "sat")
-    assert sat["closed"] is True
-
-
-def test_locations_cap_at_twenty(brain):
-    many = [{"label": f"Branch {i}", "address": "x"} for i in range(30)]
-    c = _contact(name="Big Chain", type="company", locations=many)
-    assert len(c["locations"]) == 20
-
-
-def test_person_fields_still_work_unaffected_by_company_fields(brain):
-    c = _contact(
-        name="Jane", type="person", gender="female", career_history=[{"title": "Engineer"}]
-    )
-    assert c["gender"] == "female"
-    assert c["career_history"][0]["title"] == "Engineer"
-    assert c["locations"] == []  # present, empty — same "always there" schema convention
-    assert c["hours"] == []
-
-
-def test_self_contact_cannot_be_switched_to_company(brain):
-    self_c = crm.create_self_contact("Owner")
-    assert self_c["type"] == "person"
-    with pytest.raises(ValueError, match="must stay a person"):
-        crm.update_contact(crm.POOL_HOUSEHOLD, self_c["id"], {"type": "company"})
-    # Re-sending the same value (a no-op from the UI's own toggle) is fine.
-    unchanged = crm.update_contact(crm.POOL_HOUSEHOLD, self_c["id"], {"type": "person"})
-    assert unchanged["type"] == "person"
-
-
-def test_ordinary_contact_can_still_change_type(brain):
-    c = _contact(name="Ambiguous", type="person")
-    updated = crm.update_contact("Owner", c["id"], {"type": "company"})
-    assert updated["type"] == "company"
-
-
 # --- Interactions + follow-ups ---------------------------------------------
-
-
-def test_interactions_and_followups(brain):
-    c = _contact()
-    crm.add_interaction(
-        "Owner",
-        c["id"],
-        {"type": "call", "summary": "called", "follow_up": "2026-01-01"},
-        "Owner",
-    )
-    items = crm.list_interactions("Owner", c["id"])
-    assert len(items) == 1 and items[0]["type"] == "call"
-    due = crm.due_followups("Owner", "2026-06-01")
-    assert any(x["kind"] == "interaction" for x in due)
 
 
 # --- Dedup -----------------------------------------------------------------
@@ -470,18 +317,18 @@ def test_hidden_sections_strips_matching_fields_for_non_owner_but_visible_to_own
         crm.POOL_HOUSEHOLD,
         self_c["id"],
         {
-            "career_history": [{"title": "Engineer", "archived": False}],
+            "pronouns": "she/her",
             "address": "123 Main St",
-            "hidden_sections": ["career", "address"],
+            "hidden_sections": ["personal", "address"],
         },
     )
 
     owner_view = crm.find_contact("Owner", "member", False, self_c["id"])
-    assert owner_view[1]["career_history"][0]["title"] == "Engineer"
+    assert owner_view[1]["pronouns"] == "she/her"
     assert owner_view[1]["address"] == "123 Main St"
 
     worker_view = crm.find_contact("Worker", "member", False, self_c["id"])
-    assert "career_history" not in worker_view[1]
+    assert "pronouns" not in worker_view[1]
     assert "address" not in worker_view[1]
     # A section NOT in hidden_sections stays visible as normal.
     assert worker_view[1]["self_of"] == "Owner"
@@ -500,17 +347,18 @@ def test_update_contact_strips_hidden_sections_when_viewer_is_not_owner(brain):
     updated = crm.update_contact(
         crm.POOL_HOUSEHOLD,
         self_c["id"],
-        {"hidden_sections": ["career"]},
+        {"hidden_sections": ["family"]},
         viewer="Worker",
     )
     assert updated.get("hidden_sections") in (None, [])
     updated2 = crm.update_contact(
         crm.POOL_HOUSEHOLD,
         self_c["id"],
-        {"hidden_sections": ["career"]},
+        {"hidden_sections": ["family", "career"]},
         viewer="Owner",
     )
-    assert updated2["hidden_sections"] == ["career"]
+    # "career" (a section removed in the family rework) is dropped quietly.
+    assert updated2["hidden_sections"] == ["family"]
 
 
 def test_update_contact_strips_private_fields_when_viewer_is_not_owner(brain):
@@ -559,52 +407,6 @@ def test_time_field_validation(brain):
     assert updated["wake_weekday"] == "06:30"
     with pytest.raises(ValueError):
         crm.update_contact("Owner", c["id"], {"bedtime": "not-a-time"})
-
-
-def test_career_history_add_and_archive_flow(brain):
-    c = _contact(name="Career")
-    updated = crm.update_contact(
-        "Owner",
-        c["id"],
-        {
-            "career_history": [
-                {
-                    "title": "Junior Dev",
-                    "education": "Bachelor's Degree",
-                    "years_experience": "1-2",
-                    "start_date": "2020-01",
-                    "archived": False,
-                }
-            ]
-        },
-    )
-    assert len(updated["career_history"]) == 1
-    entry_id = updated["career_history"][0]["id"]
-    # Archive it and add a new current role.
-    updated2 = crm.update_contact(
-        "Owner",
-        c["id"],
-        {
-            "career_history": [
-                {**updated["career_history"][0], "end_date": "2022-06", "archived": True},
-                {"title": "Senior Dev", "start_date": "2022-06", "archived": False},
-            ]
-        },
-    )
-    assert len(updated2["career_history"]) == 2
-    assert updated2["career_history"][0]["id"] == entry_id
-    assert updated2["career_history"][0]["archived"] is True
-    assert updated2["career_history"][1]["archived"] is False
-
-
-def test_career_history_rejects_unknown_education(brain):
-    c = _contact(name="Career2")
-    with pytest.raises(ValueError):
-        crm.update_contact(
-            "Owner",
-            c["id"],
-            {"career_history": [{"title": "X", "education": "Made Up Degree"}]},
-        )
 
 
 def test_set_and_clear_contact_photo(brain):
@@ -877,12 +679,10 @@ def test_link_self_contact_marks_an_existing_family_contact(brain):
 
 def test_release_self_contact_clears_self_of_but_keeps_the_record(brain):
     self_c = crm.create_self_contact("Departing")
-    crm.add_interaction(crm.POOL_HOUSEHOLD, self_c["id"], {"summary": "hi"}, "Departing")
     crm.release_self_contact("Departing")
     released = crm.get_contact(crm.POOL_HOUSEHOLD, self_c["id"])
     assert released is not None
     assert released.get("self_of") is None
-    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, self_c["id"])) == 1
     assert crm.get_self_contact("Departing") is None
 
 

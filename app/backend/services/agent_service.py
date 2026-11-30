@@ -42,6 +42,7 @@ def _brain_skip(user: dict) -> set[str]:
         "Dashboards",
         "Assets",
         "Contacts",
+        "People",  # profile pages: person_profile_read applies their rules
         "Finance",
         "Goals",
         "Automations",  # left by the removed n8n module (2026-11-29) — PERMANENT

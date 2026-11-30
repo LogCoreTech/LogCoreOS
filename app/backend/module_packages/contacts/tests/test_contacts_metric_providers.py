@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
 import pytest
 
-from module_packages.contacts.manifest import _resolve_number_field, _resolve_weight
+from module_packages.contacts.manifest import _resolve_weight
 from services import contacts_service
 
 
@@ -52,19 +52,3 @@ def test_resolve_weight_defaults_to_decrease_direction(alice):
     # no start_value the first resolve reads as 0% until it actually moves.
     result = _resolve_weight({"target_value": 80}, {"name": "Alice"})
     assert result["pct"] == 0
-
-
-def test_resolve_number_field_still_reads_custom_fields(alice):
-    contacts_service.set_custom_fields(
-        [{"key": "resting_hr", "label": "Resting HR", "type": "number"}]
-    )
-    self_contact = contacts_service.get_self_contact("Alice")
-    contacts_service.update_contact(
-        "_household", self_contact["id"], {"custom": {"resting_hr": 60}}, viewer="Alice"
-    )
-    result = _resolve_number_field(
-        {"field_key": "resting_hr", "target_value": 50, "direction": "decrease", "start_value": 70},
-        {"name": "Alice"},
-    )
-    # started 70, target 50, now 60: (70-60)/(70-50) = 50%
-    assert result["pct"] == 50

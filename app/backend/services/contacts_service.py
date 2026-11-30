@@ -17,29 +17,14 @@ import re
 import uuid
 from datetime import date, datetime, timezone
 
-# Interactions CRUD lives in contacts_interactions_service.py (split out
-# 2026-09-16 — this file had grown to ~2100 lines). Re-exported here so every
-# existing call site (mostly `from services import contacts_service` +
-# `contacts_service.X(...)` attribute access, across the router/agent
-# tools/tests) keeps working unchanged. contacts_interactions_service itself
-# reaches back into THIS module (for _now) via a function-local import, so
-# this is not a circular import.
-from services.contacts_interactions_service import (  # noqa: F401
-    INTERACTION_TYPES,
-    _list_interactions,
-    _save_interactions,
-    add_interaction,
-    delete_interaction,
-    list_interactions,
-    update_interaction,
-)
-from services.store import kv
-from services.store.contacts import CONTACTS, CUSTOM_FIELDS_KEY
+from services.store.contacts import CONTACTS
 
 POOL_HOUSEHOLD = "_household"
 
-CONTACT_TYPES = {"person", "company"}
-FIELD_TYPES = {"text", "number", "date", "boolean", "select"}
+# Every contact is a person since the family rework (company contacts, their
+# locations/hours, career history, custom fields, CSV and the interactions log
+# were business parts, removed 2026-11-30; old values stay in the stored data).
+CONTACT_TYPES = {"person"}
 ACCESS_LEVELS = {"read", "contribute", "edit"}
 
 # Self-contact profile fields (merged from the retired Profile module). "Basic"
@@ -137,27 +122,11 @@ GENDERS = {"male", "female"}
 HEIGHT_UNITS = {"ftin", "cm"}
 WEIGHT_UNITS = {"lbs", "kg"}
 BLOOD_TYPES = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "Unknown"}
-EDUCATION_LEVELS = [
-    "Junior High",
-    "High School",
-    "Some College",
-    "Trade/Vocational School",
-    "Associate's Degree",
-    "Bachelor's Degree",
-    "Master's Degree",
-    "Doctorate",
-    "Other",
-]
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
-# Career history: a resume-style list of entries on the self-contact (or any
-# contact). Exactly the fields inside each entry are "career" fields — they
-# are NOT top-level Contact fields anymore (employer/industry/education/
-# years_experience/skills all moved here from the flat schema).
-_CAREER_FIELDS = {"title", "industry", "education", "years_experience", "skills"}
 
 # Self-contact-only, owner-toggleable section visibility (2026-08-18, owner:
-# "hiddeable for user contacts by the user themself only... family, career,
+# "hiddeable for user contacts by the user themself only... family, career (removed 2026-11-30),
 # address, personal section, priorities" + values & principles from the same
 # request). A DIFFERENT mechanism from _PRIVATE_FIELDS above: that set is
 # fixed and always stripped from every non-owner viewer; this one is
@@ -168,7 +137,6 @@ _CAREER_FIELDS = {"title", "industry", "education", "years_experience", "skills"
 _HIDEABLE_SECTIONS = {
     "values_principles": {"life_mission", "core_values", "key_constraints"},
     "family": {"marital_status", "pets", "affiliated_contact_ids"},
-    "career": {"career_history"},
     "address": {"address"},
     "personal": {"gender", "pronouns", "city", "state", "country"},
     "priorities": {"priority_order"},
@@ -198,12 +166,6 @@ def list_contacts(store_user: str) -> list[dict]:
 
 def _save_contacts(store_user: str, contacts: list[dict]) -> None:
     CONTACTS.write(store_user, {"contacts": contacts})
-
-
-# _list_interactions / _save_interactions now live in
-# contacts_interactions_service.py (imported above) — delete_contact(),
-# transfer_ownership(), and the follow-up sweep below still call them
-# directly to cascade/move/scan a contact's interactions.
 
 
 def get_contact(store_user: str, contact_id: str) -> dict | None:
@@ -333,83 +295,6 @@ def release_self_contact(user_name: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def get_custom_fields() -> list[dict]:
-    return kv.get(CUSTOM_FIELDS_KEY, {"fields": []}).get("fields", [])
-
-
-def set_custom_fields(fields: list) -> list[dict]:
-    out = []
-    seen = set()
-    for f in fields or []:
-        if not isinstance(f, dict):
-            continue
-        key = (f.get("key") or "").strip().lower().replace(" ", "_")[:40]
-        label = (f.get("label") or "").strip()[:60]
-        ftype = f.get("type") if f.get("type") in FIELD_TYPES else "text"
-        if not key or not label or key in seen:
-            continue
-        seen.add(key)
-        entry = {
-            "key": key,
-            "label": label,
-            "type": ftype,
-            "applies_to": _validate_applies_to(f.get("applies_to")),
-        }
-        if ftype == "select":
-            opts = [str(o).strip()[:60] for o in (f.get("options") or []) if str(o).strip()]
-            entry["options"] = opts
-        out.append(entry)
-    kv.set(CUSTOM_FIELDS_KEY, {"fields": out})
-    return out
-
-
-def _validate_applies_to(value) -> list[str]:
-    """Which contact type(s) a custom field shows for. Defaults to both —
-    legacy definitions (written before this key existed) and anything
-    malformed all fall back to showing everywhere, never nowhere."""
-    if isinstance(value, list):
-        cleaned = [v for v in value if v in CONTACT_TYPES]
-        if cleaned:
-            return sorted(set(cleaned))
-    return sorted(CONTACT_TYPES)
-
-
-def fields_for_type(contact_type: str) -> list[dict]:
-    """Custom field definitions visible for a given contact type — the
-    display-time filter ContactModal/ContactDetail apply, mirroring how
-    section visibility is already gated by contact.type elsewhere."""
-    return [
-        f for f in get_custom_fields() if contact_type in (f.get("applies_to") or CONTACT_TYPES)
-    ]
-
-
-def _validate_custom(custom) -> dict:
-    """Keep only values for known custom-field keys; light type coercion."""
-    if not isinstance(custom, dict):
-        return {}
-    defs = {f["key"]: f for f in get_custom_fields()}
-    out = {}
-    for key, val in custom.items():
-        f = defs.get(key)
-        if not f:
-            continue
-        if val is None or val == "":
-            continue
-        if f["type"] == "number":
-            try:
-                out[key] = float(val)
-            except (TypeError, ValueError):
-                continue
-        elif f["type"] == "boolean":
-            out[key] = bool(val)
-        elif f["type"] == "select":
-            if str(val) in (f.get("options") or []):
-                out[key] = str(val)
-        else:
-            out[key] = str(val)[:2000]
-    return out
-
-
 # ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
@@ -471,79 +356,6 @@ def _validate_phones(values) -> list[dict]:
     return out
 
 
-def _validate_career_history(values) -> list[dict]:
-    """Resume-style list: one entry per role. `archived` (end_date set) marks
-    a past role; at most the caller's UI keeps one non-archived "current"
-    entry, but this validator doesn't enforce that — it's a display/workflow
-    convention, not a data invariant worth hard-blocking on."""
-    out = []
-    for v in values or []:
-        if not isinstance(v, dict):
-            continue
-        entry = {
-            "id": str(v.get("id") or uuid.uuid4()),
-            "title": (v.get("title") or "").strip()[:200],
-            "company_id": (v.get("company_id") or None) or None,
-            "industry": (v.get("industry") or "").strip()[:200],
-            "education": (v.get("education") or "").strip()[:60],
-            "years_experience": (v.get("years_experience") or "").strip()[:20],
-            "skills": (v.get("skills") or "").strip()[:2000],
-            "start_date": (v.get("start_date") or "").strip()[:7] or None,
-            "end_date": (v.get("end_date") or "").strip()[:7] or None,
-            "archived": bool(v.get("archived")),
-        }
-        if entry["education"] and entry["education"] not in EDUCATION_LEVELS:
-            raise ValueError(f"Unknown education level: {entry['education']!r}")
-        out.append(entry)
-        if len(out) >= 40:
-            break
-    return out
-
-
-_WEEK_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-
-
-def _validate_locations(values) -> list[dict]:
-    """Company-type contacts only, in practice (not type-enforced at this
-    layer, same as every other field) — a flat repeatable list, unlike
-    career_history's one-current-role convention: every location is
-    simultaneously active, so there's no archived/current distinction here."""
-    out = []
-    for v in values or []:
-        if not isinstance(v, dict):
-            continue
-        label = (v.get("label") or "").strip()[:80]
-        address = (v.get("address") or "").strip()[:500]
-        if not label and not address:
-            continue
-        out.append({"id": str(v.get("id") or uuid.uuid4()), "label": label, "address": address})
-        if len(out) >= 20:
-            break
-    return out
-
-
-def _validate_hours(values) -> list[dict]:
-    """Always exactly 7 entries, Mon-Sun in order — a weekly template, not a
-    real calendar (no exceptions/holidays). Missing days default to closed;
-    unrecognized days and anything past the first match per day are dropped."""
-    by_day = {}
-    for v in values or []:
-        if not isinstance(v, dict):
-            continue
-        day = (v.get("day") or "").strip().lower()
-        if day not in _WEEK_DAYS or day in by_day:
-            continue
-        by_day[day] = {
-            "day": day,
-            "open": (v.get("open") or "").strip()[:5],
-            "close": (v.get("close") or "").strip()[:5],
-            "closed": bool(v.get("closed")),
-        }
-    return [
-        by_day.get(day, {"day": day, "open": "", "close": "", "closed": True}) for day in _WEEK_DAYS
-    ]
-
-
 def _validate_core_values(values) -> list[str]:
     """Pill entries (2026-08-18) — trimmed, capped length, deduped in order,
     capped count. Same shape/limits as this app's other tag-like lists.
@@ -567,11 +379,14 @@ def _validate_core_values(values) -> list[str]:
 
 
 def _validate_hidden_sections(values) -> list[str]:
-    """Subset of _HIDEABLE_SECTIONS' keys — an unknown key is a caller bug,
-    not silently dropped, so it raises rather than accepting garbage."""
+    """Subset of _HIDEABLE_SECTIONS' keys. "career" is skipped quietly (that
+    section was removed in the family rework, and a saved list may still name
+    it); any other unknown key is a caller bug and raises."""
     out: list[str] = []
     for v in values or []:
         key = str(v).strip()
+        if key == "career":
+            continue
         if key not in _HIDEABLE_SECTIONS:
             raise ValueError(
                 f"Unknown section {key!r}. Valid sections: {sorted(_HIDEABLE_SECTIONS)}"
@@ -583,11 +398,8 @@ def _validate_hidden_sections(values) -> list[str]:
 
 def _validate_contact(data: dict, partial: bool = False) -> dict:
     out: dict = {}
-    if "type" in data or not partial:
-        t = data.get("type", "person")
-        if t not in CONTACT_TYPES:
-            raise ValueError("type must be 'person' or 'company'")
-        out["type"] = t
+    if not partial:
+        out["type"] = "person"
     if "name" in data or not partial:
         name = (data.get("name") or "").strip()
         if not name or len(name) > 200:
@@ -599,8 +411,6 @@ def _validate_contact(data: dict, partial: bool = False) -> dict:
         out["phones"] = _validate_phones(data.get("phones"))
     if "address" in data:
         out["address"] = (data.get("address") or "").strip()[:500]
-    if "company_id" in data:
-        out["company_id"] = (data.get("company_id") or None) or None
     if "tags" in data:
         out["tags"] = _clean_list(data.get("tags"), cap=30, item_cap=40)
     if "birthday" in data:
@@ -630,8 +440,6 @@ def _validate_contact(data: dict, partial: bool = False) -> dict:
         out["notes"] = (data.get("notes") or "").strip()[:5000]
     if "external_id" in data:
         out["external_id"] = (data.get("external_id") or "").strip()[:128] or None
-    if "custom" in data:
-        out["custom"] = _validate_custom(data.get("custom"))
     if "gender" in data:
         g = (data.get("gender") or "").strip().lower()
         if g and g not in GENDERS:
@@ -660,12 +468,6 @@ def _validate_contact(data: dict, partial: bool = False) -> dict:
         out["weight_kg"] = _validate_number(wk, "weight_kg", 0, 500)
     if "core_values" in data:
         out["core_values"] = _validate_core_values(data.get("core_values"))
-    if "career_history" in data:
-        out["career_history"] = _validate_career_history(data.get("career_history"))
-    if "locations" in data:
-        out["locations"] = _validate_locations(data.get("locations"))
-    if "hours" in data:
-        out["hours"] = _validate_hours(data.get("hours"))
     for key in ("wake_weekday", "wake_weekend", "bedtime", "work_start", "work_end"):
         if key in data:
             val = (data.get(key) or "").strip()[:5]
@@ -883,21 +685,13 @@ def create_contact(store_user: str, data: dict, created_by: str) -> dict:
         "emails": [],
         "phones": [],
         "address": "",
-        "company_id": None,
         "tags": [],
         "birthday": None,
         "anniversary": None,
         "relationship": None,
         "status": "",
         "notes": "",
-        "custom": {},
-        "shared_with": [],
-        "contributors": [],
-        "hidden_from": [],
         "affiliated_contact_ids": [],
-        "career_history": [],
-        "locations": [],
-        "hours": [],
         "core_values": [],
         "hidden_sections": [],
         "photo_ext": None,
@@ -957,8 +751,6 @@ def update_contact(
     for i, c in enumerate(contacts):
         if c["id"] != contact_id:
             continue
-        if c.get("self_of") and fields.get("type") == "company":
-            raise ValueError("A user's own contact must stay a person")
         fields["updated_at"] = _now()
         contacts[i] = {**c, **fields}
         _save_contacts(store_user, contacts)
@@ -1039,18 +831,9 @@ def delete_contact(store_user: str, contact_id: str, deleted_by: str = "") -> bo
     from module_packages.contacts.backend import trash_handlers
     from services import trash_service
 
-    # Interactions stay hard-deleted (2026-09-05 owner decision — no
-    # independent restore UX, access fully inherited from the parent
-    # contact) — snapshotted into the payload ONLY so the Trash preview and
-    # a restore's response can plainly say this history is gone, not so
-    # they can be brought back.
-    trashed_interactions = [
-        x for x in _list_interactions(store_user) if x.get("contact_id") == contact_id
-    ]
-    payload = {
-        **target,
-        "_trashed_interactions": trashed_interactions,
-    }
+    # The person's profile page (People/<id>.md) is left where it is, so a
+    # restore from Trash finds it again.
+    payload = dict(target)
 
     move_path = None
     if target.get("photo_ext"):
@@ -1073,9 +856,6 @@ def delete_contact(store_user: str, contact_id: str, deleted_by: str = "") -> bo
 
     remaining = [c for c in contacts if c["id"] != contact_id]
     _save_contacts(store_user, remaining)
-    # Cascade delete this contact's interactions in the same store.
-    ints = [x for x in _list_interactions(store_user) if x.get("contact_id") != contact_id]
-    _save_interactions(store_user, ints)
     # Strip any dangling affiliation back-references within the SAME store
     # (v1 scope — affiliation linking requires edit on both ends, so both
     # sides usually live in a store this function can already see; cross-
@@ -1112,7 +892,7 @@ def delete_contact(store_user: str, contact_id: str, deleted_by: str = "") -> bo
 
 def transfer_ownership(store_user: str, contact_id: str, *, new_owner: str, by: str = "") -> dict:
     """Hand a contact to someone else's private list, or to the family
-    (new_owner = the pool), with its logged interactions. One transaction."""
+    (new_owner = the pool), with its profile page. One transaction."""
     from services import db
 
     with db.transaction():
@@ -1129,19 +909,15 @@ def transfer_ownership(store_user: str, contact_id: str, *, new_owner: str, by: 
         dest_contacts.append(contact)
         _save_contacts(new_owner, dest_contacts)
 
-        src_ints = _list_interactions(store_user)
-        moving_ints = [x for x in src_ints if x.get("contact_id") == contact_id]
-        if moving_ints:
-            _save_interactions(
-                store_user, [x for x in src_ints if x.get("contact_id") != contact_id]
-            )
-            _save_interactions(new_owner, _list_interactions(new_owner) + moving_ints)
+        from services import profiles_service
+
+        profiles_service.move_page(store_user, new_owner, contact)
     return contact
 
 
 # ---------------------------------------------------------------------------
 # Affiliations — general bidirectional Contact<->Contact links (family,
-# company<->person, etc.). A flat symmetric id list, maintained on both ends
+# a person's family links). A flat symmetric id list, maintained on both ends
 # via this dedicated mutation. Never part of the general
 # ContactUpdate PATCH. v1 scope: both contacts must resolve to `edit` for the
 # acting viewer — cross-owner linking is out of scope (raises ValueError).
@@ -1287,25 +1063,6 @@ def format_profile_text(contact: dict) -> str:
         lines.extend(f"- {lbl}: {v}" for lbl, v in health)
         lines.append("")
 
-    careers = [c for c in (contact.get("career_history") or []) if not c.get("archived")]
-    past_careers = [c for c in (contact.get("career_history") or []) if c.get("archived")]
-    if careers or past_careers:
-        lines.append("## Work & Career")
-        for c in careers:
-            when = f" ({c['start_date']}–present)" if c.get("start_date") else ""
-            lines.append(f"- **Current:** {c.get('title', '')}{when}")
-            for k, lbl in [
-                ("industry", "Industry"),
-                ("education", "Education"),
-                ("skills", "Skills"),
-            ]:
-                if c.get(k):
-                    lines.append(f"  - {lbl}: {c[k]}")
-        for c in past_careers:
-            when = f" ({c.get('start_date', '?')}–{c.get('end_date', '?')})"
-            lines.append(f"- Previously: {c.get('title', '')}{when}")
-        lines.append("")
-
     family_lines = []
     if contact.get("marital_status"):
         family_lines.append(f"- Marital status: {contact['marital_status']}")
@@ -1413,58 +1170,6 @@ def find_match(
     return None
 
 
-def upsert_external_contact(store_user: str, data: dict, created_by: str) -> tuple[dict, bool]:
-    """Create-or-merge for machine callers (the automation token).
-    Returns (contact, created). An update MERGES — emails/phones/tags are
-    unioned, notes are appended, the existing name is kept — so a sparse
-    second call can never wipe what a person curated by hand. Only keys
-    actually present in `data` are considered (callers pass
-    model_dump(exclude_unset=True))."""
-    fields = _validate_contact(data, partial=True)
-    existing = find_match(
-        store_user,
-        name=fields.get("name", ""),
-        email=(fields.get("emails") or [""])[0],
-        phone=(fields.get("phones") or [""])[0],
-        external_id=fields.get("external_id") or "",
-    )
-    if existing is None:
-        if "name" not in fields:
-            raise ValueError("Contact name must be 1-200 characters")
-        return create_contact(store_user, fields, created_by=created_by), True
-
-    def _merge(c: dict) -> dict:
-        merged = dict(c)
-        for key, cap in (("emails", 20), ("tags", 30)):
-            if fields.get(key):
-                values = list(c.get(key, []))
-                have = {v.lower() for v in values}
-                values += [v for v in fields[key] if v.lower() not in have]
-                merged[key] = values[:cap]
-        if fields.get("phones"):
-            phones = list(c.get("phones", []))
-            have = {_phone_key(p) for p in phones}
-            phones += [p for p in fields["phones"] if _phone_key(p) not in have]
-            merged["phones"] = phones[:20]
-        note = fields.get("notes", "")
-        if note and note not in (c.get("notes") or ""):
-            joined = f"{c['notes']}\n\n{note}" if c.get("notes") else note
-            merged["notes"] = joined[-5000:]
-        if fields.get("external_id") and not c.get("external_id"):
-            merged["external_id"] = fields["external_id"]
-        if "type" in fields and not c.get("self_of"):
-            merged["type"] = fields["type"]
-        merged["updated_at"] = _now()
-        return merged
-
-    contact = _mutate_contact(store_user, existing["id"], _merge)
-    if fields.get("tags"):
-        from services.tags_service import register_tags
-
-        register_tags(store_user, fields["tags"])
-    return contact, False
-
-
 def search_contacts(store_user: str, query: str, limit: int = 20) -> list[dict]:
     q = (query or "").strip().lower()
     if not q:
@@ -1484,76 +1189,3 @@ def search_contacts(store_user: str, query: str, limit: int = 20) -> list[dict]:
 # ---------------------------------------------------------------------------
 # Follow-ups (for reminders)
 # ---------------------------------------------------------------------------
-
-
-def due_followups(store_user: str, on_or_before: str) -> list[dict]:
-    """Interactions whose follow_up date is due (<= on_or_before) and not done."""
-    out = []
-    for x in _list_interactions(store_user):
-        fu = x.get("follow_up")
-        if fu and not x.get("follow_up_done") and fu <= on_or_before:
-            out.append({"kind": "interaction", "item": x})
-    return out
-
-
-def run_followup_reminders() -> None:
-    """Nightly: notify each owner of due contact follow-ups (interactions).
-    Deduped per item per due date via `followup_notified_for`. Never raises."""
-    from datetime import date
-
-    from services import auth_service
-
-    today = date.today().isoformat()
-    stores: list[str] = [POOL_HOUSEHOLD]
-    for user in auth_service.list_users():
-        stores.append(user["name"])
-
-    for store_user in stores:
-        try:
-            due = due_followups(store_user, today)
-            if not due:
-                continue
-            recipients = _followup_recipients(store_user)
-            _mark_and_notify(store_user, due, recipients, today)
-        except Exception:  # pragma: no cover - defensive
-            import logging
-
-            logging.getLogger("logcore.contacts").exception("contacts follow-up sweep failed")
-
-
-def _followup_recipients(store_user: str) -> list[str]:
-    from services import auth_service
-
-    if is_pool(store_user):
-        return [u["name"] for u in auth_service.list_users() if u.get("role") == "admin"]
-    return [store_user]
-
-
-def _mark_and_notify(store_user, due, recipients, today) -> None:
-    from services.suggestions_service import notify_user
-
-    contacts = {c["id"]: c for c in list_contacts(store_user)}
-    ints = _list_interactions(store_user)
-    changed = False
-    for entry in due:
-        item = entry["item"]
-        if item.get("followup_notified_for") == item.get("follow_up"):
-            continue
-        contact = contacts.get(item.get("contact_id"))
-        cname = contact.get("name", "a contact") if contact else "a contact"
-        for name in recipients:
-            notify_user(
-                name,
-                "👥 Contact follow-up due",
-                f"Follow up with {cname} (due {item.get('follow_up')}).",
-                source="contacts",
-                action={
-                    "type": "open_contact",
-                    "contact_id": item.get("contact_id"),
-                },
-                url="/contacts",
-            )
-        item["followup_notified_for"] = item.get("follow_up")
-        changed = True
-    if changed:
-        _save_interactions(store_user, ints)

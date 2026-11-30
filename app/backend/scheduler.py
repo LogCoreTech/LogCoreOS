@@ -300,16 +300,6 @@ def job_home_reminders():
         logger.exception("home reminders failed")
 
 
-def job_contacts_followups():
-    """Notify owners of due CRM follow-ups (interactions + deals)."""
-    try:
-        from services.contacts_service import run_followup_reminders
-
-        run_followup_reminders()
-    except Exception:
-        logger.exception("contacts follow-up sweep failed")
-
-
 def _custom_job_id(user_name: str, suggestion_id: str) -> str:
     return f"custom__{user_name}__{suggestion_id}"
 
@@ -449,7 +439,6 @@ def start():
     )
     scheduler.add_job(job_simplefin_sync, _interval(hours=12), id="simplefin_periodic")
     scheduler.add_job(job_finance_nightly, _cron(hour=7, minute=30), id="finance_nightly")
-    scheduler.add_job(job_contacts_followups, _cron(hour=8, minute=0), id="contacts_followups")
     scheduler.add_job(job_people_reminders, _cron(hour=8, minute=5), id="people_reminders")
     scheduler.add_job(job_home_reminders, _cron(hour=8, minute=10), id="home_reminders")
     # What's-New catch-up: update.sh stamps installed_version.json only after the

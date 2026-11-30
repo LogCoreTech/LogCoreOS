@@ -18,22 +18,14 @@ import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
 import { useToast } from '../../../lib/toast'
 
-const TYPE_FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'person', label: 'People' },
-  { id: 'company', label: 'Companies' },
-]
-
 export default function Contacts() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
   const [items, setItems] = useState([])
-  const [fields, setFields] = useState([])
   const [loading, setLoading] = useState(true)
   const loadGeneration = useRef(0)
   const [search, setSearch] = useState('')
-  const [typeFilter, setTypeFilter] = useState('all')
   const [showArchived, setShowArchived] = useState(false)
   const [modal, setModal] = useState(null)      // { contact } for edit / {} for new
   const [detail, setDetail] = useState(null)    // contact being viewed
@@ -75,14 +67,10 @@ export default function Contacts() {
     const myGeneration = ++loadGeneration.current
     setLoading(true)
     try {
-      const [list, f] = await Promise.all([
-        contactsApi.list(showArchived),
-        contactsApi.fields().catch(() => []),
-      ])
+      const list = await contactsApi.list(showArchived)
       if (loadGeneration.current !== myGeneration) return
       const cleanList = Array.isArray(list) ? list : []
       setItems(cleanList)
-      setFields(Array.isArray(f) ? f : [])
       // Re-sync the open detail panel (if any) — load() previously only ever
       // touched `items`, so a contact left open in the detail view (presence
       // dot included) went stale forever until manually reopened. NOT a
@@ -146,8 +134,7 @@ export default function Contacts() {
   const matches = c => (!q ||
     (c.name || '').toLowerCase().includes(q) ||
     (c.emails || []).some(e => e.toLowerCase().includes(q)) ||
-    (c.tags || []).some(t => t.toLowerCase().includes(q))) &&
-    (typeFilter === 'all' || c.type === typeFilter)
+    (c.tags || []).some(t => t.toLowerCase().includes(q)))
 
   // The viewer's own self-contact is pinned to the top of THEIR OWN list only
   // (never shown pinned to anyone else) — see contacts_service.list_visible_contacts.
@@ -158,7 +145,7 @@ export default function Contacts() {
   // Eligible for bulk convert-to-pool: the viewer's own personal contacts
   // only — no `_owner` (not already pool, not shared-to-me from someone
   // else) and not a self-contact (already permanently pool). Independent of
-  // the current search/type filter — bulk convert operates over everything
+  // the current search — bulk convert operates over everything
   // eligible, not just what's currently visible on screen.
   const eligibleForConvert = items.filter(c => !c._owner && !c.self_of)
 
@@ -189,28 +176,6 @@ export default function Contacts() {
     setDetail(c)
   }
 
-  async function handleImport(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    try {
-      const preview = await contactsApi.csvPreview(file)
-      // Simple import: re-read full rows client-side then commit.
-      const text = await file.text()
-      const lines = text.split(/\r?\n/).filter(Boolean)
-      const headers = (preview.headers || []).map(h => h.trim())
-      const rows = lines.slice(1).map(line => {
-        const cells = line.split(',')
-        const row = {}
-        headers.forEach((h, i) => { row[h] = (cells[i] || '').trim() })
-        return row
-      })
-      const res = await contactsApi.csvCommit(rows)
-      toast.success(`Imported ${res.created}, skipped ${res.skipped}`)
-      load()
-    } catch (err) { toast.error(err.message || 'Import failed') }
-    e.target.value = ''
-  }
-
   const pull = usePullToRefresh(load)
 
   return (
@@ -231,17 +196,13 @@ export default function Contacts() {
               🏠 Share with family ({eligibleForConvert.length})
             </button>
           )}
-          <label className="btn-ghost text-sm cursor-pointer">Import
-            <input type="file" accept=".csv" className="hidden" onChange={handleImport} />
-          </label>
-          <button onClick={() => contactsApi.exportCsv()} className="btn-ghost text-sm">Export</button>
           <button onClick={() => setModal({})} className="btn-primary">＋ New</button>
         </div>
       </div>
 
       <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
-        Your people & organizations — family, friends, neighbors, and the services you use. Track details,
-        and conversations; Finance links a contact to their money.
+        Your family&apos;s address book: family, friends, neighbors and the people you rely on. Finance links a
+        contact to their money.
       </p>
 
       <BulkActionBar
@@ -253,16 +214,6 @@ export default function Contacts() {
       />
 
       <input className="input" placeholder="Search name, email, tag…" value={search} onChange={e => setSearch(e.target.value)} />
-
-      <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 w-fit">
-        {TYPE_FILTERS.map(f => (
-          <button key={f.id} onClick={() => setTypeFilter(f.id)}
-            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              typeFilter === f.id ? 'bg-white dark:bg-charcoal-600 shadow-sm' : 'text-charcoal-500'}`}>
-            {f.label}
-          </button>
-        ))}
-      </div>
 
       {loading && items.length === 0 ? (
         <div className="space-y-2">{[1, 2, 3].map(i => <div key={i} className="h-16 card animate-pulse" />)}</div>
@@ -334,7 +285,7 @@ export default function Contacts() {
       {confirmBulkDelete && (
         <ConfirmDialog
           title="Delete selected contacts?"
-          message={`${bulkSelect.count} contact${bulkSelect.count === 1 ? '' : 's'} will be moved to Trash and can be restored within 30 days. Interactions logged on ${bulkSelect.count === 1 ? 'it' : 'them'} will be permanently deleted and can't be recovered.`}
+          message={`${bulkSelect.count} contact${bulkSelect.count === 1 ? '' : 's'} will be moved to Trash and can be restored within 30 days.`}
           danger
           confirmLabel="Delete"
           onConfirm={handleBulkDelete}
@@ -345,7 +296,6 @@ export default function Contacts() {
       {modal && (
         <ContactModal
           contact={modal.contact}
-          fields={fields}
           user={user}
           onClose={() => setModal(null)}
           onSaved={saved => { setModal(null); load(); if (detail) setDetail(saved) }}
@@ -365,7 +315,6 @@ export default function Contacts() {
       {detail && (
         <ContactDetail
           contact={detail}
-          fields={fields}
           user={user}
           onClose={() => setDetail(null)}
           onEdit={() => { setModal({ contact: detail }); setDetail(null) }}
@@ -412,7 +361,7 @@ function ContactRow({ contact: c, user, onOpen, selectable, selectActive, select
           </p>
         </div>
       </button>
-      {c._owner && <span className="badge bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 shrink-0">{c._owner}</span>}
+      {c._owner && <span className="badge bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 shrink-0">{c._owner === 'household' ? '🏠 Family' : c._owner}</span>}
     </div>
   )
 }

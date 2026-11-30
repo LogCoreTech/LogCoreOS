@@ -67,7 +67,7 @@ export default function BulkConvertContactsModal({ contacts, onClose, onDone }) 
           {contacts.map(c => (
             <label key={c.id} className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-charcoal-50 dark:hover:bg-charcoal-800">
               <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
-              <span className="truncate">{c.type === 'company' ? '🏢' : '🧑'} {c.name}</span>
+              <span className="truncate">🧑 {c.name}</span>
             </label>
           ))}
         </div>

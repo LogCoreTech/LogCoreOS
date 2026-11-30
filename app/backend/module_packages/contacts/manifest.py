@@ -6,26 +6,13 @@ Second of the three largest, most structurally complex remaining modules
 the sidecar-share-index pattern (proven by Notes) and the locked-module
 pattern (proven by Tasks/Chat/Dashboards) were both already battle-tested.
 
-module_packages/contacts/backend/router.py (1476 lines) was later split by
-concern, mirroring module_packages/finance/backend/router.py's own
-router.py/router_banking.py/router_planning.py/router_sharing.py/
-router_transfers.py split exactly: router.py keeps core
-contact CRUD, self-contact/profile, custom fields, CSV
-import/export, photo, and the finance cross-module read; router_interactions.py
-holds interactions (it was router_deals.py until the 2026-11-15 family-only
-conversion removed the deals pipeline); router_sharing.py holds access/sharing
-(including the member/role pickers, matching where Finance's own split put
-those same two picker endpoints) and the leave/respond-share handshake;
-router_automation.py holds the X-Automation-Token-gated n8n API.
-`ModuleManifest.get_router()` only supports returning ONE router, so
-`_get_router()` below composes all four. Unlike Finance's own _get_router()
-(a fresh APIRouter with all six of its files include_router()'d into it),
-Contacts' core router.py itself has to BE the combined router — it keeps
-list_contacts/create_contact at bare "" paths (relying entirely on the
-mount prefix), and FastAPI's include_router() refuses to merge a "" route
-into a router mounted with no prefix of its own ("Prefix and path cannot be
-both empty"); only router_interactions.py/router_sharing.py/router_automation.py
-(none of which has a "" route) get include_router()'d into it. Unlike
+The family rework (2026-11-30) removed the business parts: company
+contacts with their locations and hours, career history, custom fields (and
+the number-field Goals metric that read them), CSV import/export, and the
+interactions log with its follow-up reminders. A logged interaction became a
+dated note on the person's profile page (services/profiles_service.py) and an
+open follow-up a task, through the importer's `contacts_cleanup` family.
+router.py is the one router left. Unlike
 Finance (which has genuinely distinct per-file OpenAPI tags going back to
 before its own conversion), every Contacts endpoint always shared one
 single "contacts" tag, applied instance-wide via this manifest's own
@@ -53,11 +40,10 @@ conversion, with more dependents than most:
   directly — Profile is a generic concept independent of Contacts' module
   state, so these two tools stay core rather than moving into this
   package's own agent_tools.py (see that file's own docstring).
-- services/profile_service.py, dashboard_blocks/_actions.py,
-  dashboard_blocks/_custom_fields.py, finance_service.py all call it too.
+- services/profile_service.py, services/profiles_service.py,
+  dashboard_blocks/_actions.py and finance_service.py all call it too.
 - routers/auth.py (registration self-contact linking), routers/setup.py
-  (initial setup), migrations/runner.py, scheduler.py
-  (run_followup_reminders), and main.py's _warm_share_index() (which
+  (initial setup), migrations/runner.py, and main.py's _warm_share_index() (which
   unconditionally rebuilds contacts_index at every boot, same as
   assets/finance/notes) all depend on it directly.
 - routers/auth.py's DeletionDecision.module Literal already lists
@@ -70,15 +56,8 @@ Contacts' own and move into this package's dashboard_block.py, gated
 module="contacts" — as does linked_assets (a contact's reverse lookup of
 assets referencing it via a `contact`-type field, distinct from Assets'
 own `linked_contact` block, which is the asset->contact forward
-direction). A FOURTH contact-adjacent block, custom_fields, does NOT move
-here — it genuinely reads from either contacts_service OR assets_service
-depending on which config field is set (record_ref_fields declares both
-contact_id and asset_id), the same "spans more than one module, owned by
-none" shape as dashboard_blocks/_actions.py's nav_button/status_button.
-It stays in core dashboard_blocks/_custom_fields.py (split out of the old
-_contacts.py as part of this conversion), ungated by module=, rather than
-becoming exclusively Contacts-owned by virtue of which package file it
-happened to live in before this move.
+direction). The custom_fields block that once sat beside them was removed
+with custom fields in the family rework (2026-11-30).
 
 Two admin-gated-but-not-module-gated endpoints were found during this
 conversion's own research, matching the shape (not the fix) of Assets'
@@ -109,7 +88,7 @@ protect (list_brain_files/search_brain are hardcoded to *.md only
 regardless), but honest about what this module owns.
 
 The 5 AI agent tools (list_contacts/get_contact/create_contact/
-update_contact/log_interaction) lived unfiltered in
+update_contact; log_interaction until 2026-11-30) lived unfiltered in
 agent_service.py's static _USER_TOOLS list before this — the same
 enforcement-gap shape Chat's/Notes'/Dashboards'/Assets' own conversions
 each found and closed in their turn. No admin-only Contacts tool exists
@@ -155,41 +134,6 @@ _START_VALUE_FIELD = {
 }
 
 
-def _resolve_number_field(config: dict, user: dict) -> dict:
-    """Goals metric provider (2026-08-28) — a number-type custom field's
-    current value vs. a target_value, defaulting to the caller's own
-    self-contact when no contact_id is given (this is what "track a health
-    metric on my own profile" turned out to mean — Contacts already has the
-    number-type custom field this needs, no new field system required).
-    Never raises, same contract as every MetricProviderSpec.resolve."""
-    from module_registry import directional_pct
-    from services import contacts_service
-
-    contact_id = config.get("contact_id")
-    viewer = user.get("name", "")
-    if contact_id:
-        found = contacts_service.find_contact(
-            viewer, user.get("role", "member"), user.get("role") == "admin", contact_id
-        )
-        if found is None:
-            return {"current": 0, "target": None, "pct": 0}
-        _store_user, contact, _access = found
-    else:
-        contact = contacts_service.get_self_contact(viewer)
-        if contact is None:
-            return {"current": 0, "target": None, "pct": 0}
-
-    field_key = config.get("field_key")
-    target = config.get("target_value")
-    current = (contact.get("custom") or {}).get(field_key)
-    if not isinstance(current, (int, float)):
-        return {"current": 0, "target": target, "pct": 0}
-    pct = directional_pct(
-        current, target, config.get("direction", "increase"), config.get("start_value")
-    )
-    return {"current": current, "target": target, "pct": pct}
-
-
 def _resolve_weight(config: dict, user: dict) -> dict:
     """Goals metric provider (2026-08-29, owner ask: "the metrics for users
     personal contact data needs to be accessible for their personal goals...
@@ -223,7 +167,6 @@ def _get_router():
     from fastapi import APIRouter
 
     from module_packages.contacts.backend import router as _core
-    from module_packages.contacts.backend import router_interactions as _interactions
 
     # Unlike Finance's own six files, Contacts' core router.py keeps
     # list_contacts ("") and create_contact ("") at the router's own root —
@@ -244,7 +187,6 @@ def _get_router():
     # routes each time.
     combined = APIRouter()
     combined.routes.extend(_core.router.routes)
-    combined.include_router(_interactions.router)
     return combined
 
 
@@ -316,7 +258,7 @@ def _on_new_user(brain: Path, user_name: str) -> None:
 MODULE = ModuleManifest(
     id="contacts",
     display_name="Contacts",
-    description="Your address book — contacts, interactions, and your own Profile.",
+    description="The family address book: people, birthdays, family links, each person's profile page, and your own Profile.",
     icon="👥",  # matches constants.js's existing nav icon and help_section's own pre-existing icon
     version="1.0.0",
     router_prefix="/api/v1/contacts",
@@ -329,29 +271,13 @@ MODULE = ModuleManifest(
         "get_contact",
         "create_contact",
         "update_contact",
-        "log_interaction",
+        "person_profile_read",
+        "person_note_add",
     ],
-    read_only_agent_tools=["list_contacts", "get_contact"],
+    read_only_agent_tools=["list_contacts", "get_contact", "person_profile_read"],
     owned_block_types=["contacts_list"],
     owned_trash_types=["contact"],
     owned_metric_providers=[
-        MetricProviderSpec(
-            key="number_field",
-            label="Contacts: Number Field",
-            config_schema=[
-                {
-                    "key": "contact_id",
-                    "label": "Contact (leave blank for your own profile)",
-                    "kind": "contact",
-                    "optional": True,
-                },
-                {"key": "field_key", "label": "Field", "kind": "contactNumberField"},
-                _DIRECTION_FIELD,
-                _START_VALUE_FIELD,
-                {"key": "target_value", "label": "Target value", "kind": "number"},
-            ],
-            resolve=_resolve_number_field,
-        ),
         MetricProviderSpec(
             key="weight",
             label="Contacts: My Weight",
@@ -376,30 +302,23 @@ MODULE = ModuleManifest(
         "id": "contacts",
         "icon": "👥",
         "title": "Contacts",
-        "blurb": "Your address book. The Contact is the canonical person or company that Finance payees link back to — and every user's own Profile is now a Contact too.",
+        "blurb": "The family address book: the people in your life, their birthdays and anniversaries, how they're related to you, and a profile page for each where you (and the AI) keep what's worth remembering. Your own Profile is a contact too.",
         "howto": [
-            "Add a contact with emails, phones (with country code and extension), tags, and any admin-defined custom fields — it's shared with your household by default, with a \"keep this personal\" option if you'd rather it stay just yours.",
-            'Your own Profile lives here as a self-contact, pinned to the top of your Contacts list labeled "ME" — visible to your whole household, and it opens as a full page since there\'s a lot more on it than a typical contact.',
-            "Upload a photo for any contact — it replaces the default icon at the top of the card.",
-            'Build a work history under Career — add a role, then "Archive this role & start a new one" when it ends, keeping past roles on record like a resume. You can also add a past role directly with its own start and end dates, or edit one later — past roles list with the most recent one first.',
-            "Filter the list to just people or just companies.",
-            "The list sorts alphabetically by name — jump straight to a letter with the A-Z strip beside it.",
-            "Tag a contact as a company and its editor switches to company fields — Locations (one or more addresses) and Hours (open/close per day) instead of personal fields like gender or career.",
-            "Log interactions (calls, emails, meetings, notes) to keep a timeline for each contact.",
-            "Set a follow-up date on an interaction to get reminded.",
-            "Link two contacts as affiliated (family, a company and its people, etc.) — the link shows on both contacts' cards.",
-            'Share contacts like finance books — "contribute" lets someone log interactions without editing the core record.',
-            "Delete a contact from its edit screen — your own contacts anytime, a shared household contact only if you're an admin.",
-            "Convert a personal contact into a shared household contact from its edit screen — or convert several at once from the → Household button in the Contacts page toolbar, which only shows up when you have contacts eligible to convert.",
-            "Add Core Values as individual pills, one at a time, instead of typing them all into one field.",
-            'On your own profile, each of the Personal, Address, Career, Family, Values & Principles, and Priorities sections has a "Hide from others" toggle right next to its heading — turn one on and your household stops seeing that section, while you still see everything yourself.',
+            "Add a person with phones, emails, address, birthday, anniversary and who they are to you (spouse, child, grandparent, friend, doctor...). New contacts are Family (everyone sees them) unless you keep one as Mine.",
+            "Each person has a profile page: write anything worth keeping there, or add a quick dated note (a clothing size, an allergy, what you talked about). The AI can read it and add notes when you ask.",
+            'Your own Profile lives here as a self-contact, pinned to the top of your Contacts list labeled "ME". It opens as a full page since there\'s a lot more on it than a typical contact.',
+            "You get a reminder the morning of a birthday or anniversary.",
+            "Upload a photo for any contact; it replaces the default icon at the top of the card.",
+            "The list sorts alphabetically by name; jump straight to a letter with the A-Z strip beside it.",
+            "Link two contacts (family, for example); the link shows on both cards.",
+            "Move one of your own contacts to Family from its edit screen, or several at once with the Family button in the Contacts toolbar.",
+            'On your own profile, each of the Personal, Address, Family, Values & Principles, and Priorities sections has a "Hide from others" toggle next to its heading.',
         ],
         "tips": [
             "Link a payee to a contact to see all your spending at and income from them in one place.",
-            "Health, finances, and AI-preference fields on your own profile are always private — never visible to anyone you share your contact with, no matter what access level you grant.",
-            "Nobody but you can ever be granted edit access to your own contact, even if you share it — others can only get read or contribute access.",
-            "A green or red dot on a household member's own contact shows whether they're currently online — click their photo to see exactly how long ago they were last seen.",
-            "The section-hiding toggles on your own profile are only ever settable by you — nobody with access to your contact, even at edit level, can turn one on or off.",
+            "Health, finances, and AI-preference fields on your own profile are always private: nobody else sees them.",
+            "The profile page of someone with their own account is read only by them and by Parents.",
+            "A green or red dot on a family member's own contact shows whether they're online; click their photo to see when they were last seen.",
         ],
         "modules": ["contacts"],
     },

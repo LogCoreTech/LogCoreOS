@@ -18,8 +18,8 @@ TOOL_SCHEMAS = [
     {
         "name": "list_contacts",
         "description": (
-            "List CRM contacts visible to you (own + shared + pool). "
-            "Use `query` to search by name/email/tag. Returns id, name, type, emails, tags, status."
+            "List people in the address book you can see (yours and the family's). "
+            "Use `query` to search by name/email/tag. Returns id, name, relationship, emails, tags."
         ),
         "input_schema": {
             "type": "object",
@@ -29,7 +29,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "get_contact",
-        "description": "Get one contact's full detail plus its interactions, by contact id.",
+        "description": "Get one person's address-book details by contact id (their profile page is person_profile_read).",
         "input_schema": {
             "type": "object",
             "properties": {"contact_id": {"type": "string"}},
@@ -39,15 +39,14 @@ TOOL_SCHEMAS = [
     {
         "name": "create_contact",
         "description": (
-            "Create a CRM contact. ALWAYS check for an existing match first — this tool "
-            "auto-searches by name/email and returns the existing contact instead of creating a "
-            "duplicate. Provide name (required), optional type (person|company), emails, phones, tags, notes."
+            "Add a person to the address book. This tool first looks for an existing match by "
+            "name/email and returns it instead of making a duplicate. Provide name (required), "
+            "optional emails, phones, tags, notes."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string"},
-                "type": {"type": "string", "enum": ["person", "company"]},
                 "emails": {"type": "array", "items": {"type": "string"}},
                 "phones": {"type": "array", "items": {"type": "string"}},
                 "tags": {"type": "array", "items": {"type": "string"}},
@@ -58,7 +57,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "update_contact",
-        "description": "Update fields on an existing contact by id (name, emails, phones, tags, status, notes).",
+        "description": "Update fields on an existing contact by id (name, emails, phones, tags, notes, birthday, anniversary, relationship).",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -69,20 +68,31 @@ TOOL_SCHEMAS = [
         },
     },
     {
-        "name": "log_interaction",
+        "name": "person_profile_read",
         "description": (
-            "Log an interaction with a contact (call/email/meeting/text/note) with a summary and "
-            "optional follow_up date (YYYY-MM-DD)."
+            "Read a person's profile page: what the family knows about them, written as markdown "
+            "with dated notes. Use it before answering questions about someone."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"contact_id": {"type": "string"}},
+            "required": ["contact_id"],
+        },
+    },
+    {
+        "name": "person_note_add",
+        "description": (
+            "Add one short dated note to a person's profile page (a fact worth keeping: a "
+            "preference, a size, an allergy, what was talked about). Not for passing chatter."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "contact_id": {"type": "string"},
-                "type": {"type": "string", "enum": ["call", "email", "meeting", "text", "note"]},
-                "summary": {"type": "string"},
-                "follow_up": {"type": "string"},
+                "text": {"type": "string"},
+                "date": {"type": "string", "description": "YYYY-MM-DD, default today"},
             },
-            "required": ["contact_id", "summary"],
+            "required": ["contact_id", "text"],
         },
     },
 ]
@@ -108,10 +118,9 @@ def execute(name: str, inputs: dict, user: dict):
             {
                 "id": c["id"],
                 "name": c.get("name"),
-                "type": c.get("type"),
+                "relationship": c.get("relationship"),
                 "emails": c.get("emails", []),
                 "tags": c.get("tags", []),
-                "status": c.get("status", ""),
             }
             for c in out[:100]
         ]
@@ -127,11 +136,7 @@ def execute(name: str, inputs: dict, user: dict):
         )
         if not found:
             return {"error": "Contact not found"}
-        store_user, contact, _access = found
-        return {
-            "contact": contact,
-            "interactions": contacts_service.list_interactions(store_user, contact["id"]),
-        }
+        return {"contact": found[1]}
 
     if name == "create_contact":
         from services import contacts_service
@@ -171,23 +176,20 @@ def execute(name: str, inputs: dict, user: dict):
         )
         return {"updated": bool(updated)}
 
-    if name == "log_interaction":
-        from services import contacts_service
+    if name in ("person_profile_read", "person_note_add"):
+        from services import profiles_service
 
-        found = contacts_service.find_contact(
-            user["name"],
-            user.get("feature_role", "member"),
-            user.get("role") == "admin",
-            inputs["contact_id"],
-        )
-        if not found:
-            return {"error": "Contact not found"}
-        store_user, contact, access = found
-        if access not in ("edit", "contribute"):
-            return {"error": "You don't have access to add to this contact"}
-        item = contacts_service.add_interaction(
-            store_user, inputs["contact_id"], inputs, created_by=user["name"]
-        )
-        return {"logged": True, "interaction_id": item["id"]}
+        try:
+            if name == "person_profile_read":
+                page = profiles_service.read(user, inputs["contact_id"])
+                return {"name": page["name"], "content": page["content"] or "(empty page)"}
+            profiles_service.add_note(
+                user, inputs["contact_id"], inputs.get("text", ""), inputs.get("date")
+            )
+            return {"added": True}
+        except profiles_service.ProfileError as exc:
+            return {"error": exc.detail}
+        except ValueError as exc:
+            return {"error": str(exc)}
 
     return None

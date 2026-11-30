@@ -1,9 +1,8 @@
 """Tests for contacts/backend/trash_handlers.py — the per-module side of the
 trash registry contract (see services/trash_service.py's module docstring
-and module_registry.py's trash_dispatch()/owned_trash_types). Contacts is
-the first module where a sub-record (interactions) deliberately stays
-hard-deleted — only snapshotted for a restore-time warning, never brought
-back."""
+and module_registry.py's trash_dispatch()/owned_trash_types). An entry
+trashed before the family rework may carry the old interactions log; a
+restore turns it into notes on the person's profile page."""
 
 import sys
 from pathlib import Path
@@ -15,13 +14,7 @@ import pytest
 from module_packages.contacts.backend import trash_handlers
 from module_packages.contacts.manifest import MODULE
 from services import auth_service, mod_store_service
-from services.contacts_service import (
-    add_interaction,
-    create_contact,
-    delete_contact,
-    get_contact,
-    list_contacts,
-)
+from services.contacts_service import create_contact, delete_contact, get_contact, list_contacts
 
 USER = "TestUser"
 
@@ -45,17 +38,6 @@ def test_describe_plain_contact_no_sub_records():
     assert subtitle == "Contacts"
 
 
-def test_describe_warns_about_unrestorable_sub_records():
-    payload = {
-        "name": "Jane Doe",
-        "_trashed_interactions": [{"id": "i1"}],
-    }
-    title, subtitle = trash_handlers.describe("contact", payload)
-    assert title == "Jane Doe"
-    assert "1 interaction" in subtitle
-    assert "not restorable" in subtitle
-
-
 def test_restore_reinserts_contact(user_brain):
     contact = create_contact(USER, {"name": "Jane Doe"}, created_by=USER)
 
@@ -72,20 +54,22 @@ def test_restore_reinserts_contact(user_brain):
     assert get_contact(USER, contact["id"]) is not None
 
 
-def test_restore_warns_when_interactions_were_lost(user_brain):
-    contact = create_contact(USER, {"name": "Jane Doe"}, created_by=USER)
-    add_interaction(USER, contact["id"], {"summary": "Called"}, created_by=USER)
+def test_restore_of_an_old_entry_turns_its_interactions_into_page_notes(user_brain):
+    from services import profiles_service
 
-    delete_contact(USER, contact["id"], deleted_by=USER)
-
-    from services import trash_service
-
-    entries = trash_service.list_trash_for_user({"name": USER, "disabled_modules": []})
-    entry = next(e for e in entries if e["original_id"] == contact["id"])
-
+    contact = {"id": "c-old", "name": "Jane Doe"}
+    entry = {
+        "payload": {
+            **contact,
+            "_trashed_interactions": [
+                {"id": "i1", "summary": "Called", "type": "call", "date": "2026-01-03"}
+            ],
+        }
+    }
     restored = trash_handlers.restore(USER, entry)
-    assert "_warning" in restored
-    assert "could not be restored" in restored["_warning"]
+    assert "_trashed_interactions" not in restored
+    page = profiles_service.page_file(USER, "c-old").read_text()
+    assert "- 2026-01-03: (call) Called" in page
 
 
 def test_restore_conflict_raises_when_id_already_present(user_brain):

@@ -154,7 +154,7 @@ def _read(path: Path) -> str:
 
 
 def reconcile_store(store: str, brain: Path | None = None) -> dict[str, int]:
-    """Make the index match one person's Notes and Journal folders."""
+    """Make the index match one person's Notes, Journal, Library, memory and People pages."""
     root = (brain or brain_path()) / "USERS" / store
     counts = {"indexed": 0, "removed": 0}
 
@@ -211,6 +211,13 @@ def reconcile_store(store: str, brain: Path | None = None) -> dict[str, int]:
 
     memory = {name[:-3]: root / name for name in MEMORY_FILES if (root / name).is_file()}
     _sync("memory", memory, index_memory)
+
+    from services import profiles_service
+
+    for key, value in profiles_service.reconcile_store(
+        store, root, documents.rows(store, ("profile",))
+    ).items():
+        counts[key] += value
     return counts
 
 

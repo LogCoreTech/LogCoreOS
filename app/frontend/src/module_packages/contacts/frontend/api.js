@@ -1,9 +1,7 @@
-// Contacts' API client — built on the shared request/get/post/patch/del
-// helpers (and BASE, for the hand-rolled multipart/blob/CSV-download
-// fetches requestFile()/requestBlob()/headers() in core lib/api.js don't
-// export) exported from the core lib/api.js, not a reimplementation of
-// fetch/credentials/header logic per module. Mirrors automations'/assets'
-// own hand-rolled-multipart precedent.
+// Contacts' API client — built on the shared request/get/post/put/patch/del
+// helpers (and BASE, for the hand-rolled multipart upload and photo blob
+// fetches that core lib/api.js doesn't export) from the core lib/api.js, not a
+// reimplementation of fetch/credentials/header logic per module.
 import { BASE, get, post, put, patch, del } from '../../../lib/api'
 
 function headers(extra = {}) {
@@ -54,26 +52,13 @@ export const contacts = {
   bulkDelete:   (ids)               => post('/contacts/bulk-delete', { ids }),
   archive:      (id)                => post(`/contacts/${id}/archive`, {}),
   unarchive:    (id)                => post(`/contacts/${id}/unarchive`, {}),
+  // Share a personal contact (or several) with the family.
   convert:      (id)                => post(`/contacts/${id}/convert`, {}),
   convertBulk:  (contactIds = null) => post('/contacts/convert-bulk', { contact_ids: contactIds }),
-  interactions: (id)                => get(`/contacts/${id}/interactions`),
-  addInteraction:    (id, data)     => post(`/contacts/${id}/interactions`, data),
-  updateInteraction: (id, iid, data) => patch(`/contacts/${id}/interactions/${iid}`, data),
-  removeInteraction: (id, iid)      => del(`/contacts/${id}/interactions/${iid}`),
   finance:      (id)                => get(`/contacts/${id}/finance`),
-  fields:       ()                  => get('/contacts/fields'),
-  setFields:    (fields)            => put('/contacts/fields', { fields }),
-  csvPreview:   (file)              => uploadFile('/contacts/import/csv', file),
-  csvCommit:    (rows)              => post('/contacts/import/csv/commit', { rows }),
-  exportCsv:    async () => {
-    const res = await fetch(`${BASE}/contacts/export/csv`, { credentials: 'include', headers: headers() })
-    if (!res.ok) throw new Error('Export failed')
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'contacts.csv'
-    a.click()
-    URL.revokeObjectURL(url)
-  },
+  // The person's profile page (markdown): {contact_id, name, content, can_edit}.
+  // 404 when this viewer may not read it.
+  profile:        (id)               => get(`/contacts/${id}/profile`),
+  saveProfile:    (id, content)      => put(`/contacts/${id}/profile`, { content }),
+  addProfileNote: (id, text, date)   => post(`/contacts/${id}/profile/notes`, date ? { text, date } : { text }),
 }

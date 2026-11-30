@@ -145,7 +145,7 @@ def test_metric_provider_registry_discovers_finance_and_contacts(brain):
 
     providers = metric_providers()
     assert "finance:budget_pct" in providers
-    assert "contacts:number_field" in providers
+    assert "contacts:weight" in providers
 
 
 def test_metric_provider_absent_when_owning_module_not_installed(brain):

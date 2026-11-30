@@ -1,10 +1,5 @@
 """Contact blocks — Contacts List.
-Reuses contacts_service.find_contact — the SAME gate the Contacts router uses.
-
-The fourth contact-adjacent block, Custom Fields, does NOT live here — it
-is registered alongside the other cross-module action blocks. It stays in core dashboard_blocks/_custom_fields.py,
-ungated by module=, rather than becoming exclusively Contacts-owned by
-virtue of which package file it happens to live in."""
+Reuses contacts_service.find_contact — the SAME gate the Contacts router uses."""
 
 from services import contacts_service
 from services.dashboard_blocks.registry import (

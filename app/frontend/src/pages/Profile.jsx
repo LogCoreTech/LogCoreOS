@@ -15,7 +15,6 @@ export default function Profile() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [contact, setContact] = useState(null)
-  const [fields, setFields] = useState([])
   const [mode, setMode] = useState('view')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -23,14 +22,8 @@ export default function Profile() {
   useEffect(() => {
     setLoading(true)
     setError('')
-    Promise.all([
-      contactsApi.me(),
-      contactsApi.fields().catch(() => []),
-    ])
-      .then(([me, f]) => {
-        setContact(me)
-        setFields(Array.isArray(f) ? f : [])
-      })
+    contactsApi.me()
+      .then(setContact)
       .catch(() => setError('Could not load profile.'))
       .finally(() => setLoading(false))
   }, [])
@@ -50,7 +43,6 @@ export default function Profile() {
   return mode === 'edit' ? (
     <ContactModal
       contact={contact}
-      fields={fields}
       user={user}
       fullPage
       onClose={() => setMode('view')}
@@ -59,7 +51,6 @@ export default function Profile() {
   ) : (
     <ContactDetail
       contact={contact}
-      fields={fields}
       user={user}
       fullPage
       onClose={() => navigate('/settings')}

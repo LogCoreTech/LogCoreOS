@@ -48,6 +48,9 @@ _BLOCK_RENAMES = {
     "household_goals": "family_goals",
 }
 _PATH_RENAMES = {"/household": "/family"}
+# Block types whose module part was removed in the family rework: dropped on
+# the way in (a dashboard holding an unknown block type can't be saved).
+_REMOVED_BLOCKS = {"custom_fields"}
 
 
 def _rename_modules(ids) -> list:
@@ -64,6 +67,8 @@ def _rename_in_blocks(blocks) -> list:
     out = []
     for block in blocks if isinstance(blocks, list) else []:
         if isinstance(block, dict):
+            if block.get("type") in _REMOVED_BLOCKS:
+                continue
             block = dict(block)
             block["type"] = _BLOCK_RENAMES.get(block.get("type"), block.get("type"))
             config = block.get("config")
@@ -623,6 +628,44 @@ def _import_finance(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_contacts_cleanup(brain: Path) -> dict[str, int]:
+    """The interactions log and its follow-ups were removed (family rework 5c).
+    Each logged interaction becomes a dated note on that person's profile page;
+    a follow-up not yet done becomes a task due that day, in the same store
+    (a family contact's follow-up becomes a family task). The old rows stay in
+    `contact_interactions`, untouched. Interactions whose contact is gone are
+    only counted."""
+    from services import profiles_service, task_service
+    from services.store.contacts import CONTACTS, INTERACTIONS
+
+    counts = {"notes": 0, "tasks": 0, "orphaned": 0}
+    for store in _stores(brain):
+        items = INTERACTIONS.items(store)
+        if not items:
+            continue
+        contacts = {c["id"]: c for c in CONTACTS.items(store)}
+        for item in sorted(items, key=lambda x: (x.get("date") or "", x.get("created_at") or "")):
+            contact = contacts.get(item.get("contact_id"))
+            if contact is None:
+                counts["orphaned"] += 1
+                continue
+            when, text = profiles_service.interaction_note(item)
+            profiles_service.add_note_in_store(store, contact, text, when)
+            counts["notes"] += 1
+            if item.get("follow_up") and not item.get("follow_up_done"):
+                task_service.add_task(
+                    store,
+                    {
+                        "title": f"Follow up with {contact.get('name') or 'someone'}",
+                        "due_date": item["follow_up"],
+                        "notes": (item.get("summary") or "").strip() or None,
+                        "created_by": item.get("created_by") or contact.get("created_by") or "",
+                    },
+                )
+                counts["tasks"] += 1
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
@@ -638,6 +681,7 @@ FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("contacts", _import_contacts),
     ("homes", _import_homes),
     ("finance", _import_finance),
+    ("contacts_cleanup", _import_contacts_cleanup),
 ]
 
 

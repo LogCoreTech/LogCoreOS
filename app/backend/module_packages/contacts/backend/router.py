@@ -1,28 +1,22 @@
-"""Contacts (CRM) module — core: contact CRUD, self-contact/profile,
-read-only custom field definitions, CSV import/export, per-contact photo, and the
-cross-module finance summary. Interactions live in router_interactions.py,
-access/sharing (including the member/role pickers) in router_sharing.py, and
-the write-focused n8n automation API in router_automation.py —
-module_packages/contacts/manifest.py's `_get_router()` composes all four into
-one router, mirroring module_packages/finance/backend/router.py's own split
-exactly.
+"""Contacts — the family address book: contact CRUD, the self-contact
+(Profile), family links, each person's profile page, photos, and the
+cross-module finance summary. module_packages/contacts/manifest.py's
+`_get_router()` serves this router.
 
 Access is resolved server-side via contacts_service.find_contact(); the
-frontend never decides it. contribute = log interactions
-only (never edit core fields / delete / reshare) — enforced here and in
-router_interactions.py.
+frontend never decides it. The business parts (company contacts, career,
+custom fields, CSV, the interactions log and follow-ups) were removed in the
+family rework, 2026-11-30.
 """
 
-import csv
-import io
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from routers.auth import get_current_user, require_admin, require_module
-from services import auth_service, contacts_service
+from services import contacts_service
 from services.file_service import contact_photo_path
 from services.rate_limiter import rate_limit
 
@@ -67,16 +61,9 @@ def _require_edit(access: str) -> None:
         raise HTTPException(status_code=403, detail="You don't have edit access to this contact.")
 
 
-def _require_contribute(access: str) -> None:
-    if access not in ("edit", "contribute"):
-        raise HTTPException(status_code=403, detail="You can't add to this contact.")
-
-
 # Profile fields merged in from the retired Profile module. "Basic" fields are
 # just like any other Contact field (shareable); private ones are stripped for
 # any non-owner viewer at the service layer regardless of what's set here.
-# employer/industry/education/years_experience/skills now live inside
-# career_history entries, not as flat fields — see contacts_service.py.
 _PROFILE_BASIC_FIELDS = [
     "pronouns",
     "city",
@@ -121,17 +108,15 @@ _PROFILE_PRIVATE_FIELDS = [
 
 
 class ContactCreate(BaseModel):
-    type: str = Field(default="person", pattern="^(person|company)$")
+    type: str | None = None  # ignored: every contact is a person
     name: str = Field(..., min_length=1, max_length=200)
     emails: list[str] | None = None
     phones: list[dict] | None = None
     address: str | None = None
-    company_id: str | None = None
     tags: list[str] | None = None
     birthday: str | None = None
     status: str | None = None
     notes: str | None = None
-    custom: dict | None = None
     # Defaults True (2026-08-17) — a new contact is visible to the whole
     # household pool by default; "make personal" (pool=false) is the
     # explicit opt-out, not the other way around. No longer admin-gated —
@@ -150,9 +135,6 @@ class ContactCreate(BaseModel):
     core_values: list[str] | None = Field(default=None, max_length=30)
     key_constraints: str | None = None
     priority_order: list[str] | dict | None = None
-    career_history: list[dict] | None = None
-    locations: list[dict] | None = None
-    hours: list[dict] | None = None
     # Profile-merge fields — private (never leave the owner's own view)
     wake_weekday: str | None = None
     wake_weekend: str | None = None
@@ -178,17 +160,15 @@ class ContactCreate(BaseModel):
 
 
 class ContactUpdate(BaseModel):
-    type: str | None = Field(default=None, pattern="^(person|company)$")
+    type: str | None = None  # ignored: every contact is a person
     name: str | None = Field(default=None, min_length=1, max_length=200)
     emails: list[str] | None = None
     phones: list[dict] | None = None
     address: str | None = None
-    company_id: str | None = None
     tags: list[str] | None = None
     birthday: str | None = None
     status: str | None = None
     notes: str | None = None
-    custom: dict | None = None
     pronouns: str | None = None
     city: str | None = None
     state: str | None = None
@@ -201,9 +181,6 @@ class ContactUpdate(BaseModel):
     core_values: list[str] | None = Field(default=None, max_length=30)
     key_constraints: str | None = None
     priority_order: list[str] | dict | None = None
-    career_history: list[dict] | None = None
-    locations: list[dict] | None = None
-    hours: list[dict] | None = None
     # Self-contact-only, owner-toggleable (2026-08-18) — enforcement (only
     # the owner can ever change this) lives in contacts_service.update_contact,
     # not here; the router has no special-case gate for it.
@@ -324,98 +301,6 @@ def list_contacts_available_for_linking(
     ]
 
 
-@router.get("/fields")
-def get_fields(
-    current_user: dict = Depends(_require_contacts),
-    _rl: None = Depends(_read_limit),
-):
-    return contacts_service.get_custom_fields()
-
-
-@router.get("/export/csv", response_class=PlainTextResponse)
-def export_csv(
-    current_user: dict = Depends(_require_contacts),
-    _rl: None = Depends(_read_limit),
-):
-    contacts = contacts_service.list_visible_contacts(
-        current_user["name"],
-        current_user.get("feature_role", "member"),
-        current_user.get("role") == "admin",
-    )
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(["name", "type", "emails", "phones", "address", "tags", "status", "notes"])
-    for c in contacts:
-        writer.writerow(
-            [
-                c.get("name", ""),
-                c.get("type", ""),
-                "; ".join(c.get("emails", [])),
-                "; ".join(c.get("phones", [])),
-                c.get("address", ""),
-                "; ".join(c.get("tags", [])),
-                c.get("status", ""),
-                c.get("notes", ""),
-            ]
-        )
-    return PlainTextResponse(buf.getvalue(), media_type="text/csv")
-
-
-class CsvCommit(BaseModel):
-    rows: list[dict] = Field(default=[], max_length=2000)
-
-
-@router.post("/import/csv")
-def import_csv_preview(
-    file: UploadFile = File(...),
-    current_user: dict = Depends(_require_contacts),
-    _rl: None = Depends(_write_limit),
-):
-    raw = file.file.read(5 * 1024 * 1024)
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="File must be UTF-8 CSV")
-    reader = csv.DictReader(io.StringIO(text))
-    rows = [dict(r) for r in reader][:2000]
-    return {"headers": reader.fieldnames or [], "rows": rows[:20], "total_rows": len(rows)}
-
-
-@router.post("/import/csv/commit")
-def import_csv_commit(
-    req: CsvCommit,
-    current_user: dict = Depends(_require_contacts),
-    _rl: None = Depends(_write_limit),
-):
-    """Simple column-name import: name / email / phone / tags (dedup by name/email)."""
-    store = current_user["name"]
-    created, skipped = 0, 0
-    for row in req.rows:
-        name = (row.get("name") or row.get("Name") or "").strip()
-        email = (row.get("email") or row.get("Email") or "").strip()
-        if not name:
-            skipped += 1
-            continue
-        if contacts_service.find_match(store, name=name, email=email):
-            skipped += 1
-            continue
-        data = {"name": name, "type": "person"}
-        if email:
-            data["emails"] = [email]
-        phone = (row.get("phone") or row.get("Phone") or "").strip()
-        if phone:
-            data["phones"] = [phone]
-        tags = (row.get("tags") or row.get("Tags") or "").strip()
-        if tags:
-            data["tags"] = [t.strip() for t in tags.replace(";", ",").split(",") if t.strip()]
-        try:
-            contacts_service.create_contact(store, data, created_by=store)
-            created += 1
-        except ValueError:
-            skipped += 1
-    return {"created": created, "skipped": skipped}
-
-
 @router.get("/me")
 def get_my_contact(
     current_user: dict = Depends(get_current_user),
@@ -498,6 +383,67 @@ def unlink_affiliation(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return updated
+
+
+class ProfilePage(BaseModel):
+    content: str = Field("", max_length=200_000)
+
+
+class ProfileNote(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+    date: str | None = None
+
+
+def _profile_call(fn, *args):
+    from services import profiles_service
+
+    try:
+        return fn(*args)
+    except profiles_service.ProfileError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/{contact_id}/profile")
+def get_profile_page(
+    contact_id: str,
+    current_user: dict = Depends(_require_contacts),
+    _rl: None = Depends(_read_limit),
+):
+    """The person's profile page (markdown). A family member's own page is
+    read only by them and by Parents."""
+    from services import profiles_service
+
+    _validate_id(contact_id, "contact ID")
+    return _profile_call(profiles_service.read, current_user, contact_id)
+
+
+@router.put("/{contact_id}/profile")
+def put_profile_page(
+    contact_id: str,
+    req: ProfilePage,
+    current_user: dict = Depends(_require_contacts),
+    _rl: None = Depends(_write_limit),
+):
+    from services import profiles_service
+
+    _validate_id(contact_id, "contact ID")
+    return _profile_call(profiles_service.write, current_user, contact_id, req.content)
+
+
+@router.post("/{contact_id}/profile/notes")
+def add_profile_note(
+    contact_id: str,
+    req: ProfileNote,
+    current_user: dict = Depends(_require_contacts),
+    _rl: None = Depends(_write_limit),
+):
+    """Add one dated line under the page's Notes heading."""
+    from services import profiles_service
+
+    _validate_id(contact_id, "contact ID")
+    return _profile_call(profiles_service.add_note, current_user, contact_id, req.text, req.date)
 
 
 @router.get("/{contact_id}")

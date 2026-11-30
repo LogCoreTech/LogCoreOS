@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { contacts as contactsApi } from './api'
 import ContactAvatar from './ContactAvatar'
+import ProfilePageSection from './ProfilePageSection'
 import { formatPhone } from './phone'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
@@ -70,18 +71,15 @@ function HiddenBadge() {
 // Read-first view of a single contact — everything laid out to read at a
 // glance. ContactModal (the edit form) is a separate component; the ✎ Edit
 // button flips the caller's mode, mirroring the AssetView/AssetModal split.
-export default function ContactDetail({ contact, fields, user, onClose, onEdit, fullPage = false }) {
+export default function ContactDetail({ contact, user, onClose, onEdit, fullPage = false }) {
   const navigate = useNavigate()
   const canEdit = contact._access === 'edit'
-  const canContribute = contact._access === 'edit' || contact._access === 'contribute'
   const isMe = contact.self_of && contact.self_of === user?.name
   // Stored as a list; contacts saved before the Business workspace was removed
   // hold {personal, business}, of which only the personal list is shown.
   const priorities = (Array.isArray(contact.priority_order) ? contact.priority_order : contact.priority_order?.personal) || []
-  const [interactions, setInteractions] = useState([])
   const [fin, setFin] = useState(null)
-  const [iForm, setIForm] = useState({ type: 'note', summary: '', date: '', follow_up: '' })
-  const [allContacts, setAllContacts] = useState([])      // for resolving affiliated/employer contact names
+  const [allContacts, setAllContacts] = useState([])      // for resolving family-link names
   const cardRef = useRef(null)
 
   // fullPage means this isn't rendered as a .modal-overlay at all (see
@@ -93,37 +91,18 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
   useFocusTrap(cardRef, !fullPage)
   useScrollLock(!fullPage)
 
-  const load = useCallback(() => {
-    contactsApi.interactions(contact.id).then(r => setInteractions(Array.isArray(r) ? r : [])).catch(() => {})
+  useEffect(() => {
     contactsApi.finance(contact.id).then(setFin).catch(() => {})
   }, [contact.id])
-  useEffect(() => { load() }, [load])
 
   useEffect(() => {
-    const needsLookup = (contact.affiliated_contact_ids || []).length > 0 ||
-      (contact.career_history || []).some(c => c.company_id)
-    if (!needsLookup) return
+    if (!(contact.affiliated_contact_ids || []).length) return
     contactsApi.list().then(r => setAllContacts(Array.isArray(r) ? r : [])).catch(() => {})
-  }, [contact.affiliated_contact_ids, contact.career_history])
-
-  async function addInteraction(e) {
-    e.preventDefault()
-    if (!iForm.summary.trim() && iForm.type === 'note') return
-    try {
-      await contactsApi.addInteraction(contact.id, iForm)
-      setIForm({ type: 'note', summary: '', date: '', follow_up: '' })
-      load()
-    } catch { /* ignore */ }
-  }
+  }, [contact.affiliated_contact_ids])
 
   const affiliated = (contact.affiliated_contact_ids || [])
     .map(id => allContacts.find(c => c.id === id))
     .filter(Boolean)
-  const companyName = id => allContacts.find(c => c.id === id)?.name
-  const career = contact.career_history || []
-  const currentCareer = career.find(c => !c.archived)
-  // Most recent past role first — matches CareerHistoryEditor's own sort.
-  const pastCareer = [...career.filter(c => c.archived)].sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''))
   // Owner-only "hidden from others" markers (2026-08-18) — a non-owner
   // viewer never needs this: a hidden section's fields are already stripped
   // server-side, so it just reads as empty/absent to them, same as any
@@ -148,7 +127,7 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
                 {isMe && <span className="badge bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300 font-semibold">ME</span>}
                 {contact.status && <span className="badge bg-charcoal-100 dark:bg-charcoal-700">{contact.status}</span>}
                 {(contact.tags || []).map(t => <span key={t} className="badge bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">{t}</span>)}
-                {contact._owner && <span className="badge bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{contact._owner}</span>}
+                {contact._owner && <span className="badge bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{contact._owner === 'household' ? '🏠 Family' : contact._owner}</span>}
               </div>
             </div>
           </div>
@@ -171,88 +150,26 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
               <p>🌎 {[contact.city, contact.state, contact.country].filter(Boolean).join(', ')}</p>
             )}
             {contact.pronouns && <p className="text-charcoal-500">{contact.pronouns}</p>}
-            {fields.filter(f => (f.applies_to || ['person', 'company']).includes(contact.type)).map(f => contact.custom?.[f.key] != null && contact.custom[f.key] !== '' && (
-              <p key={f.key}><span className="text-charcoal-500">{f.label}:</span> {String(contact.custom[f.key])}</p>
-            ))}
           </div>
 
-          {contact.type !== 'company' && (currentCareer || pastCareer.length > 0) && (
+          {(contact.marital_status || contact.pets || affiliated.length > 0) && (
             <div>
               <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1 flex items-center gap-1.5">
-                Career{isHidden('career') && <HiddenBadge />}
+                Family{isHidden('family') && <HiddenBadge />}
               </div>
-              {currentCareer && (
-                <div className="text-sm space-y-0.5">
-                  <p className="font-medium">
-                    {currentCareer.title || '(untitled role)'}
-                    {companyName(currentCareer.company_id) && ` · ${companyName(currentCareer.company_id)}`}
-                    {currentCareer.start_date && <span className="text-charcoal-400 font-normal"> (since {currentCareer.start_date})</span>}
-                  </p>
-                  {currentCareer.industry && <p className="text-charcoal-500">{currentCareer.industry}</p>}
-                  {currentCareer.education && <p className="text-charcoal-500">{currentCareer.education}</p>}
-                  {currentCareer.years_experience && <p className="text-charcoal-500">{currentCareer.years_experience} experience</p>}
-                  {currentCareer.skills && <p className="text-charcoal-500">{currentCareer.skills}</p>}
-                </div>
-              )}
-              {pastCareer.length > 0 && (
-                <div className="mt-1.5 space-y-0.5">
-                  {pastCareer.map((c, i) => (
-                    <p key={c.id || i} className="text-xs text-charcoal-400">
-                      {c.title || '(untitled role)'}{companyName(c.company_id) ? ` · ${companyName(c.company_id)}` : ''} ({c.start_date || '?'}–{c.end_date || '?'})
-                    </p>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {contact.type === 'company' && (contact.locations || []).length > 0 && (
-            <div>
-              <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1">Locations</div>
-              <div className="text-sm space-y-0.5">
-                {contact.locations.map(l => (
-                  <p key={l.id}>📍 {l.label && <span className="font-medium">{l.label}:</span>} {l.address}</p>
-                ))}
+              <div className="text-sm space-y-1">
+                {contact.marital_status && <p>{contact.marital_status}</p>}
+                {contact.pets && <p>🐾 {contact.pets}</p>}
               </div>
-            </div>
-          )}
-
-          {contact.type === 'company' && (contact.hours || []).some(h => !h.closed) && (
-            <div>
-              <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1">Hours</div>
-              <dl className="text-sm grid grid-cols-2 gap-x-4 gap-y-0.5">
-                {contact.hours.map(h => (
-                  <div key={h.day} className="flex justify-between gap-2">
-                    <dt className="text-charcoal-500 capitalize">{h.day}</dt>
-                    <dd>{h.closed ? 'Closed' : `${h.open || '?'}–${h.close || '?'}`}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-
-          {(contact.type === 'company' || contact.marital_status || contact.pets || affiliated.length > 0) && (
-            <div>
-              <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1 flex items-center gap-1.5">
-                {contact.type === 'company' ? 'Affiliated People' : 'Family'}{isHidden('family') && <HiddenBadge />}
-              </div>
-              {contact.type !== 'company' && (
-                <div className="text-sm space-y-1">
-                  {contact.marital_status && <p>{contact.marital_status}</p>}
-                  {contact.pets && <p>🐾 {contact.pets}</p>}
-                </div>
-              )}
-              {affiliated.length > 0 ? (
+              {affiliated.length > 0 && (
                 <div className="flex gap-1 flex-wrap mt-1">
                   {affiliated.map(a => (
                     <button key={a.id} onClick={() => navigate(`/contacts?contact=${a.id}`)}
                       className="badge bg-charcoal-100 dark:bg-charcoal-700 hover:underline">
-                      {a.type === 'company' ? '🏢' : '🧑'} {a.name}
+                      🧑 {a.name}
                     </button>
                   ))}
                 </div>
-              ) : contact.type === 'company' && (
-                <p className="text-xs text-charcoal-400">No one linked yet.</p>
               )}
             </div>
           )}
@@ -317,33 +234,8 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
             </div>
           )}
 
-          {/* Interactions */}
-          <div>
-            <h4 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 mb-2">Interactions</h4>
-            {canContribute && (
-              <form onSubmit={addInteraction} className="flex gap-2 flex-wrap items-start mb-3">
-                <select className="input !w-auto" value={iForm.type} onChange={e => setIForm({ ...iForm, type: e.target.value })}>
-                  {['note', 'call', 'email', 'meeting', 'text'].map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-                <input className="input flex-1 min-w-[140px]" placeholder="Summary…" value={iForm.summary} onChange={e => setIForm({ ...iForm, summary: e.target.value })} />
-                <input type="date" className="input !w-auto" title="Follow-up date" value={iForm.follow_up} onChange={e => setIForm({ ...iForm, follow_up: e.target.value })} />
-                <button type="submit" className="btn-primary text-xs">Log</button>
-              </form>
-            )}
-            <div className="space-y-2">
-              {interactions.map(x => (
-                <div key={x.id} className="text-sm border-l-2 border-charcoal-200 dark:border-charcoal-700 pl-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-charcoal-400">{x.date}</span>
-                    <span className="badge bg-charcoal-100 dark:bg-charcoal-700">{x.type}</span>
-                    {x.follow_up && !x.follow_up_done && <span className="text-xs text-orange-500">follow-up {x.follow_up}</span>}
-                  </div>
-                  {x.summary && <p className="whitespace-pre-wrap">{x.summary}</p>}
-                </div>
-              ))}
-              {interactions.length === 0 && <p className="text-xs text-charcoal-400">No interactions logged.</p>}
-            </div>
-          </div>
+          <ProfilePageSection key={contact.id} contactId={contact.id} name={contact.name} isMe={!!isMe} />
+
           {/* fullPage renders as normal page content inside <main>, which the
               fixed mobile footer nav floats over — without this the last
               section sits behind the footer until you force-scroll past it. */}

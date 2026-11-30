@@ -14,7 +14,7 @@ export default function ContactsListBlock({ data, actions, onAction }) {
     <div className="space-y-1.5">
       {contacts.map(c => (
         <div key={c.id} className="flex items-center gap-2 text-sm">
-          <span className="shrink-0">{c.type === 'company' ? '🏢' : '🧑'}</span>
+          <span className="shrink-0">🧑</span>
           <span className="truncate flex-1">{c.name}</span>
           <BlockActionButtons actions={actions} recordKind="contact" recordId={c.id} onDone={onAction} />
         </div>

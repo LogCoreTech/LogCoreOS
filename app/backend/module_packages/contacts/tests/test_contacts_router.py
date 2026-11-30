@@ -38,7 +38,6 @@ from module_packages.contacts.backend.router import (
     unarchive_contact,
     update_contact,
 )
-from module_packages.contacts.backend.router_interactions import InteractionCreate
 
 
 @pytest.fixture()

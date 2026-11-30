@@ -120,22 +120,6 @@ export function TaskRow({ task, actions, onAction }) {
   )
 }
 
-export function CustomFieldsBlock({ data }) {
-  const fields = data?.fields || {}
-  const entries = Object.entries(fields)
-  if (!entries.length) return <Empty text="No custom fields set." />
-  return (
-    <dl className="space-y-1 text-sm">
-      {entries.map(([k, v]) => (
-        <div key={k} className="flex justify-between gap-2">
-          <dt className="text-charcoal-500 dark:text-charcoal-400">{k}</dt>
-          <dd className="truncate text-right">{String(v)}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
 export function AiUsageMeBlock({ data }) {
   const u = data?.usage
   if (!u) return <Empty text="No usage data." />

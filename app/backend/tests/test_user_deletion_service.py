@@ -66,15 +66,18 @@ def test_finance_transfer_to_the_family_book(users):
     assert finance_svc.find_book("Bob", "member", False, book["id"])[2] == "edit"
 
 
-def test_contacts_transfer_moves_interactions(users):
-    contact = crm.create_contact("Alice", {"name": "Acme"}, created_by="Alice")
-    crm.add_interaction("Alice", contact["id"], {"summary": "call"}, "Alice")
+def test_contacts_transfer_moves_the_profile_page(users):
+    from services import profiles_service
+
+    contact = crm.create_contact("Alice", {"name": "Dr. Lee"}, created_by="Alice")
+    profiles_service.add_note_in_store("Alice", contact, "Allergic to penicillin", "2026-01-02")
 
     crm.transfer_ownership("Alice", contact["id"], new_owner="Bob", by="Alice")
     assert crm.get_contact("Alice", contact["id"]) is None
     assert crm.get_contact("Bob", contact["id"]) is not None
-    assert len(crm.list_interactions("Bob", contact["id"])) == 1
-    assert crm.list_interactions("Alice", contact["id"]) == []
+    assert not profiles_service.page_file("Alice", contact["id"]).exists()
+    page = profiles_service.page_file("Bob", contact["id"]).read_text()
+    assert "- 2026-01-02: Allergic to penicillin" in page
 
 
 def test_contacts_need_no_decision_when_an_account_goes(users):
@@ -92,14 +95,16 @@ def test_execute_releases_self_contact_instead_of_deleting_it(users):
     choice, no other decision surface involved)."""
     alice = users["alice"]
     self_contact = crm.create_self_contact("Alice")
-    crm.add_interaction(crm.POOL_HOUSEHOLD, self_contact["id"], {"summary": "chat"}, "Alice")
+    from services import profiles_service
+
+    profiles_service.add_note_in_store(crm.POOL_HOUSEHOLD, self_contact, "Likes tea", "2026-01-02")
 
     uds.execute(alice, [], executed_by="Admin")
 
     released = crm.get_contact(crm.POOL_HOUSEHOLD, self_contact["id"])
     assert released is not None
     assert released.get("self_of") is None
-    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, self_contact["id"])) == 1
+    assert profiles_service.page_file(crm.POOL_HOUSEHOLD, self_contact["id"]).exists()
 
 
 # ---------------------------------------------------------------------------

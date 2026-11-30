@@ -6,7 +6,6 @@ import TagInput from '../../../components/TagInput'
 import SectionHeader from './SectionHeader'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import Field from './Field'
-import CareerRoleFields from './CareerRoleFields'
 import { tags as tagsApi } from '../../../lib/api'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
@@ -108,8 +107,8 @@ function PhotoUploader({ contactId, photoExt, onChanged }) {
   )
 }
 
-// Affiliated-contacts editor — a general bidirectional Contact<->Contact link
-// (family, company<->person, etc.), not partner/children-typed. Mutations are
+// Family-links editor — a general bidirectional Contact<->Contact link, not
+// partner/children-typed. Mutations are
 // dedicated endpoints (not part of the general PATCH), so they only work once
 // the contact being edited already has an id.
 function AffiliationEditor({ contactId, affiliated, onChange }) {
@@ -143,7 +142,7 @@ function AffiliationEditor({ contactId, affiliated, onChange }) {
         <div className="flex gap-1 flex-wrap">
           {affiliated.map(a => (
             <span key={a.id} className="badge bg-charcoal-100 dark:bg-charcoal-700 flex items-center gap-1">
-              {a.type === 'company' ? '🏢' : '🧑'} {a.name}
+              🧑 {a.name}
               <button type="button" onClick={() => remove(a.id)} className="text-red-500" title="Unlink" aria-label="Unlink">×</button>
             </span>
           ))}
@@ -151,183 +150,10 @@ function AffiliationEditor({ contactId, affiliated, onChange }) {
       )}
       <div className="flex gap-2 items-end">
         <div className="flex-1 min-w-0">
-          <ContactPicker value={picked} onChange={(name, id) => setPicked({ name, contactId: id })} placeholder="Link a family member, company…" />
+          <ContactPicker value={picked} onChange={(name, id) => setPicked({ name, contactId: id })} placeholder="Link a family member…" />
         </div>
         <button type="button" onClick={add} disabled={busy || !picked.contactId} className="btn-ghost text-xs shrink-0">＋ Link</button>
       </div>
-    </div>
-  )
-}
-
-// Resume-style career history: exactly one "current" (non-archived) entry is
-// editable inline; "Archive" ends it (sets end_date, marks archived) and
-// opens a fresh blank current entry. Past entries can *also* be added
-// directly with their own real dates (not just produced by archiving
-// "current"), and edited after the fact — owner, 2026-08-18: "put old one[s]
-// and order them off dates" — rather than only ever appending a blank
-// "current" and read-only-summarizing everything before it. Past roles
-// display most-recent-first by start_date; the backend doesn't care about
-// array order (see contacts_service._validate_career_history's own
-// docstring), so this is purely a display-time sort.
-function CareerHistoryEditor({ career, onChange }) {
-  const [companyNames, setCompanyNames] = useState({})
-  useEffect(() => {
-    contactsApi.list().then(r => {
-      const all = Array.isArray(r) ? r : []
-      setCompanyNames(Object.fromEntries(all.map(c => [c.id, c.name])))
-    }).catch(() => {})
-  }, [])
-
-  const current = career.find(c => !c.archived)
-  const past = [...career.filter(c => c.archived)].sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''))
-  const cur = current || {}
-  // A single past entry being drafted (no `id` yet) or edited (has one) —
-  // separate from the always-present current-entry form above it.
-  const [editingPast, setEditingPast] = useState(null)
-
-  function updateCurrent(patch) {
-    if (current) {
-      onChange(career.map(c => (c === current ? { ...c, ...patch } : c)))
-    } else {
-      onChange([...career, { title: '', archived: false, ...patch }])
-    }
-  }
-
-  function archiveCurrent() {
-    if (!current || !current.title?.trim()) return
-    const today = new Date().toISOString().slice(0, 7)
-    onChange([
-      ...career.map(c => (c === current ? { ...c, end_date: today, archived: true } : c)),
-      { title: '', archived: false, start_date: today },
-    ])
-  }
-
-  function removePast(entry) {
-    onChange(career.filter(c => c !== entry))
-    if (editingPast === entry) setEditingPast(null)
-  }
-
-  function savePast() {
-    if (!editingPast.title?.trim()) return
-    if (editingPast.id) {
-      onChange(career.map(c => (c.id === editingPast.id ? editingPast : c)))
-    } else {
-      onChange([...career, { ...editingPast, id: crypto.randomUUID(), archived: true }])
-    }
-    setEditingPast(null)
-  }
-
-  function pastField(patch) {
-    setEditingPast(p => ({ ...p, ...patch }))
-  }
-
-  return (
-    <div className="space-y-3">
-      <p className="text-[11px] text-charcoal-400">{current ? 'Current role' : 'Add a role'}</p>
-      <CareerRoleFields entry={cur} onChange={updateCurrent} companyNames={companyNames} />
-      <div className="flex gap-2 flex-wrap">
-        {current && (
-          <button type="button" onClick={archiveCurrent} className="btn-ghost text-xs">
-            📁 Archive this role &amp; start a new one
-          </button>
-        )}
-        {!editingPast && (
-          <button type="button" onClick={() => setEditingPast({ archived: true })} className="btn-ghost text-xs">
-            + Add a past role
-          </button>
-        )}
-      </div>
-
-      {editingPast && (
-        <div className="space-y-2 p-2.5 rounded-lg border border-charcoal-200 dark:border-charcoal-700">
-          <p className="text-[11px] text-charcoal-400">{editingPast.id ? 'Edit past role' : 'New past role'}</p>
-          <CareerRoleFields entry={editingPast} onChange={pastField} companyNames={companyNames} showEndDate />
-          <div className="flex gap-2">
-            <button type="button" onClick={savePast} className="btn-primary text-xs">Save role</button>
-            <button type="button" onClick={() => setEditingPast(null)} className="btn-ghost text-xs">Cancel</button>
-          </div>
-        </div>
-      )}
-
-      {past.length > 0 && (
-        <div className="space-y-1 pt-2 border-t border-charcoal-100 dark:border-charcoal-800">
-          <p className="text-[11px] text-charcoal-400">Past roles</p>
-          {past.map((c, i) => (
-            <div key={c.id || i} className="flex items-center gap-2 text-xs text-charcoal-500 dark:text-charcoal-400">
-              <button type="button" onClick={() => setEditingPast(c)} className="flex-1 min-w-0 truncate text-left hover:text-orange-500">
-                {c.title || '(untitled)'}{companyNames[c.company_id] ? ` · ${companyNames[c.company_id]}` : ''} ({c.start_date || '?'}–{c.end_date || '?'})
-              </button>
-              <button type="button" onClick={() => removePast(c)} aria-label="Remove past role" className="text-red-500 shrink-0">×</button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// Company locations — a plain repeatable list (label + address), unlike
-// CareerHistoryEditor's one-current-role convention: every location is
-// simultaneously active, so this mirrors PhoneEditor's shape instead.
-function LocationsEditor({ locations, onChange }) {
-  function update(i, patch) {
-    onChange(locations.map((l, idx) => (idx === i ? { ...l, ...patch } : l)))
-  }
-  function remove(i) {
-    onChange(locations.filter((_, idx) => idx !== i))
-  }
-  function add() {
-    onChange([...locations, { label: '', address: '' }])
-  }
-  return (
-    <div className="space-y-2">
-      {locations.map((l, i) => (
-        <div key={i} className="flex gap-2 items-center">
-          <input className="input !w-28 shrink-0" placeholder="Label (e.g. Main St)"
-            value={l.label || ''} onChange={e => update(i, { label: e.target.value })} />
-          <input className="input flex-1 min-w-0" placeholder="Address"
-            value={l.address || ''} onChange={e => update(i, { address: e.target.value })} />
-          <button type="button" onClick={() => remove(i)} aria-label="Remove" className="text-charcoal-400 hover:text-red-500 text-sm px-1 shrink-0">✕</button>
-        </div>
-      ))}
-      <button type="button" onClick={add} className="text-sm text-orange-500 hover:text-orange-600 font-medium">+ Add location</button>
-    </div>
-  )
-}
-
-const WEEK_DAYS = [
-  { id: 'mon', label: 'Mon' }, { id: 'tue', label: 'Tue' }, { id: 'wed', label: 'Wed' },
-  { id: 'thu', label: 'Thu' }, { id: 'fri', label: 'Fri' }, { id: 'sat', label: 'Sat' }, { id: 'sun', label: 'Sun' },
-]
-
-// Company hours — always exactly 7 rows (Mon-Sun), a weekly template rather
-// than a real calendar. `hours` is always pre-seeded to all 7 days by the
-// caller, so this never needs add/remove — just per-day edit-in-place.
-function HoursEditor({ hours, onChange }) {
-  function update(day, patch) {
-    onChange(hours.map(h => (h.day === day ? { ...h, ...patch } : h)))
-  }
-  return (
-    <div className="space-y-1.5">
-      {WEEK_DAYS.map(({ id, label }) => {
-        const h = hours.find(x => x.day === id) || { day: id, open: '', close: '', closed: true }
-        return (
-          <div key={id} className="flex gap-2 items-center">
-            <span className="text-xs text-charcoal-500 dark:text-charcoal-400 w-8 shrink-0">{label}</span>
-            <label className="flex items-center gap-1 text-xs shrink-0 w-16">
-              <input type="checkbox" checked={!h.closed} onChange={e => update(id, { closed: !e.target.checked })} />
-              Open
-            </label>
-            {!h.closed && (
-              <div className="flex gap-1 items-center flex-1 min-w-0">
-                <input type="time" className="input min-w-0" value={h.open || ''} onChange={e => update(id, { open: e.target.value })} />
-                <span className="text-charcoal-400 text-xs shrink-0">–</span>
-                <input type="time" className="input min-w-0" value={h.close || ''} onChange={e => update(id, { close: e.target.value })} />
-              </div>
-            )}
-          </div>
-        )
-      })}
     </div>
   )
 }
@@ -390,18 +216,7 @@ function PrioritiesEditor({ order, onChange }) {
   )
 }
 
-const WEEK_DAY_IDS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
-
-// Always exactly 7 rows, Mon-Sun in order — a brand-new contact has no
-// `hours` yet, so seed the full week (closed by default) client-side too,
-// matching what the backend's own validator would normalize an empty/partial
-// list into anyway.
-function seedHours(existing) {
-  const byDay = Object.fromEntries((existing || []).map(h => [h.day, h]))
-  return WEEK_DAY_IDS.map(day => byDay[day] || { day, open: '', close: '', closed: true })
-}
-
-export default function ContactModal({ contact, fields, user, onClose, onSaved, fullPage = false }) {
+export default function ContactModal({ contact, user, onClose, onSaved, fullPage = false }) {
   const editing = !!contact?.id
   const isSelf = editing && contact.self_of === user?.name
   // A person's own entry is never deleted directly (it goes with the
@@ -410,7 +225,6 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   const isPoolContact = editing && (contact._owner === 'household')
   const canDelete = editing && !isSelf && contact._access === 'edit'
   const [form, setForm] = useState({
-    type: contact?.type || 'person',
     name: contact?.name || '',
     emails: (contact?.emails || []).join(', '),
     address: contact?.address || '',
@@ -419,7 +233,6 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
     relationship: contact?.relationship || '',
     status: contact?.status || '',
     notes: contact?.notes || '',
-    custom: { ...(contact?.custom || {}) },
     pronouns: contact?.pronouns || '',
     gender: contact?.gender || '',
     city: contact?.city || '',
@@ -452,9 +265,6 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
     topics_to_avoid: contact?.topics_to_avoid || '',
   })
   const [phones, setPhones] = useState(contact?.phones?.length ? contact.phones : [])
-  const [careerHistory, setCareerHistory] = useState(contact?.career_history || [])
-  const [locations, setLocations] = useState(contact?.locations || [])
-  const [hours, setHours] = useState(() => seedHours(contact?.hours))
   // Pills, like tags/options elsewhere — not a comma-split string (owner,
   // 2026-08-18: "every entry becomes a pill... instead of having to split
   // with commas"). `Array.isArray` guard covers a not-yet-migrated legacy
@@ -502,7 +312,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   // immediately via their own dedicated endpoints (see PhotoUploader/
   // AffiliationEditor above), so closing the modal never loses them.
   const snapshot = () => JSON.stringify({
-    form, phones, careerHistory, locations, hours, coreValues, tags,
+    form, phones, coreValues, tags,
     hiddenSections, priorityOrder, keepPersonal,
   })
   const [initialFormJson] = useState(snapshot)
@@ -536,7 +346,6 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   useScrollLock(!fullPage)
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
-  const setCustom = (k, v) => setForm(f => ({ ...f, custom: { ...f.custom, [k]: v } }))
   const splitList = s => s.split(',').map(x => x.trim()).filter(Boolean)
   function toggleSection(key, hide) {
     setHiddenSections(prev => (hide ? [...new Set([...prev, key])] : prev.filter(k => k !== key)))
@@ -596,18 +405,16 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
     if (hasInvalidEmail) { setError('Enter a valid email address (e.g. name@example.com)'); return }
     setBusy(true); setError('')
     const payload = {
-      type: form.type, name: form.name.trim(),
+      name: form.name.trim(),
       emails: emailList,
       phones: phones.filter(p => p.number),
       address: form.address, tags,
       birthday: form.birthday || null, status: form.status,
       anniversary: form.anniversary || null, relationship: form.relationship || null,
-      notes: form.notes, custom: form.custom,
+      notes: form.notes,
       pronouns: form.pronouns, gender: form.gender, city: form.city, state: form.state, country: form.country,
       marital_status: form.marital_status, pets: form.pets,
       life_mission: form.life_mission, core_values: coreValues, key_constraints: form.key_constraints,
-      career_history: careerHistory,
-      locations, hours,
     }
     if (!editing) {
       payload.pool = !keepPersonal
@@ -640,11 +447,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   function handleDelete() {
     setConfirmState({
       title: 'Delete contact',
-      // Contacts' trash_handlers.py snapshots interactions into the
-      // trash payload for display only — they're never actually restorable,
-      // unlike the contact itself. Callers need to know that up front, not
-      // discover it after restoring from Trash and finding them gone.
-      message: `Move "${contact.name}" to Trash? The contact can be restored within 30 days, but interactions logged on it will be permanently deleted and can't be recovered — even if you restore the contact.`,
+      message: `Move "${contact.name}" to Trash? You can restore it within 30 days.`,
       confirmLabel: 'Delete',
       danger: true,
       onConfirm: async () => {
@@ -691,19 +494,6 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
       <h3 className="font-semibold mb-4">{editing ? 'Edit contact' : 'New contact'}</h3>
       <form onSubmit={submit} className="space-y-3">
         <PhotoUploader contactId={contactId} photoExt={photoExt} onChanged={refreshPhoto} />
-        {/* A user's own profile always stays a person — no toggle to switch it,
-            enforced server-side too (contacts_service.update_contact). */}
-        {!isSelf && (
-          <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
-            {['person', 'company'].map(t => (
-              <button key={t} type="button" onClick={() => set('type', t)}
-                className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
-                  form.type === t ? 'bg-white dark:bg-charcoal-600 shadow-sm' : 'text-charcoal-500'}`}>
-                {t === 'person' ? '🧑 Person' : '🏢 Company'}
-              </button>
-            ))}
-          </div>
-        )}
         {!isSelf && !editing && (
           <div className="flex flex-col gap-1.5 bg-charcoal-50 dark:bg-charcoal-800/50 rounded-lg p-2.5 text-xs">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -726,7 +516,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
         )}
         <TagInput value={tags} onChange={setTags} suggestions={tagSuggestions} placeholder="Add a tag…" />
         <input className="input" placeholder="Status" value={form.status} onChange={e => set('status', e.target.value)} maxLength={40} />
-        {form.type === 'person' && !isSelf && (
+        {!isSelf && (
           <Field label="Who they are to the family">
             <select className="input" value={form.relationship || ''} onChange={e => set('relationship', e.target.value)}>
               <option value="">—</option>
@@ -737,85 +527,44 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
         <Field label="Birthday">
           <input type="date" className="input" value={form.birthday || ''} onChange={e => set('birthday', e.target.value)} />
         </Field>
-        {form.type === 'person' && (
-          <Field label="Anniversary (optional)">
-            <input type="date" className="input" value={form.anniversary || ''} onChange={e => set('anniversary', e.target.value)} />
-          </Field>
-        )}
+        <Field label="Anniversary (optional)">
+          <input type="date" className="input" value={form.anniversary || ''} onChange={e => set('anniversary', e.target.value)} />
+        </Field>
         <p className="text-[11px] text-charcoal-400 -mt-1">You&apos;ll get a reminder a week before and on the day.</p>
-        {fields.filter(f => (f.applies_to || ['person', 'company']).includes(form.type)).map(f => (
-          <label key={f.key} className="block text-sm font-medium mb-1">{f.label}
-            {f.type === 'select' ? (
-              <select className="input" value={form.custom[f.key] || ''} onChange={e => setCustom(f.key, e.target.value)}>
-                <option value="">—</option>
-                {(f.options || []).map(o => <option key={o} value={o}>{o}</option>)}
-              </select>
-            ) : f.type === 'boolean' ? (
-              <input type="checkbox" className="ml-2" checked={!!form.custom[f.key]} onChange={e => setCustom(f.key, e.target.checked)} />
-            ) : (
-              <input type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'}
-                className="input" value={form.custom[f.key] || ''} onChange={e => setCustom(f.key, e.target.value)} />
-            )}
-          </label>
-        ))}
+        <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
+          <SectionHeader title="Personal" sectionKey={isSelf ? 'personal' : null}
+            hidden={hiddenSections.includes('personal')} onToggle={toggleSection} />
+          <div className="grid grid-cols-2 gap-3">
+            <select className="input" value={form.gender} onChange={e => set('gender', e.target.value)}>
+              <option value="">Gender —</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+            </select>
+            <input className="input" placeholder="Pronouns" value={form.pronouns} onChange={e => set('pronouns', e.target.value)} />
+            <input className="input" placeholder="City" value={form.city} onChange={e => set('city', e.target.value)} />
+            <input className="input" placeholder="State/Province" value={form.state} onChange={e => set('state', e.target.value)} />
+            <input className="input" placeholder="Country" value={form.country} onChange={e => set('country', e.target.value)} />
+          </div>
+        </div>
 
-        {form.type === 'company' ? (
-          <>
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <p className="text-[11px] uppercase tracking-wide text-charcoal-400">Locations</p>
-              <LocationsEditor locations={locations} onChange={setLocations} />
-            </div>
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <p className="text-[11px] uppercase tracking-wide text-charcoal-400">Hours</p>
-              <HoursEditor hours={hours} onChange={setHours} />
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <SectionHeader title="Personal" sectionKey={isSelf ? 'personal' : null}
-                hidden={hiddenSections.includes('personal')} onToggle={toggleSection} />
-              <div className="grid grid-cols-2 gap-3">
-                <select className="input" value={form.gender} onChange={e => set('gender', e.target.value)}>
-                  <option value="">Gender —</option>
-                  <option value="male">Male</option>
-                  <option value="female">Female</option>
-                </select>
-                <input className="input" placeholder="Pronouns" value={form.pronouns} onChange={e => set('pronouns', e.target.value)} />
-                <input className="input" placeholder="City" value={form.city} onChange={e => set('city', e.target.value)} />
-                <input className="input" placeholder="State/Province" value={form.state} onChange={e => set('state', e.target.value)} />
-                <input className="input" placeholder="Country" value={form.country} onChange={e => set('country', e.target.value)} />
-              </div>
-            </div>
-
-            {isSelf && (
-              <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-                <SectionHeader title="Address" sectionKey="address"
-                  hidden={hiddenSections.includes('address')} onToggle={toggleSection} />
-                <input className="input" placeholder="Address" value={form.address} onChange={e => set('address', e.target.value)} />
-              </div>
-            )}
-
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <SectionHeader title="Career" sectionKey={isSelf ? 'career' : null}
-                hidden={hiddenSections.includes('career')} onToggle={toggleSection} />
-              <CareerHistoryEditor career={careerHistory} onChange={setCareerHistory} />
-            </div>
-          </>
+        {isSelf && (
+          <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
+            <SectionHeader title="Address" sectionKey="address"
+              hidden={hiddenSections.includes('address')} onToggle={toggleSection} />
+            <input className="input" placeholder="Address" value={form.address} onChange={e => set('address', e.target.value)} />
+          </div>
         )}
 
         <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-          <SectionHeader title={form.type === 'company' ? 'Affiliated People' : 'Family'}
+          <SectionHeader title="Family"
             sectionKey={isSelf ? 'family' : null} hidden={hiddenSections.includes('family')} onToggle={toggleSection} />
-          {form.type !== 'company' && (
-            <div className="grid grid-cols-2 gap-3">
-              <select className="input" value={form.marital_status} onChange={e => set('marital_status', e.target.value)}>
-                <option value="">Marital status —</option>
-                {['Single', 'Married', 'Divorced', 'Widowed', 'Partnered'].map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
-              <input className="input" placeholder="Pets" value={form.pets} onChange={e => set('pets', e.target.value)} />
-            </div>
-          )}
+          <div className="grid grid-cols-2 gap-3">
+            <select className="input" value={form.marital_status} onChange={e => set('marital_status', e.target.value)}>
+              <option value="">Marital status —</option>
+              {['Single', 'Married', 'Divorced', 'Widowed', 'Partnered'].map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <input className="input" placeholder="Pets" value={form.pets} onChange={e => set('pets', e.target.value)} />
+          </div>
           {editing ? (
             <AffiliationEditor
               contactId={contact.id}
@@ -829,7 +578,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
               }}
             />
           ) : (
-            <p className="text-xs text-charcoal-400">Save this contact first to link family or affiliated contacts.</p>
+            <p className="text-xs text-charcoal-400">Save this contact first to link family.</p>
           )}
         </div>
 

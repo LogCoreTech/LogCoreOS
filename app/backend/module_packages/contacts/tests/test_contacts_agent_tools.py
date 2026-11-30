@@ -38,21 +38,15 @@ def test_list_contacts_tool_filters_by_query(users):
     assert names == ["Zeb Zephyr"]
 
 
-def test_get_contact_tool_returns_detail_and_related_records(users):
+def test_get_contact_tool_returns_detail(users):
     created = contacts_service.create_contact(
         "Alice", {"type": "person", "name": "Carol"}, created_by="Alice"
-    )
-    contacts_service.add_interaction(
-        "Alice",
-        created["id"],
-        {"type": "call", "summary": "checked in"},
-        created_by="Alice",
     )
     result = agent_service._execute_tool(
         "get_contact", {"contact_id": created["id"]}, users["alice"]
     )
     assert result["contact"]["name"] == "Carol"
-    assert len(result["interactions"]) == 1
+    assert "interactions" not in result
 
 
 def test_get_contact_tool_returns_error_for_missing_id(users):
@@ -116,13 +110,20 @@ def test_log_interaction_tool_requires_at_least_contribute_access(users):
     assert "error" in result
 
 
-def test_log_interaction_tool_logs_for_owner(users):
-    created = contacts_service.create_contact(
-        "Alice", {"type": "person", "name": "Ivy"}, created_by="Alice"
-    )
-    result = agent_service._execute_tool(
-        "log_interaction",
-        {"contact_id": created["id"], "summary": "left a voicemail"},
+def test_profile_page_tools_read_and_add_notes(users):
+    created = contacts_service.create_contact("Alice", {"name": "Grandma"}, created_by="Alice")
+    added = agent_service._execute_tool(
+        "person_note_add",
+        {"contact_id": created["id"], "text": "Shoe size 7", "date": "2026-02-01"},
         users["alice"],
     )
-    assert result["logged"] is True
+    assert added == {"added": True}
+    page = agent_service._execute_tool(
+        "person_profile_read", {"contact_id": created["id"]}, users["alice"]
+    )
+    assert page["name"] == "Grandma"
+    assert "- 2026-02-01: Shoe size 7" in page["content"]
+    missing = agent_service._execute_tool(
+        "person_profile_read", {"contact_id": "nope"}, users["alice"]
+    )
+    assert "error" in missing

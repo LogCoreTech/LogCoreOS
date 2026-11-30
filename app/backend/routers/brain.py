@@ -20,6 +20,8 @@ _ALWAYS_SKIP = {
     "Dashboards",  # managed by dashboard module, JSON not markdown, not editable here
     "Assets",  # managed by assets module, JSON + binary attachment files, not editable here
     "Contacts",  # managed by contacts module, JSON + binary photo files, not editable here
+    "People",  # profile pages: read and written through contacts' own rules (a
+    # family member's page is theirs and the Parents' only), never this raw editor
     "Finance",  # managed by finance module, JSON + binary receipt files, not editable here
     "Goals",  # managed by goals module, JSON not markdown, not editable here
     # Left on disk by the removed n8n/Automations module (2026-11-29): JSON

@@ -20,7 +20,6 @@ export function useContactPhotoUrl(contactId, photoExt) {
 }
 
 function defaultIcon(contact) {
-  if (contact.type === 'company') return '🏢'
   if (contact.gender === 'female') return '👩'
   if (contact.gender === 'male') return '👨'
   return '🧑'

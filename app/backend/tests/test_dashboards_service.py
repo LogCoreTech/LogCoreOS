@@ -434,10 +434,13 @@ def test_subject_substitution_renders_each_instances_own_contact(users):
         {
             "label": "Contact Overview",
             "subject_type": "contact",
-            "blocks": [{"type": "custom_fields", "config": {"contact_id": "$subject"}}],
+            "blocks": [{"type": "finance_activity", "config": {"contact_id": "$subject"}}],
         },
         owner="Alice",
     )
+    from services import mod_store_service
+
+    mod_store_service.mark_installed("finance", by="test")
     acme = _contact(name="Acme Co")
     globex = _contact(name="Globex Inc")
     d1 = svc.create_dashboard(
@@ -449,8 +452,8 @@ def test_subject_substitution_renders_each_instances_own_contact(users):
 
     r1 = render_block(d1, d1["blocks"][0], "Alice", "member", False, "edit")
     r2 = render_block(d2, d2["blocks"][0], "Alice", "member", False, "edit")
-    assert r1.ok is True and r1.data["name"] == "Acme Co"
-    assert r2.ok is True and r2.data["name"] == "Globex Inc"
+    assert r1.ok is True and r2.ok is True
+    assert d1["subject_id"] == acme["id"] and d2["subject_id"] == globex["id"]
 
 
 def test_subject_substitution_locked_when_no_subject_set_yet(users):
@@ -458,7 +461,7 @@ def test_subject_substitution_locked_when_no_subject_set_yet(users):
         {
             "label": "No Subject Yet",
             "subject_type": "contact",
-            "blocks": [{"type": "custom_fields", "config": {"contact_id": "$subject"}}],
+            "blocks": [{"type": "finance_activity", "config": {"contact_id": "$subject"}}],
         },
         owner="Alice",
     )

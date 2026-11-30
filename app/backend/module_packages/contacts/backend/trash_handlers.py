@@ -16,10 +16,7 @@ RECORD_TYPES = ["contact"]
 def describe(record_type: str, payload: dict | None) -> tuple[str, str]:
     contact = payload or {}
     name = contact.get("name") or "Untitled contact"
-    ints = len(contact.get("_trashed_interactions") or [])
-    if not ints:
-        return name, "Contacts"
-    return name, f"Contacts · {ints} interaction{'s' if ints != 1 else ''} not restorable"
+    return name, "Contacts"
 
 
 def restore(store_user: str, entry: dict) -> dict:
@@ -45,12 +42,14 @@ def restore(store_user: str, entry: dict) -> dict:
     contacts.append(contact)
     _save_contacts(store_user, contacts)
 
+    # Entries trashed before the family rework carry the person's old
+    # interactions log; it comes back as dated notes on their profile page.
     if trashed_interactions:
-        return {
-            **contact,
-            "_warning": "This contact's interaction history was permanently deleted "
-            "when it was trashed and could not be restored.",
-        }
+        from services import profiles_service
+
+        for item in sorted(trashed_interactions, key=lambda x: x.get("date") or ""):
+            when, text = profiles_service.interaction_note(item)
+            profiles_service.add_note_in_store(store_user, contact, text, when)
     return contact
 
 

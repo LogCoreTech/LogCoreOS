@@ -43,10 +43,6 @@ AGENT_CONFIG_SCHEMAS: dict[str, list[dict]] = {
         {"key": "book_id", "label": "Finance book id", "kind": "financeBook", "optional": True},
     ],
     "finance_book_report": [{"key": "book_id", "label": "Finance book id", "kind": "financeBook"}],
-    "linked_deals": [{"key": "contact_id", "label": "Contact id", "kind": "contact"}],
-    "custom_fields": [
-        {"key": "contact_id", "label": "Contact id", "kind": "contact", "optional": True},
-    ],
     "note_embed": [{"key": "path", "label": "Note path", "kind": "note"}],
     "journal_entry": [{"key": "date", "label": "Date (YYYY-MM-DD)", "kind": "date"}],
     "single_event": [{"key": "event_id", "label": "Calendar event id", "kind": "event"}],

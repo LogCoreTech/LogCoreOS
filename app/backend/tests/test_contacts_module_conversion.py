@@ -84,9 +84,9 @@ def test_contacts_ai_tools_hidden_when_module_disabled(brain):
     disabled_names = {t["name"] for t in agent_service._get_tools(disabled_user)}
 
     assert "list_contacts" in enabled_names
-    assert "log_interaction" in enabled_names
+    assert "person_note_add" in enabled_names
     assert "list_contacts" not in disabled_names
-    assert "log_interaction" not in disabled_names
+    assert "person_note_add" not in disabled_names
     # update_profile/get_profile stay core — unaffected by Contacts' own
     # module state, matching /contacts/me's own deliberate module-gate-free
     # design (see manifest.py's docstring).
@@ -95,20 +95,19 @@ def test_contacts_ai_tools_hidden_when_module_disabled(brain):
 
 def test_contacts_blocks_gated_by_module_state(brain):
     """Gap #2 — contacts_list had no module= gate at all before this
-    conversion. custom_fields is Contacts-only since the Assets module was
-    removed (2026-11-30), so it is gated the same way now."""
+    conversion. (custom_fields went with custom fields, 2026-11-30.)"""
     from services.dashboard_blocks import registry
 
     registry._load_all_resolvers()
 
     cat_disabled = registry.catalog(is_admin=False, disabled_modules={"contacts"})
     disabled_types = {c["type"] for c in cat_disabled}
-    for t in ("contacts_list", "custom_fields"):
+    for t in ("contacts_list",):
         assert t not in disabled_types
 
     cat_enabled = registry.catalog(is_admin=False, disabled_modules=set())
     enabled_types = {c["type"] for c in cat_enabled}
-    for t in ("contacts_list", "custom_fields"):
+    for t in ("contacts_list",):
         assert t in enabled_types
 
 

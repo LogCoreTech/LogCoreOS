@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { goals as goalsApi } from './api'
 import ContactPicker from '../../../components/contacts/ContactPicker'
 import FinanceBookPicker from '../../../components/finance/FinanceBookPicker'
-import ContactNumberFieldPicker from '../../../components/dashboard/ContactNumberFieldPicker'
 
 // Dispatches one metric-provider config field to its real picker, by `kind`
 // — the same dispatch shape BlockPicker.jsx's renderField already
@@ -26,8 +25,6 @@ function renderConfigField(f, config, setConfig) {
       )
     case 'financeBook':
       return <FinanceBookPicker label={label} value={val} onChange={set} optional={f.optional} />
-    case 'contactNumberField':
-      return <ContactNumberFieldPicker label={label} value={val} onChange={set} />
     case 'number':
       return (
         <div>

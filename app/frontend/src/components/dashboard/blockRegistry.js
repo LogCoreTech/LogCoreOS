@@ -1,6 +1,6 @@
 import { lazy } from 'react'
 import {
-  AiUsageMeBlock, AiUsageOverviewBlock, CustomFieldsBlock,
+  AiUsageMeBlock, AiUsageOverviewBlock,
   HeadingDividerBlock,
   LinkButtonBlock, NavButtonBlock,
   RecentAiActionsBlock,
@@ -27,7 +27,6 @@ export const BLOCK_REGISTRY = {
   // these "record widget" names were confusing without that context. Kept
   // short since both the catalog grid and the (edit-mode-only) block header
   // truncate long labels.
-  custom_fields: { Component: CustomFieldsBlock, icon: '🗂️', label: 'Custom Fields (Contact)', defaultLayout: { w: 9, h: 9 } },
   ai_usage_me: { Component: AiUsageMeBlock, icon: '🤖', label: 'AI Usage — My Usage', defaultLayout: { w: 9, h: 6 } },
   ai_usage_overview: { Component: AiUsageOverviewBlock, icon: '🛡️', label: 'AI Usage — All Users', defaultLayout: { w: 12, h: 9 }, shape: 'list' },
   recent_ai_actions: { Component: RecentAiActionsBlock, icon: '🕘', label: 'Recent AI Actions', defaultLayout: { w: 12, h: 9 }, shape: 'list' },
@@ -86,9 +85,6 @@ const _CHROME_FIELDS = [
 ]
 
 export const CONFIG_FIELD_SCHEMAS = {
-  custom_fields: [
-    { key: 'contact_id', label: 'Contact', kind: 'contact', optional: true },
-  ],
   text_block: [{ key: 'text', label: 'Text', kind: 'textarea' }],
   link_button: [
     { key: 'label', label: 'Button label', kind: 'text' },

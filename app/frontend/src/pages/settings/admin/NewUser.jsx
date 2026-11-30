@@ -96,7 +96,7 @@ export default function NewUser() {
           <label className="block text-xs font-medium mb-1">Link to an existing contact (optional)</label>
           {selectedContact ? (
             <div className="input text-sm flex items-center justify-between gap-2">
-              <span className="truncate min-w-0">{selectedContact.type === 'company' ? '🏢' : '🧑'} {selectedContact.name}</span>
+              <span className="truncate min-w-0">🧑 {selectedContact.name}</span>
               <button type="button" onClick={() => setSelectedContact(null)} className="text-charcoal-400 hover:text-red-500 text-xs shrink-0">Change</button>
             </div>
           ) : (
@@ -117,7 +117,7 @@ export default function NewUser() {
                       onClick={() => { setSelectedContact(c); setContactQuery('') }}
                       className="w-full text-left px-3 py-1.5 text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800"
                     >
-                      {c.type === 'company' ? '🏢' : '🧑'} {c.name}
+                      🧑 {c.name}
                     </button>
                   ))}
                 </div>

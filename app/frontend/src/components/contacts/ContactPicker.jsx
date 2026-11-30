@@ -105,7 +105,7 @@ export default function ContactPicker({ value, onChange, label, placeholder, poo
           {matches.map(c => (
             <button key={c.id} type="button" onClick={() => pick(c)}
               className="w-full text-left px-3 py-2 text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800">
-              {c.type === 'company' ? '🏢' : '🧑'} {c.name}
+              🧑 {c.name}
               {(c.emails || [])[0] && <span className="text-charcoal-400 text-xs ml-1">{c.emails[0]}</span>}
             </button>
           ))}
