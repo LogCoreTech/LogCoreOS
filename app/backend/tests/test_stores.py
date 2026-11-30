@@ -585,3 +585,42 @@ def test_import_turns_contact_shares_into_mine_or_family_without_widening(brain)
     assert {c["id"] for c in contacts_service.list_contacts("Mom")} == {"c2", "c3"}
     counts = importer.state()["families"]["contacts"]["counts"]
     assert counts["made_family"] == 1 and counts["unshared"] == 1
+
+
+def test_the_first_import_archives_the_brain_and_logs_counts(brain):
+    import tarfile
+
+    from services.file_service import read_json
+
+    testkit.legacy_user(brain, "Mom")
+    write_json(
+        brain / "USERS" / "Mom" / "Tasks" / "tasks.json", {"tasks": [{"id": "t1", "title": "A"}]}
+    )
+
+    importer.run(brain)
+
+    archives = list((brain / "_backups").glob("pre-database-*.tar.gz"))
+    assert len(archives) == 1
+    with tarfile.open(archives[0]) as tar:
+        names = tar.getnames()
+    assert "brain/USERS/Mom/Tasks/tasks.json" in names
+    assert not any("_backups" in n.split("/")[1:2] for n in names)
+    log = read_json(brain / "_system" / "db_import_log.json")
+    assert log["runs"][-1]["ok"] is True
+    assert log["runs"][-1]["families"]["tasks"]["tasks"] == 1
+
+
+def test_a_fresh_install_makes_no_archive(brain):
+    importer.run(brain)
+    assert not (brain / "_backups").exists()
+
+
+def test_a_failed_import_is_logged(brain):
+    from services.file_service import read_json
+
+    testkit.legacy_user(brain, "Sam", email="one@example.com")
+    testkit.legacy_user(brain, "Sam", email="two@example.com")
+    with pytest.raises(importer.ImportFailed):
+        importer.run(brain)
+    log = read_json(brain / "_system" / "db_import_log.json")
+    assert log["runs"][-1]["ok"] is False and "same name" in log["runs"][-1]["error"]

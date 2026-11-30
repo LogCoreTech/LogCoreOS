@@ -598,14 +598,71 @@ def state() -> dict:
     return kv.get(STATE_KEY, {"families": {}})
 
 
+ARCHIVE_DIR = "_backups"
+LOG_FILE = "db_import_log.json"
+
+
+def _has_old_records(brain: Path) -> bool:
+    """True when the Brain holds records from before the database (anything
+    in a person's folder besides the starter template)."""
+    users = brain / "USERS"
+    if not users.is_dir():
+        return False
+    return any(
+        p.is_file()
+        for folder in users.iterdir()
+        if folder.is_dir() and folder.name != "_template"
+        for p in folder.rglob("*.json")
+    )
+
+
+def archive_brain(brain: Path) -> Path:
+    """Pack the whole Brain into brain/_backups/pre-database-<time>.tar.gz
+    (owner-only) before the first import, so the files as they were can
+    always be brought back. Earlier archives in that folder are left out."""
+    import os
+    import tarfile
+
+    folder = brain / ARCHIVE_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chmod(folder, 0o700)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
+    target = folder / f"pre-database-{stamp}.tar.gz"
+
+    def _skip(info: tarfile.TarInfo):
+        parts = Path(info.name).parts
+        return None if len(parts) > 1 and parts[1] == ARCHIVE_DIR else info
+
+    with tarfile.open(target, "w:gz") as tar:
+        tar.add(brain, arcname="brain", filter=_skip)
+    os.chmod(target, 0o600)
+    return target
+
+
+def _write_log(brain: Path, entry: dict) -> None:
+    from services.file_service import write_json
+
+    path = brain / "_system" / LOG_FILE
+    log = read_json(path, default={"runs": []})
+    log.setdefault("runs", []).append(entry)
+    write_json(path, log)
+
+
 def run(brain: Path | None = None) -> list[str]:
-    """Import every family not yet imported. Returns the families done now."""
+    """Import every family not yet imported. Returns the families done now.
+
+    The first time old records are found, the whole Brain is archived first
+    (brain/_backups/) and each run is written to brain/_system/db_import_log.json."""
     if brain is None:
         brain = brain_path()
     done_before = state().get("families", {})
     pending = [(name, fn) for name, fn in FAMILIES if name not in done_before]
     if not pending:
         return []
+    archive = None
+    if not done_before and _has_old_records(brain):
+        archive = archive_brain(brain)
+        logger.info("Archived the Brain before the first import: %s", archive)
     try:
         with db.transaction():
             families = dict(state().get("families", {}))
@@ -617,8 +674,26 @@ def run(brain: Path | None = None) -> list[str]:
                 }
                 logger.info("Imported %s from files: %s", name, counts)
             kv.set(STATE_KEY, {"families": families})
-    except ImportFailed:
-        raise
     except Exception as exc:
+        _write_log(
+            brain,
+            {
+                "at": datetime.now(timezone.utc).isoformat(),
+                "ok": False,
+                "error": str(exc),
+                "archive": str(archive) if archive else None,
+            },
+        )
+        if isinstance(exc, ImportFailed):
+            raise
         raise ImportFailed(f"file-to-database import failed: {exc}") from exc
+    _write_log(
+        brain,
+        {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "ok": True,
+            "archive": str(archive) if archive else None,
+            "families": {name: families[name]["counts"] for name, _fn in pending},
+        },
+    )
     return [name for name, _fn in pending]

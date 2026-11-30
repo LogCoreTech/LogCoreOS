@@ -33,6 +33,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added — a real database under the hood (family rework, in progress)
 
+- **Before updating:** take a backup as usual (`docker/backup.sh`). On the first start the app also packs your whole Brain into `brain/_backups/pre-database-<date>.tar.gz` before copying anything into the database, and writes what it copied to `brain/_system/db_import_log.json`. Your old files are left exactly where they were. Going back to an older version after this means restoring that archive (or your backup), because changes made after the update live in the database.
+
 - **PostgreSQL now runs beside the app** (a second small container, set up for you). Nothing uses it for your data yet on this branch; modules move onto it stage by stage. It has no password to manage and no network port: only the app container can reach it.
 - **Backups include the database**: `docker/backup.sh` adds a database dump to the same archive as your Brain files, and its header shows the restore command.
 - The health check now reports a problem when the database is down, so a bad update rolls itself back.
