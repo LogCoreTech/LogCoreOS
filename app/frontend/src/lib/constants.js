@@ -28,7 +28,10 @@ export function catColor(cat) {
 // an array (not deleted) since it's still the mechanism a genuinely new
 // not-yet-converted module would use if one is ever added ahead of its
 // own conversion.
-const CORE_MODULES = []
+// The home page is a core page, not a module (always on for everyone).
+const CORE_MODULES = [
+  { id: 'today', to: '/', icon: '☀', label: 'Today' },
+]
 
 // `navLabel` is optional (undefined for every CORE_MODULES entry and most
 // converted modules) — a shorter name for the one space-constrained surface
@@ -41,7 +44,7 @@ export const ALL_MODULES = [
   })),
 ]
 
-export const DEFAULT_SHORTCUTS = ['dashboard', 'tasks', 'chat']
+export const DEFAULT_SHORTCUTS = ['today', 'tasks', 'chat']
 
 // Item #3, 2026-09-04 UX Polish Batch — the command palette's "create" mode
 // quick-actions. Only modules with one obvious, single "new record" action —

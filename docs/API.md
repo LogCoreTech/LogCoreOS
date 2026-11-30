@@ -19,6 +19,10 @@ Tasks and events are each either **private** (only their owner sees them) or **f
 
 Who may change a family record: the person who added it and any Parent (or admin). The person a family task is assigned to may set its `status` and nothing else. Guests cannot add family records. Only the owner can make a family record private again. A private record that is not yours answers 404.
 
+## Today (2026-11-30)
+
+`GET /api/v1/today` — the home screen's summary for the signed-in person: `date`, `name`, and when the module is on for them `tasks` (`overdue`, `today`, `coming`, `important`, `open_count`), `events` (next 7 days), `dates` (birthdays and anniversaries, next 30 days), `money` (books they can see, with `total_cents`).
+
 ## Auth
 
 ### `GET /auth/status`

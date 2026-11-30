@@ -148,6 +148,12 @@ def _import_accounts(brain: Path) -> dict[str, int]:
         for field in ("disabled_modules", "enabled_modules", "shortcuts"):
             if isinstance(user.get(field), list):
                 user[field] = _rename_modules(user[field])
+        # A pinned "Dashboard" shortcut meant "home"; home is the Today screen now
+        # (dashboards are still in the menu, at /dashboards).
+        if isinstance(user.get("shortcuts"), list) and "dashboard" in user["shortcuts"]:
+            user["shortcuts"] = _rename_modules(
+                ["today" if s == "dashboard" else s for s in user["shortcuts"]]
+            )
         try:
             users_store.insert(user)
         except users_store.DuplicateUser as exc:

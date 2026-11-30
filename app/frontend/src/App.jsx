@@ -6,7 +6,7 @@ import { MODULE_PACKAGES, isPackageModule } from './lib/moduleRegistry'
 import ErrorBoundary from './components/ErrorBoundary'
 import ForcePasswordChange from './components/ForcePasswordChange'
 import Layout from './components/Layout'
-import Dashboard from './module_packages/dashboard/frontend/Dashboard'
+import Today from './pages/Today'
 import Brain from './pages/Brain'
 import Trash from './pages/Trash'
 import Settings from './pages/Settings'
@@ -79,17 +79,11 @@ export default function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/setup" element={<Protected><Setup /></Protected>} />
               <Route element={<Protected><Layout /></Protected>}>
-                {/* Dashboards' own manifest.js declares to: '/' (it's the app's home page,
-                    the one route every user can always reach regardless of role/disabled-
-                    modules state) — deliberately hardcoded and UNWRAPPED by ModuleRoute here,
-                    same as before this module converted. Feeding it through the generic loop
-                    below would double-register '/' wrapped in ModuleRoute, and a user with
-                    `dashboard` in their disabled set would hit ModuleRoute's own
-                    `<Navigate to="/" replace>` while already AT "/" — a self-targeting
-                    redirect loop. No prior converted module ever claimed the root path, so
-                    this exact problem never came up before. */}
-                <Route path="/"         element={<Dashboard />} />
-                {MODULE_PACKAGES.filter(pkg => pkg.to !== '/').map(pkg => {
+                {/* Home is the Today screen (family rework, 2026-11-30): a core page every
+                    signed-in person can always reach. Dashboards moved to /dashboards and
+                    are routed like any other module below. */}
+                <Route path="/"         element={<Today />} />
+                {MODULE_PACKAGES.map(pkg => {
                   const Page = lazy(pkg.loadPage)
                   return (
                     <Route

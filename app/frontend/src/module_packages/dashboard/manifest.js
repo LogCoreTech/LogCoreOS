@@ -6,21 +6,15 @@
 // its backend manifest sets uninstallable=True, so ModStore.jsx always
 // shows it "Always active," no uninstall button.
 //
-// `to: '/'` is real and load-bearing for ALL_MODULES (constants.js, the nav
-// sidebar's Dashboard entry) and MODULE_ROUTES (deepLinks.js) — but
-// deliberately carries NO `loadPage` field, unlike every other converted
-// module. App.jsx keeps a hardcoded, unwrapped `<Route path="/" .../>` for
-// this module (imported directly, not lazily) and filters MODULE_PACKAGES
-// to skip generating a second, ModuleRoute-wrapped route for '/' — seeding
-// a `loadPage` here that App.jsx would never call would just create an
-// orphaned, never-fetched Vite chunk. See App.jsx's own comment for the
-// full reasoning (a self-targeting redirect loop if this were wrapped in
-// ModuleRoute the normal way).
+// Since 2026-11-30 the home page is the Today screen (pages/Today.jsx) and
+// custom dashboards live at /dashboards, routed and guarded like every other
+// module.
 export default {
   id: 'dashboard',
-  to: '/',
+  to: '/dashboards',
+  loadPage: () => import('./frontend/Dashboard.jsx'),
   icon: '⊞',
-  label: 'Dashboard',
+  label: 'Dashboards',
   recordParam: 'id',
   blocks: [],
 }
