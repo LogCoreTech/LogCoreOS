@@ -14,7 +14,7 @@ Pool (household) homes are served from THIS module's own router, not
 household's — the same "a single owning module serves personal +
 pool" shape Goals/Finance/Contacts/Assets/Notes already use, tying pool-home
 availability to Homes' OWN install state. Access model deliberately mirrors
-Goals' simpler tier (explicit `pool: bool` + pool_edit-or-admin check, no
+Goals' simpler tier (Mine or Family under the family rules, no
 per-user shared_with/contributors handshake) rather than Finance's heavier
 peer-invite sharing — a house is realistically a whole-household concern,
 not something invited person-by-person.

@@ -123,35 +123,6 @@ def update_user_modules(
     }
 
 
-_VALID_POOLS = {"household"}
-
-
-class PoolEditRequest(BaseModel):
-    pool_edit: list[str]
-
-    @field_validator("pool_edit")
-    @classmethod
-    def validate_pools(cls, v: list[str]) -> list[str]:
-        invalid = [p for p in v if p not in _VALID_POOLS]
-        if invalid:
-            raise ValueError(f"Unknown pool(s): {invalid}")
-        return sorted(set(v))
-
-
-@router.patch("/admin/users/{user_id}/pool-edit")
-def update_user_pool_edit(
-    user_id: str,
-    req: PoolEditRequest,
-    current_user: dict = Depends(require_admin),
-    _rl: None = Depends(_admin_limit),
-):
-    """Grant/revoke household pool-management rights for a user (admin only)."""
-    user = auth_service.update_user(user_id, {"pool_edit": req.pool_edit})
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return {"ok": True, "pool_edit": req.pool_edit}
-
-
 class UserUpdateRequest(BaseModel):
     timezone: str | None = Field(None, max_length=50)
 
@@ -258,7 +229,6 @@ _ADMIN_USER_FIELDS = {
     "feature_role",
     "disabled_modules",
     "enabled_modules",
-    "pool_edit",
     "timezone",
     "totp_enabled",
 }

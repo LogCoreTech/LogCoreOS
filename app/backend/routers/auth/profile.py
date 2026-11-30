@@ -181,7 +181,6 @@ def me(current_user: dict = Depends(get_current_user), _rl: None = Depends(_get_
         "timezone": current_user.get("timezone", "UTC"),
         "feature_role": current_user.get("feature_role", "member"),
         "disabled_modules": current_user.get("disabled_modules", []),
-        "pool_edit": current_user.get("pool_edit", []),
         "accent_color": current_user.get("accent_color"),
         "dark_mode": current_user.get("dark_mode", "system"),
         "background": current_user.get("background"),

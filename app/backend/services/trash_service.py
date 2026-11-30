@@ -210,8 +210,8 @@ def allowed_stores_for(user: dict) -> list[str]:
     Pool trash is admin-only by design (2026-09-05, owner ask: "split the
     trash bin into two tabs depending on permissions... admins have a
     personal and household tabs and non admins only see their own
-    items") — deliberately gated on role=="admin" alone, not the finer
-    per-pool `pool_edit` grant other household mutations use, since
+    items") — deliberately gated on role=="admin" alone, not the family
+    rules other family changes use, since
     reviewing/restoring another member's deleted history is a different,
     more sensitive concern than day-to-day pool editing."""
     from services import contacts_service

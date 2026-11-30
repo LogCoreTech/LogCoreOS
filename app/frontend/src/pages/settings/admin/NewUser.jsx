@@ -89,7 +89,7 @@ export default function NewUser() {
           >
             {roles.map(r => <option key={r} value={r}>{roleLabels[r] || r}</option>)}
           </select>
-          <p className="text-xs text-charcoal-400 mt-1">A Parent can use everything, a Kid everything except money, contacts, homes and smart-home control, a Guest only tasks, calendar and family items. You can fine-tune it after creating the account.</p>
+          <p className="text-xs text-charcoal-400 mt-1">A Parent can use everything, a Kid everything except contacts, homes and smart-home control (in money only their own book), a Guest only tasks, calendar and family items. You can fine-tune it after creating the account.</p>
         </div>
 
         <div>

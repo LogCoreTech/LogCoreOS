@@ -5,7 +5,7 @@ Three fixed roles (2026-11-30, family rework — the custom role editor is gone)
 
   id        shown as   default access
   member    Parent     every module
-  kid       Kid        everything except money, the address book, homes and smart-home control
+  kid       Kid        everything except the address book, homes and smart-home control; in money only their own book
   guest     Guest      only the home screen, tasks, calendar and the family pool
 
 The stored id for a Parent is still "member" (it is the role every existing
@@ -73,8 +73,13 @@ def role_default_disabled(role: str | None, module_ids) -> set[str]:
 
 
 def role_defaults() -> dict[str, dict[str, bool]]:
-    """{role id: {module id: on?}} for the modules installed right now."""
-    ids = all_module_ids()
+    """{role id: {module id: on?}} for every module this copy knows, installed
+    or not: the admin screen lists modules that aren't installed yet, and a
+    missing entry read as "on" (a Kid showed Home Assistant ticked until it
+    was installed, then it silently went off)."""
+    from module_registry import discover_manifests
+
+    ids = list(dict.fromkeys(_CORE_MODULE_IDS + sorted(discover_manifests()[0])))
     return {role: {m: m not in role_default_disabled(role, ids) for m in ids} for role in ROLE_IDS}
 
 

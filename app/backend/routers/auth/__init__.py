@@ -5,7 +5,7 @@ This used to be a single ~1230-line routers/auth.py. It has been split into
 
 - deps.py            core dependencies every other router imports
                       (get_current_user, require_admin,
-                      require_module, require_pool_edit) plus small shared
+                      require_module) plus small shared
                       helpers (_COOKIE, _set_auth_cookie, _clear_auth_cookie,
                       _validate_timezone, _admin_limit).
 - session.py          login/logout/register/token/status.
@@ -21,7 +21,7 @@ This used to be a single ~1230-line routers/auth.py. It has been split into
 
 `routers.auth` is imported by ~43 other files across the backend (every
 router depends on get_current_user/require_admin/
-require_module/require_pool_edit; a handful of others reach for
+require_module; a handful of others reach for
 ai_settings_path, _ACCENT_COLOR_RE, or specific request models/endpoint
 functions directly, mostly from tests). This __init__ re-exports every name
 that used to be a module-level attribute of the flat routers/auth.py, so
@@ -69,12 +69,10 @@ from .admin_settings import (
 )
 from .admin_users import (
     _ADMIN_USER_FIELDS,
-    _VALID_POOLS,
     CreateUserRequest,
     DeletionDecision,
     DeletionExecuteRequest,
     ModuleAccessRequest,
-    PoolEditRequest,
     RoleUpdateRequest,
     UpdateRoleRequest,
     UserUpdateRequest,
@@ -90,7 +88,6 @@ from .admin_users import (
     list_users_legacy,
     update_user_by_admin,
     update_user_modules,
-    update_user_pool_edit,
     update_user_role_legacy,
 )
 
@@ -126,7 +123,6 @@ from .deps import (
     logger,
     require_admin,
     require_module,
-    require_pool_edit,
 )
 
 # --- profile.py: self-service /me endpoints -------------------------------
@@ -218,7 +214,6 @@ __all__ = [
     "logger",
     "require_admin",
     "require_module",
-    "require_pool_edit",
     # session
     "_login_limit",
     "_register_limit",
@@ -265,12 +260,10 @@ __all__ = [
     # admin_users
     "_ADMIN_USER_FIELDS",
     "_all_module_ids",
-    "_VALID_POOLS",
     "CreateUserRequest",
     "DeletionDecision",
     "DeletionExecuteRequest",
     "ModuleAccessRequest",
-    "PoolEditRequest",
     "RoleUpdateRequest",
     "UpdateRoleRequest",
     "UserUpdateRequest",
@@ -285,7 +278,6 @@ __all__ = [
     "list_users_legacy",
     "update_user_by_admin",
     "update_user_modules",
-    "update_user_pool_edit",
     "update_user_role_legacy",
     # admin_settings
     "_HOSTING_SETTINGS_PATH",

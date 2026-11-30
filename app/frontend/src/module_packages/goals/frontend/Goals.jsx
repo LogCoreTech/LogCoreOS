@@ -27,11 +27,8 @@ export default function Goals() {
   const [showCreate, setShowCreate] = useState(false)
   const [loading, setLoading] = useState(true)
 
-  // Ownership is the tab axis: "ME" = everything you personally own, any
-  // depth; the pool tab = your household's
-  // goals. Hidden entirely when that pool module isn't installed/enabled
-  // for you — a member without pool_edit still sees it (read-only, same as
-  // pool tasks/notes today), it only disappears when the module itself is off.
+  // Two views: "ME" = your private goals, the Family tab = the family's goals
+  // (everyone sees them; who may change them follows the family rules).
   const poolId = 'family'
   const poolLabel = 'Family'
   const poolAvailable = activeModuleIds?.includes(poolId) && !user?.disabledModules?.includes(poolId)

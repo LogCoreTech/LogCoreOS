@@ -179,7 +179,6 @@ export const admin = {
   deletionPreview:   (id)                        => get(`/auth/admin/users/${id}/deletion-preview`),
   deletionExecute:   (id, decisions)              => post(`/auth/admin/users/${id}/deletion-execute`, { decisions }),
   updateModules:          (userId, disabledModules)          => patch(`/auth/users/${userId}/modules`, { disabled_modules: disabledModules }),
-  updatePoolEdit:         (userId, poolEdit)                 => patch(`/auth/admin/users/${userId}/pool-edit`, { pool_edit: poolEdit }),
   updateUser:        (userId, data)              => patch(`/auth/users/${userId}`, data),
   // Per-account changes on top of the family role: modules switched off, and
   // modules switched on over the role's default.

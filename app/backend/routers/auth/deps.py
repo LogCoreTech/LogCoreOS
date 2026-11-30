@@ -1,6 +1,6 @@
 """Core auth dependencies — the functions nearly every other router in the
 app imports (`get_current_user`, `require_admin`,
-`require_module`, `require_pool_edit`), plus the small shared bits their
+`require_module`), plus the small shared bits their
 siblings (session.py/profile.py/admin_users.py/admin_settings.py) need too:
 the auth cookie name/helpers, the bearer-token scheme, and a couple of
 genuinely cross-cutting constants/helpers (`_admin_limit`, `_validate_timezone`)
@@ -118,29 +118,6 @@ def require_module(module_id: str):
                 detail=f"Module '{module_id}' has been disabled for your account.",
             )
         return current_user
-
-    return check
-
-
-def require_pool_edit(pool: str):
-    """Dependency factory for pool (household/team) write access.
-
-    Admins always pass. Otherwise the user must have been granted management
-    rights for this pool — i.e. `pool` is in their per-user `pool_edit` list.
-    Grants full pool-manager parity (add/edit/delete events + tasks + assign).
-    A grant is default-off, so this cannot use the disabled_modules union model
-    (which only ever adds restrictions); it is a dedicated per-user grant.
-    """
-
-    def check(current_user: dict = Depends(get_current_user)) -> dict:
-        if current_user.get("role") == "admin":
-            return current_user
-        if pool in (current_user.get("pool_edit") or []):
-            return current_user
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You don't have permission to make changes here.",
-        )
 
     return check
 

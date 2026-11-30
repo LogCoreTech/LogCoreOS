@@ -93,7 +93,6 @@ Returns current user's profile.
   "role": "member",
   "timezone": "America/Chicago",
   "disabled_modules": [],
-  "pool_edit": [],
   "accent_color": "#f97316",
   "dark_mode": "system",
   "background": "gradient:midnight",
@@ -186,7 +185,7 @@ Returns today's date in the user's timezone.
 
 Requires admin role.
 
-**Two overlapping pairs of endpoints exist here** (`GET /users` vs. `GET /admin/users`, and `PATCH /users/{id}/role` vs. `PATCH /admin/users/{id}`) — found during a 2026-09-07 documentation audit and kept as-is pending an owner decision, not yet consolidated. They are not exact duplicates: the plain `/users`/`/users/{id}/role` pair is older ("legacy" in code comments, `role` limited to `admin`|`member`, list response is a bare array with 7 fields) while `/admin/users`/`/admin/users/{id}` is newer (`role` also allows `"guest"`, list response is `{"users": [...]}` with 10 fields including `feature_role`/`pool_edit`) and is what the actual admin frontend calls today. The one difference that matters beyond field shape: the legacy `PATCH /users/{id}/role` routes through the locked, race-safe `auth_service.update_user()`; the current `PATCH /admin/users/{id}` routes through `auth_service.update_user_role()`, which — per this session's security audit — is missing the lock its sibling functions in the same file have. Documented here for accuracy; whether to consolidate/relock is tracked separately.
+**Two overlapping pairs of endpoints exist here** (`GET /users` vs. `GET /admin/users`, and `PATCH /users/{id}/role` vs. `PATCH /admin/users/{id}`) — found during a 2026-09-07 documentation audit and kept as-is pending an owner decision, not yet consolidated. They are not exact duplicates: the plain `/users`/`/users/{id}/role` pair is older ("legacy" in code comments, `role` limited to `admin`|`member`, list response is a bare array with 7 fields) while `/admin/users`/`/admin/users/{id}` is newer (`role` also allows `"guest"`, list response is `{"users": [...]}` with 10 fields including `feature_role`) and is what the actual admin frontend calls today. The one difference that matters beyond field shape: the legacy `PATCH /users/{id}/role` routes through the locked, race-safe `auth_service.update_user()`; the current `PATCH /admin/users/{id}` routes through `auth_service.update_user_role()`, which — per this session's security audit — is missing the lock its sibling functions in the same file have. Documented here for accuracy; whether to consolidate/relock is tracked separately.
 
 ### `GET /auth/users`
 List all users (safe fields only). Legacy — see note above; still used nowhere in the current frontend as of this writing.
@@ -216,7 +215,7 @@ List all users with the fuller admin field set. This is the one the admin UI act
     {
       "id": "uuid", "name": "Alice", "email": "alice@example.com", "role": "member",
       "created_at": "2024-01-01T00:00:00+00:00", "feature_role": "guest",
-      "disabled_modules": [], "pool_edit": [], "timezone": "UTC"
+      "disabled_modules": [], "timezone": "UTC"
     }
   ]
 }
@@ -353,14 +352,7 @@ Create a new user (admin only).
 
 `contact_id` (optional, 2026-08-17): link this new account to an existing household-pool contact (see `GET /contacts/available-for-linking`) instead of lazily auto-creating a fresh self-contact on first `/contacts/me` visit. `400` if the contact doesn't exist or is already `self_of` someone else. Creation-only — no other endpoint retroactively links an existing contact to an account.
 
-### `PATCH /auth/admin/users/{user_id}/pool-edit`
-Grant or revoke pool-management rights for a user. Admin only.
-
-**Body** `{ "pool_edit": ["household"] }`
-
-Valid pool value: `"household"`. Since 2026-11-30 this grant no longer applies to tasks and events (the family role decides: see "Mine or Family" at the top). It still governs the shared pools of contacts, finance, notes and homes until those are reworked. Before that, a grant let the user add/edit/delete events and add/edit/delete/assign tasks in that shared pool — full parity with an admin. Default is `[]` (no grant); admins always have full access regardless. This is a dedicated per-user grant, **not** part of `disabled_modules` (that union model can only remove access, never grant it).
-
-**Response** `{ "ok": true, "pool_edit": ["household"] }`
+`PATCH /auth/admin/users/{user_id}/pool-edit` was removed with the family rework (2026-11-30): who may change a family item is decided by the family role alone (see "Mine or Family"). An account's old stored `pool_edit` list is kept in its data but no longer read or returned.
 
 ### `PATCH /auth/admin/users/{user_id}/modules`
 Set which modules are switched off for one user. Admin only.
@@ -533,16 +525,16 @@ Router mounted at `/api/v1/goals` (module id `goals` — a real module_packages/
 
 ## Homes
 
-Router mounted at `/api/v1/homes` (module id `homes`, added 2026-09-18 — genuinely new design work, not a conversion, the same category as Goals). Requires the `homes` module. NOT locked. Manages houses (rented or owned); on creation each home gets an auto-generated, immutable tag (`home:<slug>-<8-hex>`, frozen forever — renaming the home never changes it) registered immediately into that store's shared tag vocabulary (see `## Tags` below) so it's selectable right away in any other module's tag picker. Serves BOTH personal and household pool homes from this one router, the same "single owning module serves personal + pool" shape Goals/Finance/Contacts/Assets/Notes already use — every non-list endpoint takes an explicit `pool: bool` body/query flag (default `false`), mirroring Goals' own precedent exactly (`_pool_user`/`_pool_id`/`_require_pool_write`/`_store_for`). Pool writes additionally require `pool_edit` for the household pool or admin; pool reads are open to any module user. `homes/backend/service.py` stays fully inside the package — nothing outside it needs Home data directly.
+Router mounted at `/api/v1/homes` (module id `homes`, added 2026-09-18 — genuinely new design work, not a conversion, the same category as Goals). Requires the `homes` module. NOT locked. Manages houses (rented or owned); on creation each home gets an auto-generated, immutable tag (`home:<slug>-<8-hex>`, frozen forever — renaming the home never changes it) registered immediately into that store's shared tag vocabulary (see `## Tags` below) so it's selectable right away in any other module's tag picker. Serves BOTH personal and household pool homes from this one router, the same "single owning module serves personal + pool" shape Goals/Finance/Contacts/Assets/Notes already use — every non-list endpoint takes an explicit `pool: bool` body/query flag (default `false`), mirroring Goals' own precedent exactly (`_pool_user`/`_pool_id`/`_require_pool_write`/`_store_for`). Writes to a family home follow the family rules (the person who added it or a Parent; Guests add nothing); family homes are readable by any module user. `homes/backend/service.py` stays fully inside the package — nothing outside it needs Home data directly.
 
 | Method | Path | Access | Notes |
 |--------|------|--------|-------|
 | `GET` | `/homes` | module users | Caller's own homes + the household pool's homes if that pool module is installed. Pool entries carry `_owner: "household"`; own-store homes carry no `_owner` key at all (absence means "mine" — matches Finance's own book-list convention, not Goals' "always annotate" one) |
-| `POST` | `/homes` | module users (pool: `pool_edit`/admin) | `{name, ownership_type: "rent"\|"own", icon?, address?, notes?, rent?, own?, pool?}` — `rent`/`own` are field-set objects (see below); only the one matching `ownership_type` is validated/stored, the other is always `null`. `tag` is not an accepted field — the server always generates it |
+| `POST` | `/homes` | module users (family: owner or a Parent) | `{name, ownership_type: "rent"\|"own", icon?, address?, notes?, rent?, own?, pool?}` — `rent`/`own` are field-set objects (see below); only the one matching `ownership_type` is validated/stored, the other is always `null`. `tag` is not an accepted field — the server always generates it |
 | `GET` | `/homes/{id}?pool=` | module users | 404 (not 403) if `{id}` doesn't exist in the resolved store — never distinguishes "doesn't exist" from "exists but isn't yours/your pool's" |
-| `PATCH` | `/homes/{id}` | module users (pool: `pool_edit`/admin) | Body accepts any subset of the `POST` fields (still no `tag`). Changing `ownership_type` clears the now-inactive variant (`rent`/`own`) to `null` rather than leaving stale data behind |
-| `DELETE` | `/homes/{id}?pool=` | module users (pool: `pool_edit`/admin) | Soft-delete via Trash, 30-day retention like every other module. Tagged items elsewhere are never touched — deleting a home only removes the home record itself |
-| `POST` | `/homes/bulk-delete` | module users (pool: `pool_edit`/admin) | `{ids: [...], pool?}` — reports per-item `{id, error}` failures rather than silently skipping or silently allowing, matching Tasks/Notes/Assets/Contacts/Finance's own bulk-delete convention |
+| `PATCH` | `/homes/{id}` | module users (family: owner or a Parent) | Body accepts any subset of the `POST` fields (still no `tag`). Changing `ownership_type` clears the now-inactive variant (`rent`/`own`) to `null` rather than leaving stale data behind |
+| `DELETE` | `/homes/{id}?pool=` | module users (family: owner or a Parent) | Soft-delete via Trash, 30-day retention like every other module. Tagged items elsewhere are never touched — deleting a home only removes the home record itself |
+| `POST` | `/homes/bulk-delete` | module users (family: owner or a Parent) | `{ids: [...], pool?}` — reports per-item `{id, error}` failures rather than silently skipping or silently allowing, matching Tasks/Notes/Assets/Contacts/Finance's own bulk-delete convention |
 | `GET` | `/homes/{id}/items?pool=` | module users | The per-house aggregation view: resolves the home (and therefore access to it) first, then calls `services/search_service.search("", [home.tag], caller, per_provider_cap=50, total_cap=200)` — a plain tag-only browse across every active module's own search provider, always run as the real calling user (never a fabricated pseudo-user), so pool visibility is handled by each provider exactly the way `GET /search` already relies on. Returns `{home, items}`; each item carries the same lightweight `{title, snippet, tags, record_id, _module, _provider}` shape `GET /search` returns — not each record's full native fields |
 
 **`rent` field set**: `landlord_name`, `landlord_contact_id` (validated against a real Contacts record in the same resolved store — rejected with 400 if it doesn't resolve, closing an IDOR/dangling-reference gap, not just a UI nicety), `monthly_rent`, `lease_start`, `lease_end`, `security_deposit`. **`own` field set**: `lender_name`, `lender_contact_id` (same validation), `monthly_payment`, `purchase_date`, `purchase_price`, `property_tax_annual`. **Money** (`monthly_rent`, `security_deposit`, `monthly_payment`, `purchase_price`, `property_tax_annual`) is sent as typed dollars under the plain name (`"$1,617.50"` is fine) or as whole cents under `<field>_cents`; typed dollars win when both are sent. It is stored and returned only as `<field>_cents` (since the family rework), non-negative and under a sane upper bound. Date fields are validated as real ISO dates. Unknown keys in either object are silently dropped, never persisted.

@@ -1,16 +1,12 @@
-"""Homes: house CRUD (personal + household/team pool) + the per-house
-cross-module tagged-items view. Pool resolution mirrors
-module_packages/goals/backend/router.py's own `_pool_user`/`_pool_id`/
-`_require_pool_write`/`_store_for` shape verbatim — reads need only
-require_module("homes"); pool WRITES additionally need pool_edit or admin,
-exactly like Goals'/Household's/Team's own existing write endpoints.
+"""Homes: house CRUD (Mine or Family) + the per-house cross-module
+tagged-items view. Reads need only require_module("homes"); writes to a
+family home follow the family rules (services/family_scope.py: the person
+who added it or a Parent; Guests add nothing).
 
 IDOR note: every id-taking endpoint resolves to exactly one of two stores —
 the caller's own (`current_user["name"]`, never client-supplied) or the
-household pool (only if pool-installed, and only if the caller actually
-has pool_edit/admin for WRITES) — there is no third "look up any home_id
-anywhere" path, so a bare home_id can never be used to probe a different,
-unrelated user's personal store."""
+family's — there is no third "look up any home_id anywhere" path, so a bare
+home_id can never be used to probe a different user's private store."""
 
 from uuid import UUID
 

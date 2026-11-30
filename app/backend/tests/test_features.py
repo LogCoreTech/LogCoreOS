@@ -47,6 +47,14 @@ def test_role_defaults(brain):
     assert roles["guest"]["notes"] is False and roles["guest"]["finance"] is False
 
 
+def test_role_defaults_cover_modules_that_are_not_installed(brain):
+    """The admin screen lists every module; one missing here read as "on"."""
+    roles = features_service.load_features()["roles"]
+    assert roles["kid"]["home_assistant"] is False
+    assert roles["guest"]["homes"] is False
+    assert roles["member"]["home_assistant"] is True
+
+
 def test_get_effective_disabled_unknown_role_is_a_parent(brain):
     mod_store_service.mark_installed("finance", by="test")
     disabled = features_service.get_effective_disabled("does-not-exist", [], user_name="A")

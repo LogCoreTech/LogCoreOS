@@ -1,7 +1,7 @@
 """Router-level tests for module_packages/homes/backend/router.py — personal
 + pool CRUD, the explicit `pool: bool` flag routing (not id-inference), IDOR
 (a home id belonging to a different store 404s rather than leaking
-existence), pool_edit write gating, bulk-delete per-item reporting, and the
+existence), family write rules, bulk-delete per-item reporting, and the
 cross-module tagged-items aggregation endpoint (including a real pool
 end-to-end check, not just trusting the design by inference). Endpoint
 functions called directly with a pre-resolved user dict matching this suite's established convention
@@ -118,10 +118,9 @@ def test_admin_can_create_pool_home(users):
     assert any(h["id"] == created["id"] for h in listed)
 
 
-def test_member_with_pool_edit_grant_can_create_pool_home(users):
+def test_a_parent_who_is_not_an_admin_can_create_a_family_home(users):
     from services import auth_service
 
-    auth_service.update_user(users["bob"]["id"], {"pool_edit": ["household"]})
     bob = auth_service.get_user_by_id(users["bob"]["id"])
     created = create_home(HomeCreate(name="Shared house 2", ownership_type="own", pool=True), bob)
     assert created["name"] == "Shared house 2"

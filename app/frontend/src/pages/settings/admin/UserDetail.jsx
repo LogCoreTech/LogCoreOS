@@ -33,9 +33,6 @@ export default function UserDetail() {
   const [role, setRole] = useState('member')
   const [roleSaving, setRoleSaving] = useState(false)
 
-  const [poolEdit, setPoolEdit] = useState([])
-  const [poolSaving, setPoolSaving] = useState(false)
-
   const [featureRole, setFeatureRole] = useState('member')
   const [fRoleSaving, setFRoleSaving] = useState(false)
 
@@ -78,7 +75,6 @@ export default function UserDetail() {
     if (fd.labels) setRoleLabels(fd.labels)
     if (found) {
       setRole(found.role)
-      setPoolEdit(found.pool_edit || [])
       // An account with no stored family role is treated as a Parent.
       const fRole = defaults[found.feature_role] ? found.feature_role : 'member'
       setFeatureRole(fRole)
@@ -118,21 +114,6 @@ export default function UserDetail() {
     }
   }
 
-  function togglePoolEdit(pool) {
-    setPoolEdit(prev => prev.includes(pool) ? prev.filter(p => p !== pool) : [...prev, pool])
-  }
-
-  async function savePoolEdit() {
-    setPoolSaving(true)
-    try {
-      await adminApi.updatePoolEdit(userId, poolEdit)
-      flash(true, 'Pool management access saved.')
-    } catch (err) {
-      flash(false, err.message || 'Failed to save pool access')
-    } finally {
-      setPoolSaving(false)
-    }
-  }
 
   async function saveFeatureRole() {
     setFRoleSaving(true)
@@ -331,29 +312,13 @@ export default function UserDetail() {
 
       {target.role !== 'admin' && (
         <>
-          {/* Pool management */}
-          <div className="card p-5">
-            <h2 className="font-semibold mb-1">Can Manage</h2>
-            <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
-              Allow this user to add &amp; edit events and add &amp; assign tasks in the shared pool.
-            </p>
-            <div className="flex items-center gap-4 mb-3">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={poolEdit.includes('household')} onChange={() => togglePoolEdit('household')} className="accent-orange-500 w-4 h-4" />
-                <span className="text-sm">Household</span>
-              </label>
-            </div>
-            <button onClick={savePoolEdit} disabled={poolSaving} className="btn-primary text-sm px-3 py-1.5 disabled:opacity-30">
-              {poolSaving ? '…' : 'Save'}
-            </button>
-          </div>
-
-          {/* Family role */}
+          {/* Family role (it also decides who changes family items; the old
+              per-person "Can Manage" pool grant went with the family rework) */}
           <div className="card p-5">
             <h2 className="font-semibold mb-1">Family Role</h2>
             <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
               Sets what this person can use by default. A Parent gets everything, a Kid everything
-              except money, contacts, homes and smart-home control, and a Guest only the home
+              except contacts, homes and smart-home control (in money only their own book), and a Guest only the home
               screen, tasks, calendar and family items. Fine-tune it for this account below.
             </p>
             <div className="flex items-center gap-2">
