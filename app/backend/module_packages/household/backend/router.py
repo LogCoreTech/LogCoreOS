@@ -59,7 +59,7 @@ def add_shared(
     _rl: None = Depends(_write_limit),
 ):
     _ensure_household()
-    payload = req.model_dump()
+    payload = req.model_dump(exclude={"scope"})
     payload["created_by"] = current_user["name"]
     return task_service.add_task(_HOUSEHOLD, payload)
 
@@ -73,7 +73,7 @@ def update_shared(
 ):
     _validate_task_id(task_id)
     _ensure_household()
-    updates = req.model_dump(exclude_unset=True)
+    updates = req.model_dump(exclude_unset=True, exclude={"scope"})
     if updates.get("status") in ("done", "skipped"):
         updates["completed_by"] = current_user["name"]
     result = task_service.update_task(_HOUSEHOLD, task_id, updates)
@@ -127,7 +127,7 @@ def add_household_event(
     _rl: None = Depends(_write_limit),
 ):
     _ensure_household_events()
-    payload = req.model_dump()
+    payload = req.model_dump(exclude={"scope"})
     payload["created_by"] = current_user["name"]
     return events_service.add_event(_HOUSEHOLD, payload)
 
@@ -140,7 +140,9 @@ def update_household_event(
     _rl: None = Depends(_write_limit),
 ):
     _validate_event_id(event_id)
-    result = events_service.update_event(_HOUSEHOLD, event_id, req.model_dump(exclude_unset=True))
+    result = events_service.update_event(
+        _HOUSEHOLD, event_id, req.model_dump(exclude_unset=True, exclude={"scope"})
+    )
     if not result:
         raise HTTPException(status_code=404, detail="Event not found")
     return result

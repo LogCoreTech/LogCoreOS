@@ -85,6 +85,8 @@ class TaskCreateBase(BaseModel):
     goal_id: str | None = Field(None, max_length=64)
     tags: list[str] | None = None
     counts_toward_goal: bool | None = None
+    # Mine ("private") or Family. Read by the routers, never stored in the record.
+    scope: Literal["private", "family"] = "private"
 
     @field_validator("due_date")
     @classmethod
@@ -116,6 +118,7 @@ class TaskUpdateBase(BaseModel):
     goal_id: str | None = Field(None, max_length=64)
     tags: list[str] | None = None
     counts_toward_goal: bool | None = None
+    scope: Literal["private", "family"] | None = None
 
     @field_validator("due_date")
     @classmethod

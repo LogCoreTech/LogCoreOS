@@ -2,6 +2,7 @@
 
 import re
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -37,6 +38,8 @@ class EventCreate(BaseModel):
     color: str = "blue"
     notes: str | None = Field(None, max_length=5000)
     tags: list[str] | None = None
+    # Mine ("private") or Family. Read by the routers, never stored in the record.
+    scope: Literal["private", "family"] = "private"
 
     @field_validator("start_date")
     @classmethod
@@ -84,6 +87,7 @@ class EventUpdate(BaseModel):
     color: str | None = None
     notes: str | None = Field(None, max_length=5000)
     tags: list[str] | None = None
+    scope: Literal["private", "family"] | None = None
 
     @field_validator("start_date")
     @classmethod

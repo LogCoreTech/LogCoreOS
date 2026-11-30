@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from routers._task_models import TaskCreateBase, TaskUpdateBase
 from routers.auth import get_current_user, require_module
-from services import priority_service, task_service
+from services import family_scope, priority_service, task_service
 from services.store.tasks import TASKS
 
 _require_tasks = require_module("tasks")
@@ -22,8 +22,14 @@ class TaskUpdate(TaskUpdateBase):
 
 
 @router.get("")
-def list_tasks(current_user: dict = Depends(_require_tasks)):
-    return task_service.list_tasks(current_user["name"])
+def list_tasks(
+    scope: family_scope.ListScope = "mine",
+    current_user: dict = Depends(_require_tasks),
+):
+    """Tasks this person can see, each with its `scope` ("private" / "family")
+    and `owner`. `scope=mine` (default) is their private list, `family` the
+    family's, `all` both."""
+    return family_scope.listing(TASKS.rows, current_user, scope)
 
 
 @router.get("/top3")
@@ -65,7 +71,12 @@ def history(
 
 @router.post("")
 def add_task(req: TaskCreate, current_user: dict = Depends(_require_tasks)):
-    return task_service.add_task(current_user["name"], req.model_dump())
+    family_scope.require_can_add(current_user, req.scope)
+    payload = req.model_dump(exclude={"scope"})
+    if req.scope == "family":
+        payload["created_by"] = current_user["name"]
+    task = task_service.add_task(family_scope.store_for(current_user, req.scope), payload)
+    return family_scope.described(TASKS.rows, task)
 
 
 def _validate_task_id(task_id: str) -> str:
@@ -76,21 +87,57 @@ def _validate_task_id(task_id: str) -> str:
     return task_id
 
 
+def _find(task_id: str, current_user: dict) -> dict:
+    row = family_scope.find(TASKS.rows, current_user, task_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return row
+
+
 @router.patch("/{task_id}")
 def update_task(task_id: str, req: TaskUpdate, current_user: dict = Depends(_require_tasks)):
     _validate_task_id(task_id)
+    row = _find(task_id, current_user)
     updates = req.model_dump(exclude_unset=True)
-    result = task_service.update_task(current_user["name"], task_id, updates)
-    if not result:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return result
+    new_scope = updates.pop("scope", None)
+
+    if not family_scope.can_edit(current_user, row):
+        # Someone a family task is assigned to may tick it off, nothing more.
+        only_status = set(updates) <= {"status"} and new_scope is None
+        if not (only_status and family_scope.can_complete(current_user, row)):
+            raise HTTPException(status_code=403, detail="You don't have permission to change this.")
+
+    if updates:
+        if row["scope"] == "family" and updates.get("status") in ("done", "skipped"):
+            updates["completed_by"] = current_user["name"]
+        result = task_service.update_task(row["store"], task_id, updates)
+        if not result:
+            raise HTTPException(status_code=404, detail="Task not found")
+    if new_scope:
+        family_scope.change_scope(TASKS.rows, current_user, row, new_scope)
+    return family_scope.described(TASKS.rows, row["data"])
+
+
+def _delete_one(task_id: str, current_user: dict) -> str | None:
+    """Delete one task this person may delete. Returns an error text, or None."""
+    row = family_scope.find(TASKS.rows, current_user, task_id)
+    if row is None:
+        return "Task not found"
+    if not family_scope.can_edit(current_user, row):
+        return "You don't have permission to change this."
+    if not task_service.delete_task(row["store"], task_id, deleted_by=current_user["name"]):
+        return "Task not found"
+    return None
 
 
 @router.delete("/{task_id}")
 def delete_task(task_id: str, current_user: dict = Depends(_require_tasks)):
     _validate_task_id(task_id)
-    if not task_service.delete_task(current_user["name"], task_id, deleted_by=current_user["name"]):
-        raise HTTPException(status_code=404, detail="Task not found")
+    error = _delete_one(task_id, current_user)
+    if error == "Task not found":
+        raise HTTPException(status_code=404, detail=error)
+    if error:
+        raise HTTPException(status_code=403, detail=error)
     return {"ok": True}
 
 
@@ -100,11 +147,8 @@ class BulkDeleteRequest(BaseModel):
 
 @router.post("/bulk-delete")
 def bulk_delete_tasks(req: BulkDeleteRequest, current_user: dict = Depends(_require_tasks)):
-    """UX Polish Batch #4 — bulk-delete always routes through the same
-    soft-delete-backed delete_task() the single-item endpoint uses. Personal
-    tasks only (this router never resolves pool tasks — Household/Team have
-    their own bulk-delete on their own routers if that's ever needed), so no
-    per-item access resolution beyond the existing module gate is required."""
+    """Bulk delete goes through the same soft-delete and the same permission
+    check as deleting one task (private or family)."""
     deleted: list[str] = []
     failed: list[dict] = []
     for task_id in req.ids:
@@ -113,8 +157,9 @@ def bulk_delete_tasks(req: BulkDeleteRequest, current_user: dict = Depends(_requ
         except ValueError:
             failed.append({"id": task_id, "error": "Invalid task ID format"})
             continue
-        if task_service.delete_task(current_user["name"], task_id, deleted_by=current_user["name"]):
-            deleted.append(task_id)
+        error = _delete_one(task_id, current_user)
+        if error:
+            failed.append({"id": task_id, "error": error})
         else:
-            failed.append({"id": task_id, "error": "Task not found"})
+            deleted.append(task_id)
     return {"deleted": deleted, "failed": failed}

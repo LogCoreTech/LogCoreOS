@@ -6,6 +6,19 @@ All authenticated endpoints require `Authorization: Bearer <token>`.
 
 ---
 
+## Mine or Family (tasks and calendar, 2026-11-30)
+
+Tasks and events are each either **private** (only their owner sees them) or **family** (everyone does). Every task and event in a response carries `scope` (`"private"` / `"family"`) and `owner` (the account that added it).
+
+| Call | What `scope` does |
+|---|---|
+| `GET /api/v1/tasks?scope=mine\|family\|all` | `mine` (default) = my private tasks, `family` = the family's, `all` = both |
+| `GET /api/v1/calendar/tasks?scope=…`, `GET /api/v1/calendar/events?scope=…` | same choice |
+| `POST /api/v1/tasks`, `POST /api/v1/calendar/events` | body `scope`: `"private"` (default) or `"family"` |
+| `PATCH /api/v1/tasks/{id}`, `PATCH /api/v1/calendar/events/{id}` | body `scope` shares a record or takes it back |
+
+Who may change a family record: the person who added it and any Parent (or admin). The person a family task is assigned to may set its `status` and nothing else. Guests cannot add family records. Only the owner can make a family record private again. A private record that is not yours answers 404.
+
 ## Auth
 
 ### `GET /auth/status`
