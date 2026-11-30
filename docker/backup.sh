@@ -107,8 +107,15 @@ else
   echo "      Store it encrypted / access-restricted, or set BACKUP_GPG_RECIPIENT / BACKUP_PASSPHRASE."
 fi
 
-# Keep only the 30 most recent backups (plaintext or encrypted)
-ls -t "$BACKUP_DIR"/logcore-backup-*.tar.gz "$BACKUP_DIR"/logcore-backup-*.tar.gz.gpg 2>/dev/null \
-  | tail -n +31 | xargs -r rm --
+# Keep only the 30 most recent backups (plaintext or encrypted). nullglob: with
+# no .gpg files at all, an unmatched pattern used to make `ls` exit 2, which
+# under pipefail failed this whole script AFTER a good backup (the updater then
+# logged "Backup warning" on every run; found 2026-11-30).
+shopt -s nullglob
+EXISTING=("$BACKUP_DIR"/logcore-backup-*.tar.gz "$BACKUP_DIR"/logcore-backup-*.tar.gz.gpg)
+shopt -u nullglob
+if [ "${#EXISTING[@]}" -gt 30 ]; then
+  ls -t "${EXISTING[@]}" | tail -n +31 | xargs -r rm --
+fi
 
-echo "Done. Total backups: $(ls "$BACKUP_DIR"/logcore-backup-*.tar.gz "$BACKUP_DIR"/logcore-backup-*.tar.gz.gpg 2>/dev/null | wc -l)"
+echo "Done. Total backups: $(( ${#EXISTING[@]} > 30 ? 30 : ${#EXISTING[@]} ))"
