@@ -14,6 +14,9 @@ import ConfirmDialog from '../../../components/ConfirmDialog'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
+import { useAuth } from '../../../lib/auth'
+import { FAMILY, PRIVATE, isGuest } from '../../../lib/familyScope'
+import ScopeToggle from '../../../components/ScopeToggle'
 
 const METRIC_LOG_LEGEND = [{ colorClass: 'bg-orange-500', label: 'Logged value' }]
 
@@ -25,8 +28,8 @@ function ProgressBar({ pct }) {
   )
 }
 
-function emptyForm(parentId) {
-  return { title: '', notes: '', category: '', due_date: '', parent_id: parentId || null, metric: null, tags: [] }
+function emptyForm(parentId, scope) {
+  return { title: '', notes: '', category: '', due_date: '', parent_id: parentId || null, metric: null, tags: [], scope }
 }
 
 // Nested modals (the "+ Subgoal"/"+ Task" flows and the delete-choice popup)
@@ -59,7 +62,10 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
   const [detail, setDetail] = useState(null)
   const [loading, setLoading] = useState(!!goalId)
   const [editing, setEditing] = useState(!goalId)
-  const [form, setForm] = useState(emptyForm(parentId))
+  const { user } = useAuth()
+  // `pool` = this goal is on the family side; the switch below can move a top goal.
+  const startScope = pool ? FAMILY : PRIVATE
+  const [form, setForm] = useState(emptyForm(parentId, startScope))
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [tagSuggestions, setTagSuggestions] = useState([])
@@ -142,6 +148,7 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
         parent_id: d.goal.parent_id,
         metric: d.goal.metric || null,
         tags: d.goal.tags || [],
+        scope: startScope,
       }
       setForm(loaded)
       setInitialFormJson(JSON.stringify(loaded))
@@ -169,11 +176,18 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
         parent_id: form.parent_id || null,
         metric: form.metric,
         tags: form.tags,
-        pool,
       }
       if (goalId) {
-        await goalsApi.update(goalId, payload)
+        const moved = form.scope !== startScope
+        await goalsApi.update(goalId, moved ? { ...payload, scope: form.scope } : payload)
+        if (moved) {
+          // The goal, its sub-goals and their tasks changed sides: reopen from the list.
+          onChanged()
+          onClose()
+          return
+        }
       } else {
+        payload.scope = form.scope
         const created = await goalsApi.create(payload)
         onChanged()
         onOpenGoal(created.id)
@@ -262,7 +276,7 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
   return (
     <Portal>
       <div className="modal-overlay" onClick={attemptClose}>
-        <div ref={cardRef} className="modal-card max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div ref={cardRef} className="modal-card p-5 max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
           <div className="flex items-center justify-between gap-2 mb-4">
             <h2 className="font-semibold min-w-0 flex-1 truncate">{goalId ? (editing ? 'Edit Goal' : goal?.title) : 'New Goal'}</h2>
             <button onClick={attemptClose} aria-label="Close" className="shrink-0 text-charcoal-400 hover:text-charcoal-600">✕</button>
@@ -295,6 +309,26 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                 <label className="block text-sm font-medium mb-1">Notes</label>
                 <textarea className="input w-full" rows={3} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
               </div>
+              {/* Mine or Family: a top goal only; its sub-goals and tasks move with it. */}
+              {!form.parent_id && (() => {
+                const owner = detail?.goal?.created_by
+                let lockedTo, lockedHint
+                if (isGuest(user)) {
+                  lockedTo = goalId ? startScope : PRIVATE
+                  lockedHint = "Guests can't add family items."
+                } else if (goalId && startScope === FAMILY && owner && owner !== user?.name) {
+                  lockedTo = FAMILY
+                  lockedHint = `Only ${owner} can make this private again.`
+                }
+                return (
+                  <div>
+                    <ScopeToggle value={form.scope} onChange={scope => setForm({ ...form, scope })} lockedTo={lockedTo} lockedHint={lockedHint} />
+                    {goalId && form.scope !== startScope && (
+                      <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-1">Its sub-goals and their tasks move too.</p>
+                    )}
+                  </div>
+                )
+              })()}
               <MetricPicker value={form.metric} onChange={m => setForm({ ...form, metric: m })} />
               {error && <p className="text-sm text-red-500">{error}</p>}
               <div className="flex justify-end gap-2 pt-2">

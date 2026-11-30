@@ -1,6 +1,6 @@
-"""Router-level tests for module_packages/goals/backend/router.py — personal
-+ pool CRUD, the explicit `pool: bool` flag routing (not id-inference), and
-pool_edit write gating. Endpoint functions called directly with a
+"""Router-level tests for module_packages/goals/backend/router.py — Mine and
+Family goals, finding a goal by its own row, the family rules, and moving a
+goal tree between Mine and Family. Endpoint functions called directly with a
 pre-resolved user dict matching this suite's
 established convention (see test_contacts_router.py/test_assets_router.py)."""
 
@@ -91,7 +91,7 @@ def test_list_metric_providers_includes_manual(users):
 
 
 # ---------------------------------------------------------------------------
-# Pool goals — explicit pool=True routing + pool_edit gating
+# Family goals — the family rules, and Mine / Family moves
 # ---------------------------------------------------------------------------
 
 
@@ -137,3 +137,51 @@ def test_a_parent_who_is_not_an_admin_can_add_a_family_goal(users):
     family role decides, and Bob's (Parent, not admin) is enough."""
     created = create_goal(GoalCreate(title="Granted", pool=True), users["bob"])
     assert created["title"] == "Granted"
+
+
+def test_scope_on_create_and_routes_find_the_goal_without_pool(users):
+    created = create_goal(GoalCreate(title="Camping trip", scope="family"), users["bob"])
+    # No pool flag needed on later calls: the goal is found by its id.
+    assert get_goal(created["id"], current_user=users["alice"])["goal"]["title"] == "Camping trip"
+    updated = update_goal(created["id"], GoalUpdate(notes="Tent"), users["bob"])
+    assert updated["scope"] == "family" and updated["notes"] == "Tent"
+    mine = create_goal(GoalCreate(title="Private"), users["bob"])
+    with pytest.raises(HTTPException) as exc:
+        get_goal(mine["id"], current_user=users["alice"])
+    assert exc.value.status_code == 404
+
+
+def test_moving_a_goal_takes_its_sub_goals_and_tasks_along(users):
+    from services import task_service
+    from services.store.goals import GOALS
+    from services.store.tasks import TASKS
+
+    bob = users["bob"]
+    top = create_goal(GoalCreate(title="Get fit"), bob)
+    sub = create_goal(GoalCreate(title="Run 5k", parent_id=top["id"]), bob)
+    task = task_service.add_task(bob["name"], {"title": "Morning run", "goal_id": sub["id"]})
+
+    with pytest.raises(HTTPException) as exc:
+        update_goal(sub["id"], GoalUpdate(scope="family"), bob)
+    assert exc.value.status_code == 400  # only the top goal moves
+
+    moved = update_goal(top["id"], GoalUpdate(scope="family"), bob)
+    assert moved["scope"] == "family"
+    assert GOALS.rows.row(sub["id"])["scope"] == "family"
+    assert TASKS.rows.row(task["id"])["scope"] == "family"
+    detail = get_goal(top["id"], current_user=users["alice"])
+    assert [g["id"] for g in detail["subgoals"]] == [sub["id"]]
+
+    # Alice (a Parent) may edit it but not take Bob's goal private.
+    with pytest.raises(HTTPException) as exc:
+        update_goal(top["id"], GoalUpdate(scope="private"), users["alice"])
+    assert exc.value.status_code == 403
+
+    update_goal(top["id"], GoalUpdate(scope="private"), bob)
+    for item_id in (top["id"], sub["id"]):
+        assert GOALS.rows.row(item_id) | {"data": None} == {
+            "owner": "Bob",
+            "scope": "private",
+            "data": None,
+        }
+    assert TASKS.rows.row(task["id"])["scope"] == "private"

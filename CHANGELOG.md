@@ -40,6 +40,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The health check now reports a problem when the database is down, so a bad update rolls itself back.
 - **Accounts, sign-outs and admin settings now live in the database.** On the first start after updating, your existing accounts are copied over automatically (the old file is left in place, untouched).
 - The admin Audit Log now keeps every entry (it used to drop everything past the newest 500).
+- **Goals are Mine or Family like tasks.** The goal form has the same switch; moving a top goal takes its sub-goals and their tasks along. The goal form also got the padding it was missing.
 - **Money records now live in the database** (books, transactions, rules, budgets, repeating bills, planned items). Receipt pictures stay files. Deleting a book and restoring it from Trash brings back everything in it.
 - Home rent, deposit, payment, price and property tax are kept as exact cents (they were floating-point dollars). Typing "$1,617.50" still works. **For API users:** homes now return `monthly_rent_cents` and so on instead of `monthly_rent`.
 

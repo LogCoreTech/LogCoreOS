@@ -10,9 +10,13 @@ rather than trying to infer "which store does this id belong to" —
 mirrors the existing precedent on POST /notes/file's own `pool: true` flag.
 Reads require only require_module("goals"); family-side WRITES follow the
 family rules in services/family_scope.py (2026-11-30): anyone but a Guest
-adds, the person who added a goal or a Parent changes it. `pool: true` on
-these routes means "the family side"; a `scope` field like tasks have, and
-moving a goal between Mine and Family, are still to come."""
+adds, the person who added a goal or a Parent changes it.
+
+Mine or Family (2026-11-30): a new goal takes `scope` ("private" / "family")
+like tasks; the older `pool: true` still means family. Every other route finds
+the goal by its own row, so `pool` there is accepted and ignored. Changing a
+goal's `scope` moves a top-level goal with all its sub-goals and the tasks
+linked to any of them, so a goal tree never ends up split across the two."""
 
 from typing import Literal
 from uuid import UUID
@@ -33,33 +37,54 @@ _write_limit = rate_limit(30, 60)
 router = APIRouter()
 
 
-def _pool_user() -> str:
-    return "_household"
-
-
-def _pool_installed() -> bool:
-    """The family side is always there now (the Family module is always on)."""
-    return True
-
-
-def _require_pool_write(current_user: dict, goal_id: str | None = None) -> None:
-    """Family-side writes follow the family rules (services/family_scope.py):
-    anyone but a Guest may add a family goal; an existing one is changed by
-    the person who added it or by a Parent."""
-    if goal_id is None:
-        family_scope.require_can_add(current_user, "family")
-        return
-    row = GOALS.rows.row(goal_id)
-    if row is None or row["scope"] != "family":
+def _find(current_user: dict, goal_id: str) -> dict:
+    """The goal's row ({"owner", "scope", "data", "store"}) if this person can
+    see it; a private goal of someone else's is a 404."""
+    row = family_scope.find(GOALS.rows, current_user, goal_id)
+    if row is None:
         raise HTTPException(status_code=404, detail="Goal not found")
-    family_scope.require_can_edit(current_user, row)
+    return row
 
 
-def _store_for(pool: bool, current_user: dict) -> str:
-    """The store_user to read/write: the household pool or the caller's own."""
-    if pool:
-        return _pool_user()
-    return current_user["name"]
+def _require_write(current_user: dict, row: dict) -> None:
+    """A family goal is changed by the person who added it or by a Parent."""
+    if row["scope"] == "family":
+        family_scope.require_can_edit(current_user, row)
+
+
+def _move_goal(current_user: dict, row: dict, new_scope: str) -> None:
+    """Move a top-level goal, its sub-goals and their linked tasks between Mine
+    and Family in one transaction. Taking them private makes the mover their
+    owner (only the person who added the top goal may do that)."""
+    from services import db
+    from services.store.tasks import TASKS
+
+    goal = row["data"]
+    if new_scope == row["scope"]:
+        return
+    if goal.get("parent_id"):
+        raise HTTPException(
+            status_code=400,
+            detail="Move the top goal instead; its sub-goals and tasks move with it.",
+        )
+    old_store = row["store"]
+    goal_ids = goals_service.collect_subtree_ids(goals_service.list_goals(old_store), goal["id"])
+    task_ids = [
+        t["id"]
+        for t in TASKS.items(old_store)
+        if t.get("goal_id") in goal_ids and t.get("id")
+    ]
+    with db.transaction():
+        family_scope.change_scope(GOALS.rows, current_user, row, new_scope)
+        for goal_id in sorted(goal_ids - {goal["id"]}):
+            GOALS.rows.set_scope(goal_id, new_scope)
+        for task_id in task_ids:
+            TASKS.rows.set_scope(task_id, new_scope)
+        if new_scope == "private":
+            for item_id in goal_ids:
+                GOALS.rows.set_owner(item_id, current_user["name"])
+            for task_id in task_ids:
+                TASKS.rows.set_owner(task_id, current_user["name"])
 
 
 def _validate_id(goal_id: str) -> str:
@@ -78,7 +103,8 @@ class GoalCreate(BaseModel):
     due_date: str | None = None
     metric: dict | None = None
     tags: list[str] | None = None
-    pool: bool = False
+    scope: Literal["private", "family"] | None = None
+    pool: bool = False  # older form of scope="family"
 
 
 class GoalUpdate(BaseModel):
@@ -90,13 +116,14 @@ class GoalUpdate(BaseModel):
     status: Literal["pending", "done"] | None = None
     metric: dict | None = None
     tags: list[str] | None = None
-    pool: bool = False
+    scope: Literal["private", "family"] | None = None
+    pool: bool = False  # ignored: the goal is found by its id
 
 
 class MetricLog(BaseModel):
     value: float
     date: str | None = None
-    pool: bool = False
+    pool: bool = False  # ignored: the goal is found by its id
 
 
 def _annotate_with_progress(goals: list[dict], store_user: str, owner_label: str) -> list[dict]:
@@ -118,20 +145,15 @@ def _annotate_with_progress(goals: list[dict], store_user: str, owner_label: str
 
 @router.get("")
 def list_goals(current_user: dict = Depends(_require_goals)):
-    """Caller's own goals + the household pool's goals if that pool module
-    is installed — matches every other pool-visible module's default (Tasks/
-    Notes' visible-to-all-members shape, not Dashboards' contributors-gated
-    one, per the owner's own confirmed choice for Goals)."""
+    """The caller's own goals, then the family's (everyone sees family goals,
+    like family tasks)."""
     own = _annotate_with_progress(
         goals_service.list_goals(current_user["name"]),
         current_user["name"],
         current_user["name"],
     )
-    if not _pool_installed():
-        return own
-    pool_user = _pool_user()
-    pool = _annotate_with_progress(goals_service.list_goals(pool_user), pool_user, pool_user)
-    return own + pool
+    family = family_scope.FAMILY_STORE
+    return own + _annotate_with_progress(goals_service.list_goals(family), family, family)
 
 
 @router.get("/metric-providers")
@@ -180,10 +202,10 @@ def create_goal(
     current_user: dict = Depends(_require_goals),
     _rl: None = Depends(_write_limit),
 ):
-    if req.pool:
-        _require_pool_write(current_user)
-    store_user = _store_for(req.pool, current_user)
-    payload = req.model_dump(exclude={"pool"})
+    scope = req.scope or ("family" if req.pool else "private")
+    family_scope.require_can_add(current_user, scope)
+    store_user = family_scope.store_for(current_user, scope)
+    payload = req.model_dump(exclude={"pool", "scope"})
     payload["created_by"] = current_user["name"]
     try:
         return goals_service.create_goal(store_user, payload)
@@ -194,9 +216,7 @@ def create_goal(
 @router.get("/{goal_id}")
 def get_goal(goal_id: str, pool: bool = False, current_user: dict = Depends(_require_goals)):
     _validate_id(goal_id)
-    if pool and not _pool_installed():
-        raise HTTPException(status_code=404, detail="Goal not found")
-    store_user = _store_for(pool, current_user)
+    store_user = _find(current_user, goal_id)["store"]
     goal = goals_service.get_goal(store_user, goal_id)
     if goal is None:
         raise HTTPException(status_code=404, detail="Goal not found")
@@ -222,23 +242,26 @@ def update_goal(
     _rl: None = Depends(_write_limit),
 ):
     _validate_id(goal_id)
-    if req.pool:
-        _require_pool_write(current_user, goal_id)
-    store_user = _store_for(req.pool, current_user)
-    updates = req.model_dump(exclude_unset=True, exclude={"pool"})
-    try:
-        result = goals_service.update_goal(store_user, goal_id, updates)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    if result is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
-    return result
+    row = _find(current_user, goal_id)
+    _require_write(current_user, row)
+    updates = req.model_dump(exclude_unset=True, exclude={"pool", "scope"})
+    result = row["data"]
+    if updates:
+        try:
+            result = goals_service.update_goal(row["store"], goal_id, updates)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if result is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+    if req.scope:
+        _move_goal(current_user, {**row, "data": result}, req.scope)
+    return family_scope.described(GOALS.rows, result)
 
 
 @router.delete("/{goal_id}")
 def delete_goal(
     goal_id: str,
-    pool: bool = False,
+    pool: bool = False,  # ignored: the goal is found by its id
     cascade: bool = False,
     delete_linked_tasks: bool = False,
     current_user: dict = Depends(_require_goals),
@@ -249,9 +272,9 @@ def delete_goal(
     these three flags are simple enough booleans that query params are the
     more idiomatic REST shape anyway."""
     _validate_id(goal_id)
-    if pool:
-        _require_pool_write(current_user, goal_id)
-    store_user = _store_for(pool, current_user)
+    row = _find(current_user, goal_id)
+    _require_write(current_user, row)
+    store_user = row["store"]
     result = goals_service.delete_goal(
         store_user,
         goal_id,
@@ -272,13 +295,12 @@ def log_metric_value(
     _rl: None = Depends(_write_limit),
 ):
     """Log a dated value for a manual-metric goal (weight, pages read, ...).
-    Pool writes still require pool_edit even though logging a value isn't a
-    structural edit — a value entered under someone else's judgement on a
-    shared goal is exactly the kind of write that grant already governs."""
+    On a family goal only the person who added it or a Parent logs values,
+    like any other change to it."""
     _validate_id(goal_id)
-    if req.pool:
-        _require_pool_write(current_user, goal_id)
-    store_user = _store_for(req.pool, current_user)
+    row = _find(current_user, goal_id)
+    _require_write(current_user, row)
+    store_user = row["store"]
     result = goals_service.log_manual_value(store_user, goal_id, req.value, req.date)
     if result is None:
         raise HTTPException(status_code=404, detail="Goal not found")
