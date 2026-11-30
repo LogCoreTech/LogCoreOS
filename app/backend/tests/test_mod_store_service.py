@@ -50,9 +50,7 @@ def test_history_records_install_and_uninstall(brain):
     mod_store_service.mark_installed("field_ops", by="alice")
     mod_store_service.mark_uninstalled("field_ops", by="alice")
 
-    from services.file_service import read_json
-
-    history = read_json(mod_store_service._history_path(), default={"events": []})
+    history = {"events": mod_store_service.install_history()}
     # Filtered to field_ops — the brain fixture itself now writes a real
     # "tasks: install" event too (it marks every locked module installed,
     # matching what every real boot always does since Tasks converted
@@ -71,9 +69,7 @@ def test_history_survives_reinstall_after_uninstall(brain):
     mod_store_service.mark_uninstalled("field_ops", by="alice")
     mod_store_service.mark_installed("field_ops", by="bob")
 
-    from services.file_service import read_json
-
-    history = read_json(mod_store_service._history_path(), default={"events": []})
+    history = {"events": mod_store_service.install_history()}
     # Filtered to field_ops — see comment above.
     actions = [(e["action"], e["by"]) for e in history["events"] if e["module_id"] == "field_ops"]
     assert actions == [("install", "alice"), ("uninstall", "alice"), ("install", "bob")]

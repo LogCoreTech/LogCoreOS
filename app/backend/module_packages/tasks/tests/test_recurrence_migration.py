@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
+import testkit
 from module_packages.tasks.manifest import m032_migrate_recurrence_to_structured_rule
-from services import auth_service
 from services.file_service import read_json, tasks_path, write_json
 
 USER = "MigrationUser"
@@ -36,7 +36,7 @@ def _seed_task(brain, store_user, task_id, recurrence, due_date):
 
 
 def test_converts_daily_weekly_monthly_across_real_user(brain):
-    auth_service.create_user("mig@example.com", "pw", USER)
+    testkit.legacy_user(brain, USER)
     _seed_features_json(brain)
     _seed_task(brain, USER, "d1", "daily", "2024-06-01")
     # 2024-06-05 is a Wednesday
@@ -66,7 +66,7 @@ def test_converts_the_household_pool_store(brain):
 
 
 def test_already_structured_recurrence_is_left_untouched(brain):
-    auth_service.create_user("mig2@example.com", "pw", USER)
+    testkit.legacy_user(brain, USER)
     _seed_features_json(brain)
     rule = {"freq": "weekly", "interval": 2, "weekdays": ["MO", "FR"]}
     _seed_task(brain, USER, "already", rule, "2024-06-03")
@@ -78,7 +78,7 @@ def test_already_structured_recurrence_is_left_untouched(brain):
 
 
 def test_idempotent_on_second_run(brain):
-    auth_service.create_user("mig3@example.com", "pw", USER)
+    testkit.legacy_user(brain, USER)
     _seed_features_json(brain)
     _seed_task(brain, USER, "d1", "daily", "2024-06-01")
 
@@ -91,7 +91,7 @@ def test_idempotent_on_second_run(brain):
 
 
 def test_noop_on_a_store_with_no_recurring_tasks(brain):
-    auth_service.create_user("mig4@example.com", "pw", USER)
+    testkit.legacy_user(brain, USER)
     _seed_features_json(brain)
     # No tasks.json exists yet for this user at all.
     m032_migrate_recurrence_to_structured_rule(brain)  # must not raise

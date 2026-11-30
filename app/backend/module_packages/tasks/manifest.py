@@ -67,13 +67,13 @@ def m021_mark_tasks_installed_unconditionally(brain: Path) -> None:
     before register_routers(), so this correctly self-heals on the very
     first boot after this code ships, with no window where /tasks is
     unavailable on a real running instance."""
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return  # test/alternate brain root — mod_store_service always reads the live one
 
-    mod_store_service.mark_installed("tasks", by="migration:m021")
+    legacy.mark_installed(brain, "tasks", by="migration:m021")
 
 
 def m032_migrate_recurrence_to_structured_rule(brain: Path) -> None:
@@ -91,18 +91,18 @@ def m032_migrate_recurrence_to_structured_rule(brain: Path) -> None:
     This migration makes no such decision — tasks is locked/always-installed already
     (m021) — it's a pure data conversion that's a no-op on any store with nothing to
     convert, including a genuinely fresh instance (no users are registered yet at the
-    first boot's migration pass, so list_users() is empty and the pool stores are too).
+    first boot's migration pass, so legacy.list_users(brain) is empty and the pool stores are too).
     """
     from services.file_service import brain_path
 
     if brain != brain_path():
         return  # test/alternate brain root — file_service helpers always read the live one
 
-    from services.auth_service import list_users
+    from migrations import legacy
     from services.file_service import read_json, tasks_path, write_json
     from services.recurrence_engine import legacy_recurrence_to_rule
 
-    stores: list[str] = [u["name"] for u in list_users()]
+    stores: list[str] = [u["name"] for u in legacy.list_users(brain)]
     stores.append("_household")
 
     for store_user in stores:

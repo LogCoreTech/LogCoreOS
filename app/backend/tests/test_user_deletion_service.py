@@ -27,7 +27,6 @@ def users(brain):
         "bob": auth_service.get_user_by_id(bob["id"]),
         "carol": auth_service.get_user_by_id(carol["id"]),
     }
-    auth_service._revoked_jtis.clear()
 
 
 def _shared_contact(owner: str, name: str, target: str) -> dict:

@@ -39,7 +39,6 @@ def users(brain):
     admin = auth_service.create_user("alice@example.com", "password123", "Alice", role="admin")
     bob = auth_service.create_user("bob@example.com", "password123", "Bob")
     yield {"alice": admin, "bob": bob}
-    auth_service._revoked_jtis.clear()
 
 
 def test_create_and_list_personal_home(users):

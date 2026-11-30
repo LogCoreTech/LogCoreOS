@@ -17,7 +17,6 @@ def alice(brain):
 
     user = auth_service.create_user("alice@example.com", "password123", "Alice")
     yield user
-    auth_service._revoked_jtis.clear()
 
 
 def test_get_icon_returns_png_for_valid_size():

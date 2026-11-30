@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -24,7 +25,7 @@ def test_m033_marks_homes_installed_on_upgrade(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("homes")
+    assert legacy.is_installed(brain, "homes")
 
 
 def test_m033_noop_on_fresh_install(brain):
@@ -32,4 +33,4 @@ def test_m033_noop_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert not mod_store_service.is_installed("homes")
+    assert not legacy.is_installed(brain, "homes")

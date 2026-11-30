@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
 
+from migrations import legacy as legacy_files
 from migrations.runner import (
     m034_family_only_settings,
     m035_family_only_cleanup,
@@ -233,7 +234,7 @@ def test_m034_flattens_settings_and_users(legacy):
     assert "profile" not in features
     assert features["roles"]["member"] == {"tasks": True}
     assert features["roles"]["guest"] == {"tasks": True}
-    assert not mod_store_service.is_installed("team")
+    assert not legacy_files.is_installed(legacy, "team")
 
 
 def test_m035_cleans_dashboards_keys_bank_maps_and_turns(legacy):

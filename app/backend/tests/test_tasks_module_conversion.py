@@ -11,6 +11,7 @@ Store router genuinely refuses to uninstall it."""
 import pytest
 from fastapi import HTTPException
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -19,14 +20,14 @@ def test_m021_marks_tasks_installed_when_run_fresh(brain):
     """The brain fixture already marks every locked module installed (it
     mirrors what a real boot always does) — reset that here so this test
     isolates the migration function's own logic, not the fixture's."""
-    mod_store_service.mark_uninstalled("tasks", by="tester")
-    assert not mod_store_service.is_installed("tasks")
+    legacy.mark_uninstalled(brain, "tasks", by="tester")
+    assert not legacy.is_installed(brain, "tasks")
 
     from module_packages.tasks.manifest import m021_mark_tasks_installed_unconditionally
 
     m021_mark_tasks_installed_unconditionally(brain)
 
-    assert mod_store_service.is_installed("tasks")
+    assert legacy.is_installed(brain, "tasks")
 
 
 def test_m021_has_no_existence_guard_unlike_optional_modules(brain):
@@ -35,11 +36,11 @@ def test_m021_has_no_existence_guard_unlike_optional_modules(brain):
     with that module NOT installed), tasks must install unconditionally even
     on a brain with no features.json at all — it was never optional."""
     assert not (brain / "_system" / "features.json").exists()
-    mod_store_service.mark_uninstalled("tasks", by="tester")
+    legacy.mark_uninstalled(brain, "tasks", by="tester")
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("tasks")
+    assert legacy.is_installed(brain, "tasks")
 
 
 def test_locked_module_boot_crash_via_real_discovery_path(monkeypatch, brain):

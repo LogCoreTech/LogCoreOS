@@ -5,6 +5,7 @@ surrounding machinery: the m015 upgrade migration, the on_install/on_new_user
 backfill hooks, and a full install/uninstall/reinstall round-trip through the
 real Mod Store endpoints with journal as the actual target module."""
 
+from migrations import legacy
 from migrations.runner import run_pending
 from module_packages.journal.manifest import MODULE as journal_manifest
 from services import mod_store_service
@@ -19,7 +20,7 @@ def test_m015_marks_journal_installed_on_upgrade(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("journal")
+    assert legacy.is_installed(brain, "journal")
 
 
 def test_m015_installs_journal_on_fresh_install(brain):
@@ -32,7 +33,7 @@ def test_m015_installs_journal_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("journal")
+    assert legacy.is_installed(brain, "journal")
 
 
 def test_on_install_backfills_journal_folder_for_existing_users(brain):

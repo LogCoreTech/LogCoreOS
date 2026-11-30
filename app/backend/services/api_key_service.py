@@ -25,9 +25,8 @@ import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-from services.file_service import brain_path, read_json, update_json
+from services.store import kv
 
 KEY_PREFIX = "lcos_"
 
@@ -48,8 +47,7 @@ _LAST_USED_EVERY = 60  # seconds — don't rewrite the file on every request
 _last_used_written: dict[str, float] = {}
 
 
-def _path() -> Path:
-    return brain_path() / "_system" / "api_keys.json"
+_KEY = "api_keys"
 
 
 def _default() -> dict:
@@ -65,14 +63,14 @@ def _hash(secret: str) -> str:
 
 
 def _mutate(fn):
-    """update_json() over the whole file, keeping both lists intact."""
+    """Locked read-change-write of the whole document, keeping both lists intact."""
 
     def _apply(current):
         data = {**_default(), **(current or {})}
         fn(data)
         return data
 
-    return update_json(_path(), _apply, default=_default())
+    return kv.update(_KEY, _apply, default=_default())
 
 
 def keys_enabled() -> bool:
@@ -106,7 +104,7 @@ def _public(record: dict) -> dict:
 
 
 def _all() -> list[dict]:
-    return read_json(_path(), default=_default()).get("keys", [])
+    return kv.get(_KEY, _default()).get("keys", [])
 
 
 def get_key(key_id: str) -> dict | None:
@@ -407,7 +405,7 @@ def create_request(user: dict, note: str) -> dict:
 
 
 def list_requests(status: str = "open") -> list[dict]:
-    requests = read_json(_path(), default=_default()).get("requests", [])
+    requests = kv.get(_KEY, _default()).get("requests", [])
     return [r for r in reversed(requests) if r["status"] == status]
 
 

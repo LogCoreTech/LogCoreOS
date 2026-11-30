@@ -21,6 +21,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **PostgreSQL now runs beside the app** (a second small container, set up for you). Nothing uses it for your data yet on this branch; modules move onto it stage by stage. It has no password to manage and no network port: only the app container can reach it.
 - **Backups include the database**: `docker/backup.sh` adds a database dump to the same archive as your Brain files, and its header shows the restore command.
 - The health check now reports a problem when the database is down, so a bad update rolls itself back.
+- **Accounts, sign-outs and admin settings now live in the database.** On the first start after updating, your existing accounts are copied over automatically (the old file is left in place, untouched).
+- The admin Audit Log now keeps every entry (it used to drop everything past the newest 500).
+
+### Fixed
+
+- Two accounts can no longer be given the same name. (Each person's files are kept under their name, so two accounts sharing a name would have shared one set of files.)
 
 ### Added — your own private layer (modules, name and colors, AI family notes)
 

@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 from typing import Callable
 
+from migrations import legacy
 from services.file_service import brain_path, read_json, write_json
 
 logger = logging.getLogger("logcore.migrations")
@@ -298,9 +299,9 @@ def m010_seed_home_dashboards(brain: Path) -> None:
         return {"x": 0, "y": y, "w": 2, "h": 3}
 
     seeded = 0
-    for user in auth_service.list_users():
+    for user in legacy.list_users(brain):
         name = user["name"]
-        record = auth_service.get_user_by_name(name) or {}
+        record = legacy.get_user_by_name(brain, name) or {}
         try:
             if dashboards_service.list_dashboards(name):
                 continue  # already has one — never overwrite
@@ -340,7 +341,7 @@ def m010_seed_home_dashboards(brain: Path) -> None:
             dashboard = dashboards_service.create_dashboard(name, name, "Home", "🏠")
             dashboards_service.update_dashboard(name, dashboard["id"], {"blocks": blocks}, by=name)
             if not auth_service.personal_value(record.get("default_dashboard_id")):
-                auth_service.update_user(user["id"], {"default_dashboard_id": dashboard["id"]})
+                legacy.update_user(brain, user["id"], {"default_dashboard_id": dashboard["id"]})
             seeded += 1
         except Exception:
             logger.exception("m010: failed to seed Home dashboard for %r — skipping", name)
@@ -387,7 +388,7 @@ def m011_rescale_dashboard_grid_units(brain: Path) -> None:
         return {k: (v[k] * SCALE if k in ("x", "y", "w", "h") else v[k]) for k in v}
 
     rescaled = 0
-    for store_user in dashboards_service._all_stores():
+    for store_user in legacy.all_stores(brain):
         try:
             dashboards = dashboards_service.list_dashboards(store_user)
             for d in dashboards:
@@ -444,7 +445,7 @@ def m012_rescale_dashboard_mobile_grid_units(brain: Path) -> None:
     MOBILE_COLS = 12
 
     rescaled = 0
-    for store_user in dashboards_service._all_stores():
+    for store_user in legacy.all_stores(brain):
         try:
             dashboards = dashboards_service.list_dashboards(store_user)
             for d in dashboards:
@@ -721,11 +722,10 @@ def m034_family_only_settings(brain: Path) -> None:
             write_json(features_file, data)
 
     if brain == brain_path():
-        from services import mod_store_service
 
         for module_id in ("team", "field_ops"):
-            if mod_store_service.is_installed(module_id):
-                mod_store_service.mark_uninstalled(module_id, by="family-only conversion")
+            if legacy.is_installed(brain, module_id):
+                legacy.mark_uninstalled(brain, module_id, by="family-only conversion")
 
 
 def m035_family_only_cleanup(brain: Path) -> None:
@@ -741,7 +741,6 @@ def m035_family_only_cleanup(brain: Path) -> None:
     - paused AI turns from the Business workspace are dropped."""
     if brain != brain_path():
         return
-    from services import auth_service
     from services.file_service import (
         dashboard_templates_path,
         dashboards_path,
@@ -750,7 +749,7 @@ def m035_family_only_cleanup(brain: Path) -> None:
         user_path,
     )
 
-    names = [u["name"] for u in auth_service.list_users()]
+    names = [u["name"] for u in legacy.list_users(brain)]
 
     def _strip(blocks):
         return [b for b in blocks or [] if b.get("type") not in _REMOVED_BLOCK_TYPES]
@@ -805,11 +804,11 @@ def m035_family_only_cleanup(brain: Path) -> None:
             if not grants:
                 key["revoked_at"] = now
             if key.get("grants") != (grants or None) or any(
-                legacy in key for legacy in ("workspace", "access", "tool_overrides")
+                old_field in key for old_field in ("workspace", "access", "tool_overrides")
             ):
                 key["grants"] = grants
-                for legacy in ("workspace", "access", "tool_overrides"):
-                    key.pop(legacy, None)
+                for old_field in ("workspace", "access", "tool_overrides"):
+                    key.pop(old_field, None)
             proposed = key.get("proposed_grants")
             if proposed is not None:
                 flat = api_key_service.grants_of({"grants": proposed})
@@ -852,14 +851,13 @@ def m036_family_only_notice(brain: Path) -> None:
     (Settings → Account)."""
     if brain != brain_path():
         return
-    from services import auth_service
     from services.legacy_data import has_real_data
     from services.suggestions_service import notify_user
 
     users_dir = brain / "USERS"
     if not users_dir.exists():
         return
-    users = auth_service.list_users()
+    users = legacy.list_users(brain)
     for user in users:
         try:
             if has_real_data(users_dir / user["name"] / "Business"):
@@ -998,11 +996,10 @@ def _retire_modules(
             write_json(keys_file, data)
 
     if brain == brain_path():
-        from services import mod_store_service
 
         for module_id in sorted(module_ids):
-            if mod_store_service.is_installed(module_id):
-                mod_store_service.mark_uninstalled(module_id, by=label)
+            if legacy.is_installed(brain, module_id):
+                legacy.mark_uninstalled(brain, module_id, by=label)
 
 
 def m037_remove_automations(brain: Path) -> None:

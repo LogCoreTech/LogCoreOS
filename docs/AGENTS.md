@@ -116,7 +116,7 @@ Key files per user:
 - `Chats/YYYY-MM-DD_HH-MM-SS.md` — auto-saved chat archives
 
 System files (not user-specific):
-- `brain/_system/auth.json` — user accounts, JWT revocations, runtime settings
+- Accounts, signed-out tokens and runtime settings are in the database since 2026-11-30 (`users`, `revoked_tokens`, `kv` key `system_settings`; `services/store/users.py`). `brain/_system/auth.json` is the file-era copy: read once by the importer, then left alone
 - `brain/_system/features.json` — marks a set-up instance (role maps lived here until 2026-11-30)
 - `brain/AGENTS.md`, `brain/SOUL.md`, `brain/USERS.md` — AI system-level context
 - `brain/hosting.json` — runtime hosting config (written by Admin → Hosting; not in git)
@@ -125,6 +125,10 @@ System files (not user-specific):
 - PostgreSQL 17 runs as the `postgres` compose service; the app connects over a unix socket in a shared volume (no password, no port; reasons in `docs/MEMORY.md` 2026-11-30). `DATABASE_URL` is required: the app waits for the database at startup and refuses to start without it.
 - **Only `services/store/*` writes SQL.** A store module takes and returns plain dicts; services call stores; routers never do. Use the helpers in `services/db.py` (`fetch_all`, `fetch_one`, `fetch_val`, `execute`, `transaction()`), always with `%s` parameters. A `dict` parameter becomes jsonb; wrap a list for a jsonb column in `db.Jsonb([...])`.
 - **Schema changes** are numbered files in `app/backend/migrations/sql/` (`NNNN_name.sql`), or `module_packages/<id>/sql/` for a module's own tables. Never edit one that has shipped; add the next number. Schema only, no starter rows, no `BEGIN`/`COMMIT`. A failing schema migration stops startup (the file-era migrations in `migrations/runner.py` still log and continue).
+- **Three generic stores carry the mechanical port** (stage 2): `store/kv.py` (one JSON value per key for the instance: what was a file in `brain/_system/`), `store/user_kv.py` (the same per person: what was a single JSON file in a user folder) and `store/collection.py` (`Collection("table")`: a list of records per owner, the database form of a `{"things": [...]}` file; `items(owner)` replaces `read_json`, `update(owner, mutate)` replaces `update_json` and holds a per-owner lock). Each mirrors the old file helper so a service moves line for line. Dedicated stores (`store/users.py`) exist where lookups or unique rules need real columns.
+- **The old file migrations still run, on files only.** `migrations/runner.py` and the `mNNN` functions in module manifests must never call a service that now uses the database; they use the file versions in `migrations/legacy.py` (`legacy.list_users(brain)`, `legacy.mark_installed(brain, id, by)`, `legacy.all_stores(brain)`, ...). When you port a service, grep the migrations for calls to it and move what they need into `legacy.py`. **No new file migrations**: the runner is frozen history.
+- **The importer** (`migrations/importer.py`) runs at startup after the file migrations and copies each ported record family from files into the database once (marker: `kv` key `import_state`), all pending families in one transaction, failing loudly. Porting a family = store + service + an `_import_<family>` function + its test. The files are never changed or deleted.
+- Locked modules are marked installed at every startup by `mod_store_service.ensure_locked_installed()`, so a new locked module needs no migration.
 - Tests get a real PostgreSQL from `docker/test/run.sh`; see `docs/TESTING.md` ("The database in tests"). To look at a change in a browser: `docker/test/scratch.sh up` (port 8010, its own brain and database).
 
 ### Atomic Writes
@@ -132,8 +136,7 @@ System files (not user-specific):
 
 ### JWT Auth
 - Tokens carry `sub` (user ID), `jti` (unique token ID), `exp`, `name`, `role`
-- Logout revokes the JTI in memory (`_revoked_jtis` set) and persists to `auth.json`
-- On startup, `_bootstrap_revoked_jtis()` reloads the JTI blacklist from disk
+- Logout stores the JTI in `revoked_tokens` until the token would have expired; `is_revoked()` is one indexed lookup per request (no in-memory copy, so it holds across restarts and processes)
 - `get_current_user()` dependency attaches `_jti` and `_exp` to the user dict for logout
 
 ### MCP access (2026-10-25; integration keys removed 2026-11-15)
@@ -277,7 +280,7 @@ bash launch.sh --tunnel-token <token>   # set/replace the Cloudflare Tunnel toke
 ### Services
 - Services contain all business logic; routers are thin HTTP wrappers
 - Services never import from routers
-- `auth_service` uses `_auth_lock` (threading.Lock) for all read-modify-write operations on `auth.json`
+- `auth_service` no longer needs a lock: each account change is one `UPDATE` on its own row (`users_store.update` merges the changed fields), and email and name are unique in the database
 
 ### Path Safety
 - User names are validated against `_NAME_RE` at creation time to prevent path traversal
@@ -345,7 +348,7 @@ APScheduler runs 18 fixed jobs plus dynamic per-user custom jobs (all times in `
 |-----|----------|--------------|
 | Recurring processor | Nightly 00:01 (+ a boot+15s self-heal run) | Archives yesterday's done non-recurring tasks → `tasks_history.json`; advances recurring task due dates; resets broken streaks. Idempotent, so the boot run can't double-process anything even landing next to the nightly one |
 | Trash purge | Nightly 02:00 | (2026-09-05) Permanently purges any soft-deleted Trash entry past its 30-day retention window, across every module that owns a trash type |
-| JTI cleanup | Nightly 03:00 | Removes expired revoked JWT token IDs from `auth.json` |
+| JTI cleanup | Nightly 03:00 | Removes expired revoked JWT token IDs from `revoked_tokens` |
 | Morning digest | Configurable (default 06:00) | Runs `daily_digest` suggestion for each user |
 | This-week digest | Configurable (same hour as morning digest) | (2026-09-04) Runs `this_week_digest` — fires every day the job runs for a user on `daily` cadence, only on Sunday for `weekly` cadence (checked in the user's own timezone); a single daily registration is what makes cadence a genuine per-user config choice rather than an instance-wide one |
 | Finance nightly | Daily 07:30 | Missed-bill flags, budget alerts, balance-deviation checks across all stores + pools |
@@ -574,4 +577,4 @@ See `agent/README.md` for the full in-app agent architecture and tool registry.
 | **feature role** | The family role (`member` = Parent, `kid`, `guest`) that sets which modules a person can use by default; per-account switches go on top. Separate from auth role (`admin` / `member` / `guest`). Stored in `brain/_system/features.json`. |
 | **pool** | A shared store for the household: `_household`, a pseudo-user directory in `brain/USERS/`. |
 | **pseudo-user** | A `brain/USERS/` directory that isn't a real user account — used for the shared pool (`_household`) and the `_template` directory. |
-| **JTI** | JWT ID — a unique identifier on each token. Revoked JTIs are blacklisted in `auth.json` so logout is immediate and stateless JWTs can be invalidated. |
+| **JTI** | JWT ID — a unique identifier on each token. Revoked JTIs are kept in the `revoked_tokens` table so logout is immediate and stateless JWTs can be invalidated. |

@@ -1,0 +1,158 @@
+"""One-time copy of file-era records into PostgreSQL.
+
+An instance that ran a file-era version has its records as JSON files under
+brain/. At startup, after the old file migrations have brought those files up
+to date (migrations/runner.py), this copies each record family into the
+database once. A fresh install goes through the same path: its files are just
+the few the old migrations create on a first boot.
+
+- Each family is imported at most once; what has been done is recorded in the
+  database (kv key "import_state"), in the same transaction as the rows.
+- All families pending at one startup go in ONE transaction: either the whole
+  step lands or none of it, and a failure stops startup.
+- The files are never changed or removed. After the import the app no longer
+  reads them.
+
+Adding a family: write `_import_<family>(brain) -> dict[str, int]` (what it
+copied, for the log) and add it to FAMILIES. Read files only through
+migrations/legacy.py or read_json; write only through services/store.
+"""
+
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+from migrations import legacy
+from services import db
+from services.file_service import brain_path, read_json
+from services.store import kv, user_kv
+from services.store import users as users_store
+
+logger = logging.getLogger("logcore.importer")
+
+STATE_KEY = "import_state"
+
+
+class ImportFailed(RuntimeError):
+    """The file-to-database import could not finish; nothing was written."""
+
+
+def _user_dirs(brain: Path) -> list[Path]:
+    root = brain / "USERS"
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.iterdir() if p.is_dir() and p.name != "_template")
+
+
+def _copy_system_doc(brain: Path, filename: str, key: str) -> int:
+    path = brain / "_system" / filename
+    if not path.exists():
+        return 0
+    data = read_json(path, default=None)
+    if data in (None, {}):
+        return 0
+    kv.set(key, data)
+    return 1
+
+
+def _import_system(brain: Path) -> dict[str, int]:
+    counts = {
+        "installed_modules": _copy_system_doc(brain, "installed_modules.json", "installed_modules"),
+        "installed_modules_history": _copy_system_doc(
+            brain, "installed_modules_history.json", "installed_modules_history"
+        ),
+        "api_keys": _copy_system_doc(brain, "api_keys.json", "api_keys"),
+        "ai_usage": _copy_system_doc(brain, "ai_usage.json", "ai_usage"),
+        "whats_new_state": _copy_system_doc(brain, "whats_new_state.json", "whats_new_state"),
+    }
+    entries = read_json(brain / "_system" / "audit_log.json", default={"entries": []}).get(
+        "entries", []
+    )
+    for entry in entries:
+        actor = entry.get("actor") or {}
+        db.execute(
+            "INSERT INTO audit_log (id, at, actor_id, actor_name, action, target, details) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+            (
+                entry["id"],
+                entry["at"],
+                actor.get("id"),
+                actor.get("name"),
+                entry.get("action", ""),
+                entry.get("target", ""),
+                db.Jsonb(entry.get("details") or {}),
+            ),
+        )
+    counts["audit_log"] = len(entries)
+    return counts
+
+
+def _import_accounts(brain: Path) -> dict[str, int]:
+    auth = legacy.load_auth(brain)
+    for user in auth["users"]:
+        try:
+            users_store.insert(user)
+        except users_store.DuplicateUser as exc:
+            raise ImportFailed(
+                f"two accounts share the same {exc.field} ({user.get(exc.field)!r}); "
+                "fix brain/_system/auth.json so each account has its own, then start again"
+            ) from exc
+    if auth.get("settings"):
+        kv.set("system_settings", auth["settings"])
+    revoked = 0
+    now = datetime.now(timezone.utc)
+    for jti, expires in (auth.get("revoked_jtis") or {}).items():
+        try:
+            expires_at = datetime.fromisoformat(expires)
+        except (TypeError, ValueError):
+            continue
+        if expires_at > now:
+            users_store.revoke_token(jti, expires_at)
+            revoked += 1
+    devices = 0
+    for folder in _user_dirs(brain):
+        subs = read_json(folder / "push_subscription.json", default=None)
+        if isinstance(subs, dict):
+            subs = [subs] if subs.get("endpoint") else []
+        if subs:
+            user_kv.set(folder.name, "push_subscriptions", subs)
+            devices += len(subs)
+    return {"users": len(auth["users"]), "revoked_tokens": revoked, "push_devices": devices}
+
+
+# Order matters only where one family's rows point at another's.
+FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
+    ("system", _import_system),
+    ("accounts", _import_accounts),
+]
+
+
+def state() -> dict:
+    return kv.get(STATE_KEY, {"families": {}})
+
+
+def run(brain: Path | None = None) -> list[str]:
+    """Import every family not yet imported. Returns the families done now."""
+    if brain is None:
+        brain = brain_path()
+    done_before = state().get("families", {})
+    pending = [(name, fn) for name, fn in FAMILIES if name not in done_before]
+    if not pending:
+        return []
+    try:
+        with db.transaction():
+            families = dict(state().get("families", {}))
+            for name, fn in pending:
+                counts = fn(brain)
+                families[name] = {
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "counts": counts,
+                }
+                logger.info("Imported %s from files: %s", name, counts)
+            kv.set(STATE_KEY, {"families": families})
+    except ImportFailed:
+        raise
+    except Exception as exc:
+        raise ImportFailed(f"file-to-database import failed: {exc}") from exc
+    return [name for name, _fn in pending]

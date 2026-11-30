@@ -20,6 +20,7 @@ found during its own upfront research pass:
    pool_tasks-before-Household/Team situation) — shown in the block picker
    regardless of module state."""
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -29,7 +30,7 @@ def test_m026_marks_notes_installed_on_upgrade(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("notes")
+    assert legacy.is_installed(brain, "notes")
 
 
 def test_m026_installs_notes_on_fresh_install(brain):
@@ -41,7 +42,7 @@ def test_m026_installs_notes_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("notes")
+    assert legacy.is_installed(brain, "notes")
 
 
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):

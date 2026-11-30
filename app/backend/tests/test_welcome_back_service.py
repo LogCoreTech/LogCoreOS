@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from services.store import user_kv
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from services import presence_service
@@ -34,26 +36,23 @@ def test_should_show_false_when_recently_seen(brain):
 
 def test_should_show_true_past_default_threshold(brain):
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    from services.file_service import write_json
 
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
     assert svc.should_show(_user()) is True
 
 
 def test_should_show_false_just_under_default_threshold(brain):
     recent = (datetime.now(timezone.utc) - timedelta(days=6)).isoformat()
-    from services.file_service import write_json
 
-    write_json(presence_service._presence_path("Alice"), {"seen_at": recent})
+    user_kv.set("Alice", "presence", {"seen_at": recent})
     assert svc.should_show(_user()) is False
 
 
 def test_should_show_respects_custom_threshold(brain):
     # 3 days away, but this user set a 2-day threshold — should show.
     three_days = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
-    from services.file_service import write_json
 
-    write_json(presence_service._presence_path("Alice"), {"seen_at": three_days})
+    user_kv.set("Alice", "presence", {"seen_at": three_days})
     assert svc.should_show(_user(welcome_back_threshold_days=2)) is True
     # Same 3-day gap, but a 7-day threshold — should not show.
     assert svc.should_show(_user(welcome_back_threshold_days=7)) is False
@@ -69,10 +68,9 @@ async def test_generate_summary_none_when_ai_not_configured(brain, monkeypatch):
     from services import ai_provider
 
     monkeypatch.setattr(ai_provider, "is_ai_configured", lambda: False)
-    from services.file_service import write_json
 
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
 
     assert await svc.generate_summary(_user()) is None
 
@@ -89,11 +87,10 @@ async def test_generate_summary_none_when_never_seen_before(brain, monkeypatch):
 @pytest.mark.asyncio
 async def test_generate_summary_none_when_nothing_happened(brain, monkeypatch):
     from services import ai_provider
-    from services.file_service import write_json
 
     monkeypatch.setattr(ai_provider, "is_ai_configured", lambda: True)
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
 
     # No tasks/notes/journal/events created for Alice — nothing to summarize.
     assert await svc.generate_summary(_user()) is None
@@ -102,7 +99,6 @@ async def test_generate_summary_none_when_nothing_happened(brain, monkeypatch):
 @pytest.mark.asyncio
 async def test_generate_summary_calls_ai_with_gathered_activity(brain, monkeypatch):
     from services import ai_provider, task_service
-    from services.file_service import write_json
 
     monkeypatch.setattr(ai_provider, "is_ai_configured", lambda: True)
 
@@ -116,7 +112,7 @@ async def test_generate_summary_calls_ai_with_gathered_activity(brain, monkeypat
     monkeypatch.setattr(ai_provider, "chat_completion", fake_chat_completion)
 
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
 
     task = task_service.add_task("Alice", {"title": "Water the plants", "category": "Home"})
     task_service.update_task("Alice", task["id"], {"status": "done"})
@@ -135,7 +131,6 @@ async def test_generate_summary_never_reads_another_users_journal(brain, monkeyp
     on for journal specifically (it's hardcoded own-store-only)."""
     from module_packages.journal.backend import service as journal_service
     from services import ai_provider
-    from services.file_service import write_json
 
     monkeypatch.setattr(ai_provider, "is_ai_configured", lambda: True)
 
@@ -148,7 +143,7 @@ async def test_generate_summary_never_reads_another_users_journal(brain, monkeyp
     monkeypatch.setattr(ai_provider, "chat_completion", fake_chat_completion)
 
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
 
     # Relative to `now`, not a hardcoded calendar date — a fixed date here
     # would eventually fall before the `stale` cutoff above as real time

@@ -29,7 +29,6 @@ def users(brain):
     alice = auth_service.create_user("alice@example.com", "password123", "Alice", role="admin")
     bob = auth_service.create_user("bob@example.com", "password123", "Bob")
     yield {"alice": alice, "bob": bob}
-    auth_service._revoked_jtis.clear()
 
 
 def test_add_dashboard_block_stacks_real_integer_not_null(users):

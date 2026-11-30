@@ -98,13 +98,13 @@ def m033_install_homes(brain: Path) -> None:
     if not features_file.exists():
         return
 
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return  # test/alternate brain root — file_service helpers always read the live one
 
-    mod_store_service.mark_installed("homes", by="migration:m033")
+    legacy.mark_installed(brain, "homes", by="migration:m033")
 
 
 MODULE = ModuleManifest(

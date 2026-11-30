@@ -10,6 +10,8 @@ renamed "home"-flavoured -> "home_assistant"-flavoured — carrying an
 already-upgraded instance's real state across that rename), and a full
 install/uninstall/reinstall round-trip through the real Mod Store service."""
 
+import testkit
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 from services.file_service import (
@@ -31,7 +33,7 @@ def test_m016_marks_home_assistant_installed_when_ha_was_already_configured(brai
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("home_assistant")
+    assert legacy.is_installed(brain, "home_assistant")
 
 
 def test_m016_noop_on_fresh_install(brain):
@@ -42,7 +44,7 @@ def test_m016_noop_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert not mod_store_service.is_installed("home_assistant")
+    assert not legacy.is_installed(brain, "home_assistant")
 
 
 def test_m016_noop_when_ha_config_file_exists_but_incomplete(brain):
@@ -53,7 +55,7 @@ def test_m016_noop_when_ha_config_file_exists_but_incomplete(brain):
 
     run_pending(brain)
 
-    assert not mod_store_service.is_installed("home_assistant")
+    assert not legacy.is_installed(brain, "home_assistant")
 
 
 def test_m017_renames_installed_modules_key(brain):
@@ -66,7 +68,7 @@ def test_m017_renames_installed_modules_key(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("home_assistant")
+    assert legacy.is_installed(brain, "home_assistant")
     data = read_json(brain / "_system" / "installed_modules.json")
     assert "home" not in data["installed"]
     assert data["installed"]["home_assistant"]["installed_by"] == "alice"
@@ -175,7 +177,7 @@ def test_m017_is_idempotent_and_safe_on_a_fresh_instance(brain):
     run_pending(brain)
     run_pending(brain)  # migrations.json already marks it applied; must not re-run or error
 
-    assert not mod_store_service.is_installed("home_assistant")
+    assert not legacy.is_installed(brain, "home_assistant")
 
 
 def _block(type_: str, block_id: str = "b1") -> dict:
@@ -191,9 +193,8 @@ def test_m018_renames_block_type_on_a_real_users_dashboard(brain):
     """The exact scenario this migration exists for: a real user already
     added the old "Smart Home Favourites" block to a real dashboard before
     the rename — it must keep resolving, not silently break, on upgrade."""
-    from services import auth_service
 
-    auth_service.create_user("alice@example.com", "password123", "alice")
+    testkit.legacy_user(brain, "alice")
     write_json(
         dashboards_path("alice"),
         {"dashboards": [{"id": "d1", "name": "Home", "blocks": [_block("home_favourites")]}]},
@@ -221,9 +222,8 @@ def test_m018_renames_block_type_on_a_pool_dashboard(brain):
 
 
 def test_m018_leaves_unrelated_block_types_untouched(brain):
-    from services import auth_service
 
-    auth_service.create_user("alice@example.com", "password123", "alice")
+    testkit.legacy_user(brain, "alice")
     write_json(
         dashboards_path("alice"),
         {
@@ -245,9 +245,8 @@ def test_m018_leaves_unrelated_block_types_untouched(brain):
 
 
 def test_m018_renames_block_type_in_a_per_user_template(brain):
-    from services import auth_service
 
-    auth_service.create_user("alice@example.com", "password123", "alice")
+    testkit.legacy_user(brain, "alice")
     write_json(
         dashboard_templates_path("alice"),
         {"templates": [{"id": "t1", "name": "My Template", "blocks": [_block("home_favourites")]}]},

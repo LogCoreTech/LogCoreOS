@@ -19,6 +19,7 @@ it follows the exact same fresh-vs-upgrade guard idiom (features.json
 existence) as every other optional module here, so it belongs in the same
 set, not a separate one."""
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -63,7 +64,7 @@ def test_upgrading_instance_ends_with_all_modules_installed(brain):
     applied = run_pending(brain)
 
     assert applied > 0
-    still_missing = {m for m in _ALL_MODULES if not mod_store_service.is_installed(m)}
+    still_missing = {m for m in _ALL_MODULES if not legacy.is_installed(brain, m)}
     assert not still_missing, f"modules never got marked installed on upgrade: {still_missing}"
 
 
@@ -74,13 +75,13 @@ def test_fresh_install_leaves_opt_in_modules_uninstalled(brain):
     run_pending(brain)
 
     still_opt_in_but_installed = {
-        m for m in _STILL_OPT_IN_ON_FRESH_INSTALL if mod_store_service.is_installed(m)
+        m for m in _STILL_OPT_IN_ON_FRESH_INSTALL if legacy.is_installed(brain, m)
     }
     assert not still_opt_in_but_installed, (
         f"opt-in modules incorrectly auto-installed on a fresh instance: "
         f"{still_opt_in_but_installed}"
     )
-    still_locked_but_missing = {m for m in _LOCKED if not mod_store_service.is_installed(m)}
+    still_locked_but_missing = {m for m in _LOCKED if not legacy.is_installed(brain, m)}
     assert not still_locked_but_missing, (
         f"locked modules must always install regardless of fresh-vs-upgrade: "
         f"{still_locked_but_missing}"
@@ -97,7 +98,7 @@ def test_fresh_install_gets_the_baseline_modules(brain):
 
     run_pending(brain)
 
-    missing_baseline = {m for m in _FRESH_INSTALL_BASELINE if not mod_store_service.is_installed(m)}
+    missing_baseline = {m for m in _FRESH_INSTALL_BASELINE if not legacy.is_installed(brain, m)}
     assert (
         not missing_baseline
     ), f"baseline modules not auto-installed on a fresh instance: {missing_baseline}"
@@ -111,7 +112,7 @@ def test_running_migrations_twice_is_idempotent(brain):
 
     assert first > 0
     assert second == 0, "a second run_pending() pass re-applied migrations that were already done"
-    assert all(mod_store_service.is_installed(m) for m in _ALL_MODULES)
+    assert all(legacy.is_installed(brain, m) for m in _ALL_MODULES)
 
 
 def test_no_migration_name_collisions_across_all_modules(brain):

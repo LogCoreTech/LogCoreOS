@@ -78,6 +78,12 @@ removed from the live data by hand. Public code keeps its skip guards.
 | Homes | `homes`, `rooms`, `home_items`, `warranties`, `maintenance_plans`, `home_projects` |
 | Screens / AI | `dashboards`, `dashboard_blocks`, `dashboard_templates`, `chat_sessions`, `agent_runs`, `pending_turns` |
 
+### How old instances and old migrations are handled (decided while building stage 2)
+
+- The file-era migrations (`migrations/runner.py`, the `mNNN` functions in module manifests) are **frozen and file-only**. They use `migrations/legacy.py` instead of services, so on an upgrading instance they finish on the JSON files first.
+- `migrations/importer.py` then copies each record family into the database **once**, at startup, all pending families in one transaction; it is written family by family as each service is ported, so the branch always boots on both a fresh and a file-era brain. Stage 9 adds the automatic archive before the first import, per-store count checks and the rehearsal on real data.
+- The mechanical port uses three generic stores (`kv`, `user_kv`, `Collection`) that mirror `read_json` / `update_json`; reworked modules (people, money, homes, documents) get their own tables with real columns.
+
 ## Stages (each ends green: backend suite + black/isort, frontend lint + scratch build)
 
 **0. Ground work — done 2026-11-30.** Postgres in compose and in `docker/test/run.sh` (sidecar with its data in

@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from config import settings
 from services import push_service
+from services.store import user_kv
 
 
 def _b64ud(s: str) -> bytes:
@@ -307,7 +308,7 @@ def test_get_subscriptions_reads_legacy_single_object_format(brain):
     support is a bare single object, not a list — must keep reading correctly
     with no explicit migration."""
     legacy = _fake_sub("https://web.push.apple.com/legacy-real-file")
-    push_service.write_json(push_service._SUB_PATH("Grace"), legacy)  # bare dict, old format
+    user_kv.set("Grace", "push_subscriptions", legacy)  # bare dict, old format
     subs = push_service.get_subscriptions("Grace")
     assert len(subs) == 1
     assert subs[0]["endpoint"] == "https://web.push.apple.com/legacy-real-file"

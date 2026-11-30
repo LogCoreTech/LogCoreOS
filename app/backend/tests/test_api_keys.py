@@ -45,7 +45,7 @@ from routers.auth import (
 from routers.auth.deps import get_current_user, require_api_key
 from services import api_key_service, audit_log, auth_service
 from services import rate_limiter as rl
-from services.file_service import read_json, update_json
+from services.store import kv
 from services.suggestions_service import get_notifications
 
 PW = "password123"
@@ -114,7 +114,7 @@ def _use(key: str, scope: str = "mcp") -> dict:
 def test_mcp_key_is_shown_once_and_stored_as_a_hash(admin, member):
     key_id, key = _mcp_key(admin, member)
     assert key.startswith("lcos_")
-    assert key.split("_", 2)[2] not in str(read_json(api_key_service._path()))
+    assert key.split("_", 2)[2] not in str(kv.get("api_keys"))
     assert "secret_hash" not in str(api_key_service.get_key(key_id))
     assert "secret_hash" not in str(admin_list_api_keys(admin, None))
 
@@ -134,7 +134,7 @@ def test_invite_gives_the_admin_no_key_and_notifies_the_user(admin, member):
     assert result["key"] is None
     meta = result["meta"]
     assert meta["status"] == "pending" and meta["user_id"] == member["id"]
-    stored = read_json(api_key_service._path())["keys"][0]
+    stored = kv.get("api_keys")["keys"][0]
     assert stored["secret_hash"] is None  # nothing exists that the admin could see
     [notice] = get_notifications("Member")
     assert notice["action"] == {"type": "open_mcp_access", "key_id": meta["id"]}
@@ -162,7 +162,7 @@ def test_accept_needs_the_users_password_and_returns_the_key_once(admin, member)
     result = _accept(key_id, member)
     assert result["key"].startswith(f"lcos_{key_id}_")
     assert result["meta"]["status"] == "active" and result["meta"]["expires_at"]
-    assert result["key"].split("_", 2)[2] not in str(read_json(api_key_service._path()))
+    assert result["key"].split("_", 2)[2] not in str(kv.get("api_keys"))
     with pytest.raises(HTTPException) as exc:  # can't accept twice
         _accept(key_id, member)
     assert exc.value.status_code == 409
@@ -198,7 +198,7 @@ def test_decline_and_expired_invites_cannot_be_accepted(admin, member):
                 ).isoformat()
         return data
 
-    update_json(api_key_service._path(), _age)
+    kv.update("api_keys", _age)
     assert api_key_service.get_key(stale)["status"] == "expired"
     with pytest.raises(HTTPException):
         _accept(stale, member)
@@ -306,7 +306,7 @@ def test_expired_key_stops_working(admin, member):
                 k["expires_at"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
         return data
 
-    update_json(api_key_service._path(), _expire)
+    kv.update("api_keys", _expire)
     with pytest.raises(HTTPException):
         _use(key)
 
@@ -494,7 +494,7 @@ def test_a_key_left_with_no_usable_grant_fails_closed(admin, member):
             k["grants"] = {"business": {"access": {"tasks": "write"}}}
         return data
 
-    update_json(api_key_service._path(), _break)
+    kv.update("api_keys", _break)
     with pytest.raises(HTTPException) as exc:
         _use(key)
     assert exc.value.status_code == 403

@@ -16,7 +16,6 @@ from services.ai_provider import AgentResponse, ToolCall
 def admin(brain):
     user = auth_service.create_user("admin@example.com", "password123", "Alice", role="admin")
     yield user
-    auth_service._revoked_jtis.clear()
 
 
 def _tool_response(name: str, inputs: dict, text: str = "") -> AgentResponse:

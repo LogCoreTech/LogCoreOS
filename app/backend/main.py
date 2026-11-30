@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from config import settings
+from migrations.importer import run as run_file_import
 from migrations.runner import run_pending as run_migrations
 from migrations.schema import run_pending as run_schema_migrations
 from module_registry import register_routers
@@ -37,7 +38,7 @@ from routers import (
     welcome_back,
 )
 from scheduler import start as start_scheduler
-from services import db
+from services import db, mod_store_service
 from services.hosting_service import effective_domain_url, effective_trust_proxy_headers
 from services.update_service import get_installed_version
 
@@ -51,7 +52,11 @@ async def lifespan(app: FastAPI):
     # failing stops startup (a half-built schema must never serve requests).
     db.open_pool()
     run_schema_migrations()
+    # File-era migrations work on the old JSON files; the importer then copies
+    # each record family into the database once (see migrations/importer.py).
     run_migrations()
+    run_file_import()
+    mod_store_service.ensure_locked_installed()
     # Module routers are wired up here, AFTER migrations — a locked module's
     # installed_modules.json entry is seeded by its own upgrade migration, so
     # registering any earlier (e.g. at plain import time) would silently skip

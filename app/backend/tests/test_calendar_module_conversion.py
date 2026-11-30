@@ -8,6 +8,7 @@ always-on before this system existed, unlike Home Assistant's opt-in
 ha_config.json guard), and a full install/uninstall/reinstall round-trip
 through the real Mod Store service."""
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -20,7 +21,7 @@ def test_m020_marks_calendar_installed_on_upgrade(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("calendar")
+    assert legacy.is_installed(brain, "calendar")
 
 
 def test_m020_installs_calendar_on_fresh_install(brain):
@@ -34,7 +35,7 @@ def test_m020_installs_calendar_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("calendar")
+    assert legacy.is_installed(brain, "calendar")
 
 
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):

@@ -51,13 +51,13 @@ def m015_backfill_journal_installed_from_existing_data(brain: Path) -> None:
     for the full rationale (a fresh instance previously started with only the
     3 locked modules installed, leaving a new self-hoster to discover the Mod
     Store cold)."""
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return  # test/alternate brain root — mod_store_service always reads the live one
 
-    mod_store_service.mark_installed("journal", by="migration:m015")
+    legacy.mark_installed(brain, "journal", by="migration:m015")
 
 
 def _ensure_journal_folder(user_name: str) -> None:

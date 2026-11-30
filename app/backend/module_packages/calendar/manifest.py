@@ -49,13 +49,13 @@ def m020_backfill_calendar_installed_from_existing_data(brain: Path) -> None:
     genuinely fresh instance (no `_system/features.json` yet); it runs
     unconditionally, once, on any instance, fresh or upgrading. See
     docs/MEMORY.md's 2026-09-04 entry for the full rationale."""
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return  # test/alternate brain root — mod_store_service always reads the live one
 
-    mod_store_service.mark_installed("calendar", by="migration:m020")
+    legacy.mark_installed(brain, "calendar", by="migration:m020")
 
 
 def _on_new_user(brain: Path, user_name: str) -> None:

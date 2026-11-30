@@ -25,9 +25,8 @@ logger = logging.getLogger("logcore.auth")
 @router.get("/users")
 def list_users_legacy(current_user: dict = Depends(require_admin)):
     """List all users without sensitive fields (admin only)."""
-    data = auth_service._load_auth()
     safe_fields = {"id", "name", "email", "role", "timezone", "disabled_modules", "created_at"}
-    return [{k: v for k, v in u.items() if k in safe_fields} for u in data["users"]]
+    return [{k: v for k, v in u.items() if k in safe_fields} for u in auth_service.all_users()]
 
 
 class RoleUpdateRequest(BaseModel):
@@ -267,8 +266,9 @@ _ADMIN_USER_FIELDS = {
 
 @router.get("/admin/users")
 def admin_list_users(current_user: dict = Depends(require_admin)):
-    data = auth_service._load_auth()
-    users = [{k: v for k, v in u.items() if k in _ADMIN_USER_FIELDS} for u in data.get("users", [])]
+    users = [
+        {k: v for k, v in u.items() if k in _ADMIN_USER_FIELDS} for u in auth_service.all_users()
+    ]
     return {"users": users}
 
 

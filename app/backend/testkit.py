@@ -150,3 +150,26 @@ def dump(
         query += sql.SQL(" ORDER BY {}").format(sql.Identifier(order_by))
     with db.connection() as conn:
         return conn.execute(query, params).fetchall()
+
+
+def legacy_user(brain, name: str, email: str | None = None, **fields: Any) -> dict[str, Any]:
+    """Add an account to the FILE-era registry (brain/_system/auth.json), for
+    tests of the old file migrations and of the importer. Not visible to the
+    app until the importer runs."""
+    from migrations import legacy
+    from services.file_service import write_json
+
+    data = legacy.load_auth(brain)
+    user = {
+        "id": fields.pop("id", f"legacy-{len(data['users']) + 1}"),
+        "email": email or f"{name.lower().replace(' ', '.')}@example.com",
+        "name": name,
+        "role": fields.pop("role", "member"),
+        "hashed_password": "x",
+        "timezone": "UTC",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        **fields,
+    }
+    data["users"].append(user)
+    write_json(legacy.auth_file(brain), data)
+    return user

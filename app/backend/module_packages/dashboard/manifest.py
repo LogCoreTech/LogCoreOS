@@ -66,13 +66,13 @@ def m027_mark_dashboard_installed_unconditionally(brain: Path) -> None:
     tasks' own m021 and chat's own m025, since a locked (uninstallable=True)
     module must always be installed, on a brand-new instance exactly as
     much as an upgrading one."""
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return  # test/alternate brain root — mod_store_service always reads the live one
 
-    mod_store_service.mark_installed("dashboard", by="migration:m027")
+    legacy.mark_installed(brain, "dashboard", by="migration:m027")
 
 
 MODULE = ModuleManifest(

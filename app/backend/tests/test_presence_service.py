@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from services import presence_service as svc
-from services.file_service import write_json
+from services.store import user_kv
 
 
 def test_is_online_false_before_any_ping(brain):
@@ -25,7 +25,7 @@ def test_is_online_false_once_stale(brain):
     stale = (
         datetime.now(timezone.utc) - timedelta(seconds=svc._STALE_AFTER_SECONDS + 5)
     ).isoformat()
-    write_json(svc._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
     assert svc.is_online("Alice") is False
 
 
@@ -44,6 +44,6 @@ def test_last_seen_iso_returns_raw_timestamp_even_when_stale(brain):
     # timestamp regardless of staleness — the frontend's "last seen X ago"
     # display needs the real value even long after the 90s online window.
     stale = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
-    write_json(svc._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
     assert svc.is_online("Alice") is False
     assert svc.last_seen_iso("Alice") == stale

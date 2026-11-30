@@ -1,8 +1,8 @@
 """Mod Store — catalog of first-party downloadable modules, plus install state.
 
-Two files in brain/_system/:
-  installed_modules.json          — current truth: {"installed": {id: {installed_at, installed_by}}}
-  installed_modules_history.json  — append-only, capped log of every install/uninstall event
+Two values in the database (store/kv.py):
+  installed_modules          — current truth: {"installed": {id: {installed_at, installed_by}}}
+  installed_modules_history  — append-only, capped log of every install/uninstall event
 
 The catalog (content/mod_store_catalog.json) is marketing metadata (name/description/
 icon/category/status), shipped with core releases, hand-authored — not user-editable.
@@ -12,15 +12,14 @@ manifest stays "coming_soon"; one whose manifest failed to import/register shows
 "error"; everything else reflects live installed/uninstallable state.
 """
 
-import fcntl
 import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from services import audit_log
-from services.file_service import brain_path, read_json, write_json
+from services import audit_log, db
+from services.store import kv
 
 logger = logging.getLogger("logcore.mod_store")
 
@@ -44,34 +43,12 @@ def _load_catalog_file() -> dict[str, Any]:
     return _cache
 
 
-def _state_path() -> Path:
-    return brain_path() / "_system" / "installed_modules.json"
-
-
-def _history_path() -> Path:
-    return brain_path() / "_system" / "installed_modules_history.json"
-
-
-def _lock_path() -> Path:
-    return brain_path() / "_system" / "installed_modules.lock"
-
-
-def _with_lock(fn):
-    """Run fn() while holding the installed_modules lock — same fcntl.flock
-    pattern migrations/runner.py already uses, closing the read-modify-write
-    race between two near-simultaneous install/uninstall calls."""
-    lock_path = _lock_path()
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock_path, "w") as lock_file:
-        fcntl.flock(lock_file, fcntl.LOCK_EX)
-        try:
-            return fn()
-        finally:
-            fcntl.flock(lock_file, fcntl.LOCK_UN)
+_STATE_KEY = "installed_modules"
+_HISTORY_KEY = "installed_modules_history"
 
 
 def get_installed_ids() -> set[str]:
-    return set(read_json(_state_path(), default={"installed": {}}).get("installed", {}))
+    return set(kv.get(_STATE_KEY, {"installed": {}}).get("installed", {}))
 
 
 def is_installed(module_id: str) -> bool:
@@ -79,45 +56,65 @@ def is_installed(module_id: str) -> bool:
 
 
 def _append_history(module_id: str, action: str, by: str) -> None:
-    data = read_json(_history_path(), default={"events": []})
-    events = data.get("events", [])
-    events.append(
-        {
-            "module_id": module_id,
-            "action": action,
-            "by": by,
-            "at": datetime.now(timezone.utc).isoformat(),
-        }
-    )
-    data["events"] = events[-_HISTORY_CAP:]
-    write_json(_history_path(), data)
+    def _add(data: dict) -> dict:
+        events = data.get("events", [])
+        events.append(
+            {
+                "module_id": module_id,
+                "action": action,
+                "by": by,
+                "at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        data["events"] = events[-_HISTORY_CAP:]
+        return data
+
+    kv.update(_HISTORY_KEY, _add, default={"events": []})
 
 
 def mark_installed(module_id: str, by: str) -> None:
-    def _do() -> None:
-        state = read_json(_state_path(), default={"installed": {}})
-        installed = state.setdefault("installed", {})
-        installed[module_id] = {
+    def _do(state: dict) -> dict:
+        state.setdefault("installed", {})[module_id] = {
             "installed_at": datetime.now(timezone.utc).isoformat(),
             "installed_by": by,
         }
-        write_json(_state_path(), state)
-        _append_history(module_id, "install", by)
+        return state
 
-    _with_lock(_do)
+    with db.transaction():
+        kv.update(_STATE_KEY, _do, default={"installed": {}})
+        _append_history(module_id, "install", by)
     audit_log.record({"id": None, "name": by}, "module.install", module_id)
 
 
 def mark_uninstalled(module_id: str, by: str) -> None:
-    def _do() -> None:
-        state = read_json(_state_path(), default={"installed": {}})
-        installed = state.setdefault("installed", {})
-        installed.pop(module_id, None)
-        write_json(_state_path(), state)
-        _append_history(module_id, "uninstall", by)
+    def _do(state: dict) -> dict:
+        state.setdefault("installed", {}).pop(module_id, None)
+        return state
 
-    _with_lock(_do)
+    with db.transaction():
+        kv.update(_STATE_KEY, _do, default={"installed": {}})
+        _append_history(module_id, "uninstall", by)
     audit_log.record({"id": None, "name": by}, "module.uninstall", module_id)
+
+
+def ensure_locked_installed() -> list[str]:
+    """Make sure every locked (always-on) module is marked installed. Runs at
+    every startup, so a new locked module needs no migration of its own.
+    Returns the ids it had to add."""
+    from module_registry import discover_manifests
+
+    manifests, _errors = discover_manifests()
+    installed = get_installed_ids()
+    added = []
+    for module_id, manifest in sorted(manifests.items()):
+        if manifest.uninstallable and module_id not in installed:
+            mark_installed(module_id, by="startup")
+            added.append(module_id)
+    return added
+
+
+def install_history() -> list[dict[str, Any]]:
+    return kv.get(_HISTORY_KEY, {"events": []}).get("events", [])
 
 
 def get_catalog() -> list[dict[str, Any]]:

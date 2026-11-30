@@ -23,7 +23,6 @@ def alice(brain):
     user = auth_service.create_user("alice@example.com", "password123", "Alice")
     contacts_service.create_self_contact("Alice")
     yield user
-    auth_service._revoked_jtis.clear()
 
 
 def test_resolve_weight_reads_own_self_contact(alice):

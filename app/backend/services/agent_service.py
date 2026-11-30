@@ -411,10 +411,10 @@ def _execute_tool(name: str, inputs: dict, user: dict) -> Any:
             case "list_users":
                 if user.get("role") != "admin":
                     return {"error": "Admin access required"}
-                from services.auth_service import _load_auth
+                from services.auth_service import all_users
 
                 safe = {"id", "name", "email", "role", "timezone"}
-                return [{k: v for k, v in u.items() if k in safe} for u in _load_auth()["users"]]
+                return [{k: v for k, v in u.items() if k in safe} for u in all_users()]
 
             case "read_system_file":
                 if user.get("role") != "admin":

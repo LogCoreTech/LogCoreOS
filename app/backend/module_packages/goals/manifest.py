@@ -101,15 +101,15 @@ def m031_migrate_goals(brain: Path) -> None:
     if brain != brain_path():
         return  # test/alternate brain root — file_service helpers always read the live one
 
-    from services import mod_store_service
+    from migrations import legacy
 
-    mod_store_service.mark_installed("goals", by="migration:m031")
+    legacy.mark_installed(brain, "goals", by="migration:m031")
 
+    from migrations import legacy
     from module_packages.goals.backend.service import goal_from_legacy_task, write_json_direct
-    from services.auth_service import list_users
     from services.file_service import goals_path, read_json, tasks_path, write_json
 
-    stores: list[str] = [u["name"] for u in list_users()]
+    stores: list[str] = [u["name"] for u in legacy.list_users(brain)]
     stores.append("_household")
 
     for store_user in stores:

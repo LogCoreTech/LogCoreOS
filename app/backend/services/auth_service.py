@@ -1,21 +1,20 @@
 """User authentication — JWT tokens, password hashing, user registry."""
 
-import json
 import logging
 import re
 import threading
 import time
 import uuid as uuid_module
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
-from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
 from config import settings
-from services.file_service import brain_path, write_json
+from services import db
+from services.store import collection, kv, user_kv
+from services.store import users as users_store
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 logger = logging.getLogger(__name__)
@@ -97,121 +96,64 @@ def login_attempt(email: str, password: str) -> tuple[dict | None, int]:
     return user, 0
 
 
-def _auth_path() -> Path:
-    """Auth data lives inside brain/_system/ so it's covered by the brain volume mount."""
-    p = brain_path() / "_system" / "auth.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-# In-memory token blacklist — bootstrapped from disk at startup
-_revoked_jtis: set[str] = set()
-_revoked_lock = threading.Lock()
-
-# Serialises all read-modify-write operations on auth.json
-_auth_lock = threading.Lock()
-
 # Allowed characters in user names — prevents path traversal
 _NAME_RE = re.compile(r"^(?=.*[A-Za-z0-9])[A-Za-z0-9 '_\-]{1,60}$")
 
-
-def _load_auth() -> dict:
-    path = _auth_path()
-    if not path.exists():
-        return {"users": []}
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError) as exc:
-        logger.error("auth.json is corrupt or unreadable: %s", exc)
-        return {"users": []}
-
-
-def _save_auth(data: dict) -> None:
-    """Atomically write auth.json — prevents corruption on crash mid-write."""
-    write_json(_auth_path(), data)
-
-
-def _bootstrap_revoked_jtis() -> None:
-    """Reload persisted revoked JTIs from disk into memory after a process restart."""
-    try:
-        data = _load_auth()
-        revoked = data.get("revoked_jtis", {})
-        now = datetime.now(timezone.utc)
-        for jti, exp_str in revoked.items():
-            try:
-                if datetime.fromisoformat(exp_str) > now:
-                    _revoked_jtis.add(jti)
-            except (ValueError, TypeError):
-                pass
-    except Exception as exc:
-        logger.warning("Could not bootstrap revoked JTIs: %s", exc)
-
-
-_bootstrap_revoked_jtis()
+# Runtime settings an admin changes in the app (session length, 2FA policy, ...).
+_SETTINGS_KEY = "system_settings"
 
 
 def user_count() -> int:
-    return len(_load_auth()["users"])
+    return users_store.count()
 
 
 def admin_count() -> int:
-    return sum(1 for u in _load_auth()["users"] if u["role"] == "admin")
+    return users_store.count(role="admin")
+
+
+def all_users() -> list[dict]:
+    """Every account, complete (password hash included). For server-side use;
+    pick fields before returning any of it to a client."""
+    return users_store.list_all()
 
 
 def get_user_by_email(email: str) -> dict | None:
-    return next((u for u in _load_auth()["users"] if u["email"] == email.lower()), None)
+    return users_store.get_by_email(email.lower())
 
 
 def get_user_by_id(user_id: str) -> dict | None:
-    return next((u for u in _load_auth()["users"] if u["id"] == user_id), None)
+    return users_store.get(user_id)
 
 
 def get_user_by_name(name: str) -> dict | None:
-    return next((u for u in _load_auth()["users"] if u["name"] == name), None)
+    return users_store.get_by_name(name)
 
 
 def update_user(user_id: str, updates: dict) -> dict | None:
-    with _auth_lock:
-        data = _load_auth()
-        for u in data["users"]:
-            if u["id"] == user_id:
-                u.update(updates)
-                _save_auth(data)
-                return u
-    return None
+    return users_store.update(user_id, updates)
 
 
 def change_email(user_id: str, new_email: str) -> dict:
-    """Self-service email change. Uniqueness is re-checked here under the
-    lock (not left to plain update_user()) to avoid a race with a concurrent
-    registration/admin-create landing on the same address between check and
-    write."""
-    normalized_email = new_email.lower()
-    with _auth_lock:
-        data = _load_auth()
-        if any(u["email"] == normalized_email and u["id"] != user_id for u in data["users"]):
-            raise ValueError("Email already in use")
-        for u in data["users"]:
-            if u["id"] == user_id:
-                u["email"] = normalized_email
-                _save_auth(data)
-                return u
-    raise ValueError("User not found")
+    """Self-service email change. The unique rule on the email column makes
+    the check-and-write one step, so a concurrent registration can't land on
+    the same address in between."""
+    try:
+        user = users_store.update(user_id, {"email": new_email.lower()})
+    except users_store.DuplicateUser as exc:
+        raise ValueError("Email already in use") from exc
+    if user is None:
+        raise ValueError("User not found")
+    return user
 
 
 def get_system_settings() -> dict:
-    """Return the runtime settings block stored in auth.json."""
-    return _load_auth().get("settings", {})
+    """The runtime settings block (session length, 2FA policy, ...)."""
+    return kv.get(_SETTINGS_KEY, {})
 
 
 def update_system_settings(updates: dict) -> dict:
     """Merge updates into the runtime settings block and persist."""
-    with _auth_lock:
-        data = _load_auth()
-        data.setdefault("settings", {}).update(updates)
-        _save_auth(data)
-        return data["settings"]
+    return kv.update(_SETTINGS_KEY, lambda current: {**(current or {}), **updates}, default={})
 
 
 def get_effective_session_minutes() -> int:
@@ -277,24 +219,21 @@ def create_user(
     if not password:
         raise ValueError("Password is required")
 
-    normalized_email = email.lower()
-    with _auth_lock:
-        data = _load_auth()
-        if any(u["email"] == normalized_email for u in data["users"]):
-            raise ValueError("Email already registered")
-
-        user = {
-            "id": str(uuid_module.uuid4()),
-            "email": normalized_email,
-            "name": name,
-            "role": role,
-            "hashed_password": hash_password(password),
-            "timezone": timezone,
-            "created_at": datetime.now(ZoneInfo("UTC")).isoformat(),
-        }
-
-        data["users"].append(user)
-        _save_auth(data)
+    user = {
+        "id": str(uuid_module.uuid4()),
+        "email": email.lower(),
+        "name": name,
+        "role": role,
+        "hashed_password": hash_password(password),
+        "timezone": timezone,
+        "created_at": datetime.now(ZoneInfo("UTC")).isoformat(),
+    }
+    try:
+        users_store.insert(user)
+    except users_store.DuplicateUser as exc:
+        if exc.field == "name":
+            raise ValueError("That name is already taken") from exc
+        raise ValueError("Email already registered") from exc
     return user
 
 
@@ -302,38 +241,28 @@ _SAFE_FIELDS = {"id", "email", "name", "role", "created_at"}
 
 
 def list_users() -> list[dict]:
-    return [{k: v for k, v in u.items() if k in _SAFE_FIELDS} for u in _load_auth()["users"]]
+    return [{k: v for k, v in u.items() if k in _SAFE_FIELDS} for u in users_store.list_all()]
 
 
 def update_user_role(user_id: str, role: str) -> dict:
-    # Locked (fixed 2026-09-07) — this and delete_user() below were the only two
-    # writers of auth.json with no lock, unlike every sibling function in this file
-    # (create_user/update_user/update_system_settings/revoke_token). A concurrent
-    # locked write (e.g. the target user's own ordinary PATCH /auth/me) could read
-    # its stale pre-revoke copy after this function's unlocked read and silently
-    # overwrite this role change on save.
-    with _auth_lock:
-        data = _load_auth()
-        for user in data["users"]:
-            if user["id"] == user_id:
-                user["role"] = role
-                _save_auth(data)
-                return {k: v for k, v in user.items() if k in _SAFE_FIELDS}
-    raise ValueError("User not found")
+    user = users_store.update(user_id, {"role": role})
+    if user is None:
+        raise ValueError("User not found")
+    return {k: v for k, v in user.items() if k in _SAFE_FIELDS}
 
 
 def delete_user(user_id: str) -> None:
-    # Locked (fixed 2026-09-07) — see update_user_role()'s own comment above; same gap.
-    with _auth_lock:
-        data = _load_auth()
-        original = len(data["users"])
-        data["users"] = [u for u in data["users"] if u["id"] != user_id]
-        if len(data["users"]) == original:
+    """Remove the account and every database record stored under its name, in
+    one transaction. (Files in the person's Brain folder are the caller's job:
+    see user_deletion_service.)"""
+    with db.transaction():
+        user = users_store.get(user_id)
+        if user is None or not users_store.delete(user_id):
             raise ValueError("User not found")
-        _save_auth(data)
-    # Outside _auth_lock (api_keys.json has its own update_json lock). A deleted
-    # account's keys must die with it — require_api_key would already reject
-    # them (no user), but revoking makes that explicit and visible in the list.
+        user_kv.delete_owner(user["name"])
+        collection.delete_owner_everywhere(user["name"])
+    # A deleted account's keys must die with it — require_api_key would already
+    # reject them (no user), but revoking makes that explicit and visible in the list.
     from services.api_key_service import revoke_all_for_user
 
     revoke_all_for_user(user_id)
@@ -379,43 +308,24 @@ def decode_token(token: str) -> dict | None:
 
 
 def revoke_token(jti: str, exp: int | None = None) -> None:
-    """Revoke a JTI in memory and persist it to disk so it survives restarts."""
-    with _revoked_lock:
-        _revoked_jtis.add(jti)
+    """Sign a session token out for good. It is remembered until the moment it
+    would have expired anyway (or for one full session length when the caller
+    doesn't know the expiry)."""
     if exp is not None:
-        try:
-            exp_dt = datetime.fromtimestamp(exp, tz=timezone.utc)
-            with _auth_lock:
-                data = _load_auth()
-                revoked = data.setdefault("revoked_jtis", {})
-                revoked[jti] = exp_dt.isoformat()
-                now = datetime.now(timezone.utc)
-                data["revoked_jtis"] = {
-                    k: v for k, v in revoked.items() if datetime.fromisoformat(v) > now
-                }
-                _save_auth(data)
-        except Exception as exc:
-            logger.warning("Could not persist revoked JTI %s: %s", jti, exc)
+        expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+    else:
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=get_effective_session_minutes())
+    try:
+        users_store.revoke_token(jti, expires_at)
+    except Exception as exc:
+        logger.warning("Could not persist revoked JTI %s: %s", jti, exc)
+        raise
 
 
 def is_revoked(jti: str) -> bool:
-    with _revoked_lock:
-        return jti in _revoked_jtis
+    return users_store.is_token_revoked(jti)
 
 
 def cleanup_revoked_jtis() -> int:
-    """Remove expired JTIs from disk and memory. Returns count removed."""
-    now = datetime.now(timezone.utc)
-    with _auth_lock:
-        data = _load_auth()
-        revoked = data.get("revoked_jtis", {})
-        live = {k: v for k, v in revoked.items() if datetime.fromisoformat(v) > now}
-        removed = len(revoked) - len(live)
-        if removed:
-            data["revoked_jtis"] = live
-            _save_auth(data)
-    if removed:
-        # Sync memory: keep only JTIs still in the live set
-        with _revoked_lock:
-            _revoked_jtis.intersection_update(live.keys())
-    return removed
+    """Forget revoked tokens that have expired. Returns how many were removed."""
+    return users_store.purge_expired_tokens()

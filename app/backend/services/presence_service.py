@@ -11,23 +11,22 @@ writer concern the way a single presence-for-everyone file would have.
 
 from datetime import datetime, timezone
 
-from services.file_service import read_json, user_path, write_json
+from services.store import user_kv
 
 _STALE_AFTER_SECONDS = (
     90  # a bit looser than chat's 45s — one ping interval, not tied to a specific view
 )
 
 
-def _presence_path(user_name: str):
-    return user_path(user_name) / "presence.json"
+_KEY = "presence"
 
 
 def record_presence(user_name: str) -> None:
-    write_json(_presence_path(user_name), {"seen_at": datetime.now(timezone.utc).isoformat()})
+    user_kv.set(user_name, _KEY, {"seen_at": datetime.now(timezone.utc).isoformat()})
 
 
 def is_online(user_name: str) -> bool:
-    data = read_json(_presence_path(user_name), default={})
+    data = user_kv.get(user_name, _KEY, {})
     seen_at = data.get("seen_at")
     if not seen_at:
         return False
@@ -45,5 +44,5 @@ def last_seen_iso(user_name: str) -> str | None:
     a pre-formatted label: the frontend already has the viewer's own locale/
     timezone context, and this keeps presence_service from needing to guess
     at display formatting. None if this user has never pinged at all."""
-    data = read_json(_presence_path(user_name), default={})
+    data = user_kv.get(user_name, _KEY, {})
     return data.get("seen_at")

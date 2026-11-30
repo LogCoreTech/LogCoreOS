@@ -11,6 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import testkit
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -29,20 +31,20 @@ def test_fresh_install_installs_goals(brain):
     docs/MEMORY.md's 2026-09-04 entry."""
     assert not (brain / "_system" / "features.json").exists()
     run_pending(brain)
-    assert mod_store_service.is_installed("goals")
+    assert legacy.is_installed(brain, "goals")
 
 
 def test_upgrade_marks_goals_installed(brain):
     _seed_pre_existing_instance(brain)
     run_pending(brain)
-    assert mod_store_service.is_installed("goals")
+    assert legacy.is_installed(brain, "goals")
 
 
 def test_upgrade_converts_legacy_goal_tasks_to_real_goals(brain):
     from module_packages.goals.backend import service as goals_service
-    from services import auth_service, task_service
+    from services import task_service
 
-    auth_service.create_user("alice@example.com", "password123", "Alice")
+    testkit.legacy_user(brain, "Alice")
     _seed_pre_existing_instance(brain)
 
     # A real pre-existing type=="goal" task, written directly (bypassing the
@@ -102,9 +104,9 @@ def test_upgrade_converts_pool_goal_tasks_too(brain):
 
 
 def test_migration_is_idempotent(brain):
-    from services import auth_service, task_service
+    from services import task_service
 
-    auth_service.create_user("alice@example.com", "password123", "Alice")
+    testkit.legacy_user(brain, "Alice")
     _seed_pre_existing_instance(brain)
     legacy = task_service.add_task("Alice", {"title": "Once", "category": "Work"})
     from services.file_service import read_json, tasks_path, write_json

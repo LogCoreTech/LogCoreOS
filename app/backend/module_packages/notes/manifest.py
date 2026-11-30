@@ -81,13 +81,13 @@ def m026_backfill_notes_installed_from_existing_data(brain: Path) -> None:
     fresh instance (no `_system/features.json` yet); it runs unconditionally,
     once, on any instance, fresh or upgrading. See docs/MEMORY.md's
     2026-09-04 entry for the full rationale."""
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return
 
-    mod_store_service.mark_installed("notes", by="migration:m026")
+    legacy.mark_installed(brain, "notes", by="migration:m026")
 
 
 def _on_new_user(brain: Path, user_name: str) -> None:

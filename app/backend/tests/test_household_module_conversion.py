@@ -11,6 +11,8 @@ migration at all — a single shared block type that used to serve both
 pools couldn't be gated to either module individually once both became
 real, discoverable modules)."""
 
+import testkit
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -20,7 +22,7 @@ def test_m022_marks_household_installed_on_upgrade(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("household")
+    assert legacy.is_installed(brain, "household")
 
 
 def test_m022_noop_on_fresh_install(brain):
@@ -28,7 +30,7 @@ def test_m022_noop_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert not mod_store_service.is_installed("household")
+    assert not legacy.is_installed(brain, "household")
 
 
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):
@@ -53,6 +55,7 @@ def test_m023_renames_pool_tasks_to_household_tasks(brain):
     from services import auth_service, dashboards_service
     from services.file_service import dashboards_path, read_json, write_json
 
+    testkit.legacy_user(brain, "Alice")  # the migration reads the file-era registry
     auth_service.create_user("alice@example.com", "password123", "Alice")
 
     personal_path = dashboards_path("Alice")
@@ -107,6 +110,7 @@ def test_m023_is_idempotent(brain):
     from services import auth_service
     from services.file_service import dashboards_path, read_json, write_json
 
+    testkit.legacy_user(brain, "Alice")  # the migration reads the file-era registry
     auth_service.create_user("alice@example.com", "password123", "Alice")
     path = dashboards_path("Alice")
     write_json(

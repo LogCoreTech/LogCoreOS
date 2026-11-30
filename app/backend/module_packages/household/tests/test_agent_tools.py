@@ -25,7 +25,6 @@ def members(brain):
     auth_service.create_user("bob@example.com", "password123", "Bob Jones")
     auth_service.create_user("bonnie@example.com", "password123", "Bonnie Ray")
     yield admin
-    auth_service._revoked_jtis.clear()
 
 
 # ---------------------------------------------------------------------------

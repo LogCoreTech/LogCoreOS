@@ -35,6 +35,8 @@ def test_something():
 - `testkit.seed(table, rows)` wraps values for json/jsonb columns for you. `testkit.dump(table, order_by=, where=, params=)` returns dict rows.
 - `testkit.empty_database()` (a context manager) points the app at a brand-new database with **no schema**, for testing the schema runner itself; see `tests/test_db.py`.
 - Tests must not depend on rows from another test, and schema migrations must not insert starter rows (the cleanup would delete them after the first test).
+- **Tests of the old file migrations stay in the file world.** Those migrations read `brain/_system/auth.json` and friends, not the database, so such a test creates its accounts with `testkit.legacy_user(brain, "Alice", role="admin", ...)` (not `auth_service.create_user`), sets install state with `legacy.mark_installed(brain, id, by=...)` and asserts on the files (`legacy.is_installed(brain, id)`, `read_json(...)`). A test that needs both worlds (a migration, then a check through a service) sets both, and says so in a comment. Importer tests (`tests/test_stores.py`) write file-era fixtures, call `importer.run(brain)` and assert through the services.
+- The `brain` fixture marks locked modules installed in the database, which also writes three `module.install` audit rows: filter by action when a test counts audit entries.
 - A bare local `pytest` without the runner has no database: anything reaching it fails with "DATABASE_URL is not set".
 - Private-layer module tests (`python -m pytest /layer/modules`) do not load this `conftest.py`; a layer test that uses the database must set it up itself until that is added.
 

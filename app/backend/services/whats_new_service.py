@@ -12,13 +12,12 @@ from datetime import datetime, timedelta, timezone
 
 from config import settings
 from services import help_service, update_service
-from services.file_service import read_json, write_json
+from services.store import kv
 
 logger = logging.getLogger("logcore.whats_new")
 
 
-def _state_path():
-    return settings.brain_path / "_system" / "whats_new_state.json"
+_STATE_KEY = "whats_new_state"
 
 
 def _matching_entry(version: str) -> dict | None:
@@ -36,13 +35,13 @@ def announce_if_updated() -> dict:
     """
     try:
         running = update_service.get_installed_version()
-        state = read_json(_state_path(), default={})
+        state = kv.get(_STATE_KEY, {})
         announced = state.get("announced_version")
 
         # First run with this feature (or fresh install): set a silent baseline so we
         # don't announce the version the user is already on.
         if not announced:
-            write_json(_state_path(), {"announced_version": running, "announced_at": None})
+            kv.set(_STATE_KEY, {"announced_version": running, "announced_at": None})
             return {"announced": False, "version": running, "notified": 0, "reason": "baseline"}
 
         if not update_service._version_gt(running, announced):
@@ -79,8 +78,8 @@ def announce_if_updated() -> dict:
             except Exception:
                 logger.exception("whats-new notify failed for %s", name)
 
-        write_json(
-            _state_path(),
+        kv.set(
+            _STATE_KEY,
             {
                 "announced_version": running,
                 "announced_at": datetime.now(timezone.utc).isoformat(),
@@ -96,7 +95,7 @@ def announce_if_updated() -> dict:
 def get_banner() -> dict:
     """Banner state for the current user's session. Empty `version` once the window
     has passed or nothing has been announced yet."""
-    state = read_json(_state_path(), default={})
+    state = kv.get(_STATE_KEY, {})
     announced_at = state.get("announced_at")
     version = state.get("announced_version")
     if not announced_at or not version:

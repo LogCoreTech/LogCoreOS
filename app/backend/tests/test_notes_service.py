@@ -318,4 +318,3 @@ def test_transfer_ownership_carries_archived_flag(notes_root):
     svc.transfer_ownership(USER, "hello", "note", new_owner="Bob", by=USER)
     assert "hello" in svc.load_archived("Bob")
     assert svc.load_archived(USER) == []
-    auth_service._revoked_jtis.clear()

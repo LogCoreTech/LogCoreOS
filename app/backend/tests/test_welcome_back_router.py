@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from services.store import user_kv
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from routers.welcome_back import check
@@ -19,7 +21,6 @@ def alice(brain):
 
     user = auth_service.create_user("alice@example.com", "password123", "Alice")
     yield user
-    auth_service._revoked_jtis.clear()
 
 
 @pytest.mark.asyncio
@@ -30,10 +31,9 @@ async def test_check_show_false_before_any_ping(alice):
 
 @pytest.mark.asyncio
 async def test_check_show_true_past_threshold(alice):
-    from services.file_service import write_json
 
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
 
     result = await check(alice)
 
@@ -43,10 +43,9 @@ async def test_check_show_true_past_threshold(alice):
 
 @pytest.mark.asyncio
 async def test_check_touches_presence_so_it_does_not_immediately_refire(alice):
-    from services.file_service import write_json
 
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
 
     first = await check(alice)
     assert first["show"] is True
@@ -60,7 +59,6 @@ async def test_check_touches_presence_so_it_does_not_immediately_refire(alice):
 @pytest.mark.asyncio
 async def test_check_generates_summary_when_enabled_and_ai_configured(alice, monkeypatch):
     from services import ai_provider, task_service
-    from services.file_service import write_json
 
     monkeypatch.setattr(ai_provider, "is_ai_configured", lambda: True)
 
@@ -71,7 +69,7 @@ async def test_check_generates_summary_when_enabled_and_ai_configured(alice, mon
 
     alice["welcome_back_ai_summary_enabled"] = True
     stale = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    write_json(presence_service._presence_path("Alice"), {"seen_at": stale})
+    user_kv.set("Alice", "presence", {"seen_at": stale})
     task = task_service.add_task("Alice", {"title": "Water the plants", "category": "Home"})
     task_service.update_task("Alice", task["id"], {"status": "done"})
 

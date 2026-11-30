@@ -9,6 +9,7 @@ Mod Store router genuinely refuses to uninstall it."""
 import pytest
 from fastapi import HTTPException
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -17,14 +18,14 @@ def test_m025_marks_chat_installed_when_run_fresh(brain):
     """The brain fixture already marks every locked module installed (it
     mirrors what a real boot always does) — reset that here so this test
     isolates the migration function's own logic, not the fixture's."""
-    mod_store_service.mark_uninstalled("chat", by="tester")
-    assert not mod_store_service.is_installed("chat")
+    legacy.mark_uninstalled(brain, "chat", by="tester")
+    assert not legacy.is_installed(brain, "chat")
 
     from module_packages.chat.manifest import m025_mark_chat_installed_unconditionally
 
     m025_mark_chat_installed_unconditionally(brain)
 
-    assert mod_store_service.is_installed("chat")
+    assert legacy.is_installed(brain, "chat")
 
 
 def test_m025_has_no_existence_guard_unlike_optional_modules(brain):
@@ -33,11 +34,11 @@ def test_m025_has_no_existence_guard_unlike_optional_modules(brain):
     must install unconditionally even on a brain with no features.json at
     all — it was never optional, same as tasks' own m021."""
     assert not (brain / "_system" / "features.json").exists()
-    mod_store_service.mark_uninstalled("chat", by="tester")
+    legacy.mark_uninstalled(brain, "chat", by="tester")
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("chat")
+    assert legacy.is_installed(brain, "chat")
 
 
 def test_locked_module_boot_crash_via_real_discovery_path(monkeypatch, brain):

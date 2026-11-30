@@ -15,7 +15,6 @@ def reset_auth(brain):
     """Each test gets a fresh brain directory with no users."""
     yield
     # Clear in-memory revocation set + login-lockout state between tests
-    auth_service._revoked_jtis.clear()
     auth_service._failed_logins.clear()
 
 
@@ -172,24 +171,11 @@ def test_lock_remaining_zero_when_no_failures(brain):
 # ---------------------------------------------------------------------------
 
 
-def test_update_user_role_holds_the_lock_no_lost_updates(brain, monkeypatch):
-    """The actual bug: update_user_role()/delete_user() were the only two writers
-    of auth.json with no lock, unlike every sibling function in this file. Mirrors
-    test_file_service.py's own test_update_json_serializes_concurrent_writers_no_lost_update
-    for the identical bug class — a widened read-to-write window via a slowed
-    _save_auth, N concurrent writers each touching a DIFFERENT user's role in the
-    same shared file, and an assertion that none of the N changes got silently
-    reverted by another writer's stale full-file overwrite."""
+def test_concurrent_role_changes_all_land(brain):
+    """N writers each changing a DIFFERENT account at once: none may be lost.
+    (As one JSON file this needed a lock around every writer; each change is
+    now a single UPDATE on its own row.)"""
     import threading
-    import time
-
-    real_save = auth_service._save_auth
-
-    def slow_save(data):
-        time.sleep(0.01)
-        real_save(data)
-
-    monkeypatch.setattr(auth_service, "_save_auth", slow_save)
 
     users = [
         auth_service.create_user(f"user{i}@example.com", "password1", f"User{i}") for i in range(20)
@@ -204,24 +190,31 @@ def test_update_user_role_holds_the_lock_no_lost_updates(brain, monkeypatch):
     for t in threads:
         t.join()
 
-    reloaded = {u["id"]: u["role"] for u in auth_service._load_auth()["users"]}
+    reloaded = {u["id"]: u["role"] for u in auth_service.all_users()}
     assert all(reloaded[u["id"]] == "admin" for u in users)
 
 
-def test_delete_user_holds_the_lock_no_lost_deletes(brain, monkeypatch):
-    """Same bug class as above, for delete_user(): N concurrent deletes of N
-    different users must all land, not silently un-delete each other via a
-    stale full-file overwrite."""
+def test_concurrent_updates_to_one_account_keep_both_fields(brain):
+    """Two settings saved for the same account at the same moment must both
+    survive (the old read-change-write of the whole file could drop one)."""
     import threading
-    import time
 
-    real_save = auth_service._save_auth
+    user = auth_service.create_user("solo@example.com", "password1", "Solo")
+    fields = [{f"setting_{i}": i} for i in range(20)]
+    threads = [
+        threading.Thread(target=auth_service.update_user, args=(user["id"], f)) for f in fields
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
 
-    def slow_save(data):
-        time.sleep(0.01)
-        real_save(data)
+    stored = auth_service.get_user_by_id(user["id"])
+    assert all(stored[f"setting_{i}"] == i for i in range(20))
 
-    monkeypatch.setattr(auth_service, "_save_auth", slow_save)
+
+def test_concurrent_deletes_all_land(brain):
+    import threading
 
     users = [
         auth_service.create_user(f"user{i}@example.com", "password1", f"User{i}") for i in range(20)
@@ -233,4 +226,55 @@ def test_delete_user_holds_the_lock_no_lost_deletes(brain, monkeypatch):
     for t in threads:
         t.join()
 
-    assert auth_service._load_auth()["users"] == []
+    assert auth_service.all_users() == []
+
+
+def test_names_are_unique(brain):
+    """Two accounts with one name would share one Brain folder."""
+    auth_service.create_user("a@example.com", "password1", "Sam")
+    with pytest.raises(ValueError, match="name is already taken"):
+        auth_service.create_user("b@example.com", "password1", "Sam")
+
+
+def test_update_user_keeps_lookup_columns_in_step(brain):
+    user = auth_service.create_user("old@example.com", "password1", "Pat")
+    auth_service.update_user(user["id"], {"email": "new@example.com", "role": "admin"})
+    assert auth_service.get_user_by_email("new@example.com")["id"] == user["id"]
+    assert auth_service.get_user_by_email("old@example.com") is None
+    assert auth_service.admin_count() == 1
+
+
+def test_change_email_refuses_a_taken_address(brain):
+    auth_service.create_user("taken@example.com", "password1", "One")
+    two = auth_service.create_user("two@example.com", "password1", "Two")
+    with pytest.raises(ValueError, match="Email already in use"):
+        auth_service.change_email(two["id"], "Taken@Example.com")
+
+
+def test_revoked_token_is_remembered_and_expired_ones_are_forgotten(brain):
+    import time
+
+    auth_service.revoke_token("live-jti", exp=int(time.time()) + 3600)
+    auth_service.revoke_token("old-jti", exp=int(time.time()) - 10)
+    auth_service.revoke_token("no-exp-jti")
+    assert auth_service.is_revoked("live-jti") and auth_service.is_revoked("no-exp-jti")
+    assert auth_service.cleanup_revoked_jtis() == 1
+    assert not auth_service.is_revoked("old-jti")
+    assert auth_service.is_revoked("live-jti")
+
+
+def test_delete_user_removes_everything_stored_under_the_name(brain):
+    from services import presence_service
+
+    gone = auth_service.create_user("gone@example.com", "password1", "Gone")
+    stays = auth_service.create_user("stays@example.com", "password1", "Stays")
+    presence_service.record_presence("Gone")
+    presence_service.record_presence("Stays")
+
+    auth_service.delete_user(gone["id"])
+
+    assert presence_service.last_seen_iso("Gone") is None
+    assert presence_service.last_seen_iso("Stays") is not None
+    assert [u["id"] for u in auth_service.all_users()] == [stays["id"]]
+    with pytest.raises(ValueError, match="User not found"):
+        auth_service.delete_user(gone["id"])

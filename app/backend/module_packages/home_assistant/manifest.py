@@ -42,7 +42,7 @@ def m016_backfill_home_installed_from_ha_config(brain: Path) -> None:
     if not config_file.exists():
         return  # never connected HA — Home correctly starts uninstalled
 
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path, read_json
 
     if brain != brain_path():
@@ -52,7 +52,7 @@ def m016_backfill_home_installed_from_ha_config(brain: Path) -> None:
     if not (cfg.get("url") and cfg.get("token")):
         return  # file exists but incomplete — never actually connected
 
-    mod_store_service.mark_installed("home_assistant", by="migration:m016")
+    legacy.mark_installed(brain, "home_assistant", by="migration:m016")
 
 
 def m017_rename_home_id_to_home_assistant(brain: Path) -> None:
@@ -151,8 +151,7 @@ def m018_rename_home_favourites_block_type(brain: Path) -> None:
     is still the more robust choice regardless: it has no dependency on
     that import chain staying in this exact order, and matches how m016/
     m017 and every other data-shape migration in this file already work."""
-    from services import dashboards_service
-    from services.auth_service import list_users
+    from migrations import legacy
     from services.file_service import (
         brain_path,
         dashboard_templates_path,
@@ -178,7 +177,7 @@ def m018_rename_home_favourites_block_type(brain: Path) -> None:
         return out, changed
 
     # Every real user + pool dashboard.
-    for store_user in dashboards_service._all_stores():
+    for store_user in legacy.all_stores(brain):
         path = dashboards_path(store_user)
         data = read_json(path, default={"dashboards": []})
         file_changed = False
@@ -191,7 +190,7 @@ def m018_rename_home_favourites_block_type(brain: Path) -> None:
             write_json(path, data)
 
     # Every real user's own templates.
-    for u in list_users():
+    for u in legacy.list_users(brain):
         path = dashboard_templates_path(u["name"])
         data = read_json(path, default={"templates": []})
         file_changed = False

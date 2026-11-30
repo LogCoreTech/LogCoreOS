@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 import services.whats_new_service as wn
 from config import settings
 from services import help_service
-from services.file_service import read_json, write_json
+from services.file_service import write_json
+from services.store import kv
 
 
 def _set_version(brain, v):
@@ -33,14 +34,14 @@ def test_fresh_install_sets_baseline_silently(brain, monkeypatch):
     res = wn.announce_if_updated()
     assert res["announced"] is False and res["reason"] == "baseline"
     assert calls == []
-    state = read_json(brain / "_system" / "whats_new_state.json")
+    state = kv.get("whats_new_state")
     assert state["announced_version"] == "0.3.0"
     assert state["announced_at"] is None
 
 
 def test_version_bump_notifies_all_users_once(brain, monkeypatch):
-    write_json(
-        brain / "_system" / "whats_new_state.json",
+    kv.set(
+        "whats_new_state",
         {"announced_version": "0.2.0", "announced_at": None},
     )
     _set_version(brain, "0.3.0")
@@ -54,7 +55,7 @@ def test_version_bump_notifies_all_users_once(brain, monkeypatch):
     res = wn.announce_if_updated()
     assert res["announced"] is True and res["notified"] == 2
     assert set(calls) == {"A", "B"}
-    assert read_json(brain / "_system" / "whats_new_state.json")["announced_version"] == "0.3.0"
+    assert kv.get("whats_new_state")["announced_version"] == "0.3.0"
 
     # Second boot on the same version: no re-announce.
     res2 = wn.announce_if_updated()
@@ -63,8 +64,8 @@ def test_version_bump_notifies_all_users_once(brain, monkeypatch):
 
 
 def test_no_matching_entry_does_not_announce(brain, monkeypatch):
-    write_json(
-        brain / "_system" / "whats_new_state.json",
+    kv.set(
+        "whats_new_state",
         {"announced_version": "0.2.0", "announced_at": None},
     )
     _set_version(brain, "0.9.9")  # newer, but no authored entry for it
@@ -77,7 +78,7 @@ def test_no_matching_entry_does_not_announce(brain, monkeypatch):
     assert res["announced"] is False and res["reason"] == "no-entry"
     assert calls == []
     # baseline is left untouched so it fires once the entry is added
-    assert read_json(brain / "_system" / "whats_new_state.json")["announced_version"] == "0.2.0"
+    assert kv.get("whats_new_state")["announced_version"] == "0.2.0"
 
 
 def test_banner_within_and_after_window(brain, monkeypatch):
@@ -85,8 +86,8 @@ def test_banner_within_and_after_window(brain, monkeypatch):
     monkeypatch.setattr(settings, "whats_new_days", 5)
     now = datetime.now(timezone.utc)
 
-    write_json(
-        brain / "_system" / "whats_new_state.json",
+    kv.set(
+        "whats_new_state",
         {"announced_version": "0.3.0", "announced_at": now.isoformat()},
     )
     banner = wn.get_banner()
@@ -95,15 +96,15 @@ def test_banner_within_and_after_window(brain, monkeypatch):
 
     # Past the window → nothing to show.
     old = (now - timedelta(days=10)).isoformat()
-    write_json(
-        brain / "_system" / "whats_new_state.json",
+    kv.set(
+        "whats_new_state",
         {"announced_version": "0.3.0", "announced_at": old},
     )
     assert wn.get_banner()["version"] is None
 
     # Baseline set but never announced (announced_at None) → no banner.
-    write_json(
-        brain / "_system" / "whats_new_state.json",
+    kv.set(
+        "whats_new_state",
         {"announced_version": "0.3.0", "announced_at": None},
     )
     assert wn.get_banner()["version"] is None
@@ -112,8 +113,8 @@ def test_banner_within_and_after_window(brain, monkeypatch):
 def test_late_version_stamp_announces_on_recheck(brain, monkeypatch):
     """The update.sh race: at boot the stamp still shows the old version (silent),
     then update.sh writes the new one — the scheduler re-check must announce."""
-    write_json(
-        brain / "_system" / "whats_new_state.json",
+    kv.set(
+        "whats_new_state",
         {"announced_version": "0.3.0", "announced_at": None},
     )
     _set_version(brain, "0.3.0")  # boot happens before update.sh stamps

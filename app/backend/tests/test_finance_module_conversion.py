@@ -29,6 +29,7 @@ research pass:
    documented, pre-existing suite-wide limitation noted in every prior
    conversion's own router test file)."""
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -38,7 +39,7 @@ def test_m030_marks_finance_installed_on_upgrade(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("finance")
+    assert legacy.is_installed(brain, "finance")
 
 
 def test_m030_noop_on_fresh_install(brain):
@@ -46,7 +47,7 @@ def test_m030_noop_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert not mod_store_service.is_installed("finance")
+    assert not legacy.is_installed(brain, "finance")
 
 
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):

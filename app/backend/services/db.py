@@ -100,7 +100,7 @@ def pool() -> ConnectionPool:
             min_size=1,
             max_size=settings.database_pool_size,
             timeout=30,
-            kwargs={"row_factory": dict_row},
+            kwargs={"row_factory": dict_row, "options": "-c timezone=UTC"},
             open=True,
             name="logcore",
         )

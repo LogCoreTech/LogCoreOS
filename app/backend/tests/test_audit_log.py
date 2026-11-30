@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import testkit
 from routers.auth import UpdateRoleRequest, admin_delete_user, admin_get_audit_log
 from routers.auth.admin_users import ModuleAccessRequest, update_user_modules
 from services import audit_log, auth_service, mod_store_service
@@ -45,15 +46,18 @@ def test_list_entries_respects_limit(brain):
     assert [e["target"] for e in top5] == ["user-4", "user-3", "user-2", "user-1", "user-0"]
 
 
-def test_entries_cap_keeps_only_the_most_recent(brain, monkeypatch):
-    monkeypatch.setattr(audit_log, "_ENTRIES_CAP", 3)
+def test_nothing_is_trimmed_and_the_list_is_capped(brain, monkeypatch):
+    """The trail keeps every entry (it was capped at 500 as a JSON file); only
+    what one call returns is limited."""
+    monkeypatch.setattr(audit_log, "_LIST_CAP", 3)
     for i in range(5):
         audit_log.record(_ADMIN, "user.role_change", f"user-{i}")
 
     entries = audit_log.list_entries(limit=100)
 
-    assert len(entries) == 3
     assert [e["target"] for e in entries] == ["user-4", "user-3", "user-2"]
+    kept = testkit.dump("audit_log", where="action = %s", params=("user.role_change",))
+    assert len(kept) == 5
 
 
 def test_admin_delete_user_writes_an_audit_entry(brain):

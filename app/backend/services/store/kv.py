@@ -1,10 +1,13 @@
-"""Small named settings and state (one JSON value per key).
+"""Small named settings and state for the whole instance (one JSON value per key).
 
 Replaces the one-file-per-setting JSON under brain/_system/ for values that
-are records, not box config or secrets (those stay files).
+are records, not box config or secrets (those stay files). The functions
+mirror file_service's read_json / write_json / update_json so a service moves
+over line for line.
 """
 
-from typing import Any
+import copy
+from typing import Any, Callable
 
 from services import db
 
@@ -13,10 +16,12 @@ _MISSING = object()
 
 def get(key: str, default: Any = None) -> Any:
     row = db.fetch_one("SELECT value FROM kv WHERE key = %s", (key,))
-    return default if row is None else row["value"]
+    if row is None or row["value"] is None:
+        return copy.deepcopy(default)
+    return row["value"]
 
 
-def set(key: str, value: Any) -> None:  # noqa: A001 — mirrors dict.get/set naming
+def set(key: str, value: Any) -> None:  # noqa: A001 — reads as kv.set(...)
     db.execute(
         """
         INSERT INTO kv (key, value) VALUES (%s, %s)
@@ -30,20 +35,22 @@ def delete(key: str) -> bool:
     return db.execute("DELETE FROM kv WHERE key = %s", (key,)) > 0
 
 
-def update(key: str, fn, default: Any = _MISSING) -> Any:
-    """Read-modify-write one key under a row lock: `fn(old) -> new`. Returns
-    the new value. `default` is what `fn` receives when the key is new."""
+def update(key: str, mutate: Callable[[Any], Any], default: Any = _MISSING) -> Any:
+    """Read-modify-write one key under a row lock, so two writers can't lose
+    each other's change. `mutate(current)` gets the stored value (or a copy of
+    `default` when the key is new) and returns the value to store, which is
+    also returned here."""
     with db.transaction():
-        # Take the lock even when the row doesn't exist yet.
+        # Create the row first so there is something to lock.
         db.execute(
             "INSERT INTO kv (key, value) VALUES (%s, 'null'::jsonb) ON CONFLICT (key) DO NOTHING",
             (key,),
         )
         row = db.fetch_one("SELECT value FROM kv WHERE key = %s FOR UPDATE", (key,))
-        old = row["value"] if row else None
-        if old is None and default is not _MISSING:
-            old = default
-        new = fn(old)
+        current = row["value"] if row else None
+        if current is None and default is not _MISSING:
+            current = copy.deepcopy(default)
+        new = mutate(current)
         db.execute(
             "UPDATE kv SET value = %s, updated_at = now() WHERE key = %s",
             (db.Jsonb(new), key),

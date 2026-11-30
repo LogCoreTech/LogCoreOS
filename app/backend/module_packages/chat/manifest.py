@@ -53,13 +53,13 @@ def m025_mark_chat_installed_unconditionally(brain: Path) -> None:
     visibility — unlike HA's is_configured(), which gated 8 endpoints AND
     filtered _get_tools()'s output. Chat's own module gate has always been
     unconditional; this migration just makes that fact durable."""
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return  # test/alternate brain root — mod_store_service always reads the live one
 
-    mod_store_service.mark_installed("chat", by="migration:m025")
+    legacy.mark_installed(brain, "chat", by="migration:m025")
 
 
 MODULE = ModuleManifest(

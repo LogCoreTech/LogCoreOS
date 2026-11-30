@@ -15,11 +15,9 @@ AI call.
 
 import threading
 from datetime import date, timedelta
-from pathlib import Path
 
-from config import settings
 from services.auth_service import today_for_user
-from services.file_service import read_json, write_json
+from services.store import kv
 
 _usage_lock = threading.Lock()
 
@@ -31,19 +29,18 @@ _DEFAULT_DEFAULTS = {
 }
 
 
-def _path() -> Path:
-    return settings.brain_path / "_system" / "ai_usage.json"
+_KEY = "ai_usage"
 
 
 def _load() -> dict:
-    data = read_json(_path(), default={})
+    data = kv.get(_KEY, {})
     data.setdefault("defaults", dict(_DEFAULT_DEFAULTS))
     data.setdefault("users", {})
     return data
 
 
 def _save(data: dict) -> None:
-    write_json(_path(), data)
+    kv.set(_KEY, data)
 
 
 def _new_user() -> dict:

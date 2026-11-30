@@ -228,13 +228,13 @@ def m030_backfill_finance_installed_from_existing_data(brain: Path) -> None:
     if not features_file.exists():
         return
 
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return
 
-    mod_store_service.mark_installed("finance", by="migration:m030")
+    legacy.mark_installed(brain, "finance", by="migration:m030")
 
 
 def _on_new_user(brain: Path, user_name: str) -> None:

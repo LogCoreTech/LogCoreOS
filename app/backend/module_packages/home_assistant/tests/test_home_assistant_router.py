@@ -64,7 +64,6 @@ def users(brain):
     alice = auth_service.create_user("alice@example.com", "password123", "Alice", role="admin")
     bob = auth_service.create_user("bob@example.com", "password123", "Bob")
     yield {"alice": alice, "bob": bob}
-    auth_service._revoked_jtis.clear()
 
 
 # ── Gates on GET /status and POST /config ──────────────────────────────────

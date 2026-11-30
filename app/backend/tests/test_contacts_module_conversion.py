@@ -29,6 +29,7 @@ pass:
    require_module), matching GET/PATCH /contacts/me's own precedent —
    confirmed here too, as a "stays working" assertion, not a gap."""
 
+from migrations import legacy
 from migrations.runner import run_pending
 from services import mod_store_service
 
@@ -38,7 +39,7 @@ def test_m029_marks_contacts_installed_on_upgrade(brain):
 
     run_pending(brain)
 
-    assert mod_store_service.is_installed("contacts")
+    assert legacy.is_installed(brain, "contacts")
 
 
 def test_m029_noop_on_fresh_install(brain):
@@ -46,7 +47,7 @@ def test_m029_noop_on_fresh_install(brain):
 
     run_pending(brain)
 
-    assert not mod_store_service.is_installed("contacts")
+    assert not legacy.is_installed(brain, "contacts")
 
 
 def test_install_uninstall_reinstall_round_trip_preserves_data(brain):

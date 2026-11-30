@@ -95,13 +95,13 @@ def m022_backfill_household_installed_from_existing_data(brain: Path) -> None:
     if not features_file.exists():
         return
 
-    from services import mod_store_service
+    from migrations import legacy
     from services.file_service import brain_path
 
     if brain != brain_path():
         return
 
-    mod_store_service.mark_installed("household", by="migration:m022")
+    legacy.mark_installed(brain, "household", by="migration:m022")
 
 
 def m023_rename_pool_tasks_block_type(brain: Path) -> None:
@@ -121,8 +121,7 @@ def m023_rename_pool_tasks_block_type(brain: Path) -> None:
     home_assistant's own m018 block-type-rename migration, which this
     mirrors almost exactly, just workspace-aware instead of a flat 1:1
     rename."""
-    from services import dashboards_service
-    from services.auth_service import list_users
+    from migrations import legacy
     from services.file_service import (
         brain_path,
         dashboard_templates_path,
@@ -149,7 +148,7 @@ def m023_rename_pool_tasks_block_type(brain: Path) -> None:
         return out, changed
 
     # Every real user + the household pool's dashboards.
-    for store_user in dashboards_service._all_stores():
+    for store_user in legacy.all_stores(brain):
         new_type = NEW_TYPE
         path = dashboards_path(store_user)
         data = read_json(path, default={"dashboards": []})
@@ -167,7 +166,7 @@ def m023_rename_pool_tasks_block_type(brain: Path) -> None:
     # becomes household_tasks; there's no business-workspace equivalent
     # store to consider here (templates belong to the user, not a
     # workspace).
-    for u in list_users():
+    for u in legacy.list_users(brain):
         path = dashboard_templates_path(u["name"])
         data = read_json(path, default={"templates": []})
         file_changed = False

@@ -1,6 +1,7 @@
 """Family rework cleanup migrations (docs/FAMILY-REWORK-PLAN.md): each removed
 module's saved references are tidied, and nobody's own data folder is touched."""
 
+from migrations import legacy
 from migrations.runner import m037_remove_automations
 from services import mod_store_service
 from services.file_service import read_json, write_json
@@ -107,7 +108,7 @@ def test_m037_tidies_references_and_keeps_user_data(brain):
 
     assert not (system / "automations_config.json").exists()
     assert not (system / "n8n_config.json").exists()
-    assert not mod_store_service.is_installed("automations")
+    assert not legacy.is_installed(brain, "automations")
     # A person's own old workflow records stay on disk.
     assert read_json(brain / "USERS" / "Pat" / "Automations" / "workflows.json") == [{"id": "w1"}]
 
@@ -194,7 +195,7 @@ def test_m038_tidies_asset_references_and_keeps_asset_data(brain):
     write_json(system / "assets_share_index.json", {"x": 1})
     write_json(system / "asset_templates.json", {"templates": [{"id": "t"}]})
     write_json(brain / "USERS" / "Pat" / "Assets" / "assets.json", {"assets": [{"id": "x"}]})
-    mod_store_service.mark_installed("assets", by="test")
+    legacy.mark_installed(brain, "assets", by="test")
 
     m038_remove_assets(brain)
 
@@ -220,7 +221,7 @@ def test_m038_tidies_asset_references_and_keeps_asset_data(brain):
     assert n2["status"] == "pending" and n2["action"] == {"type": "finance_share"}
 
     assert not (system / "assets_share_index.json").exists()
-    assert not mod_store_service.is_installed("assets")
+    assert not legacy.is_installed(brain, "assets")
     # A person's assets and the instance's templates stay on disk.
     assert read_json(brain / "USERS" / "Pat" / "Assets" / "assets.json") == {
         "assets": [{"id": "x"}]
@@ -238,7 +239,8 @@ def test_m039_keeps_everyones_access_the_same(brain):
     from services import features_service
 
     for module_id in ("finance", "contacts", "notes", "journal", "calendar", "household", "goals"):
-        mod_store_service.mark_installed(module_id, by="test")
+        legacy.mark_installed(brain, module_id, by="test")  # what the migration reads
+        mod_store_service.mark_installed(module_id, by="test")  # what the app reads
     all_ids = set(features_service.all_module_ids())
 
     system = brain / "_system"

@@ -42,11 +42,12 @@ from config import settings
 from services import net_safety
 from services.file_service import brain_path, read_json, write_json
 from services.hosting_service import effective_domain_url
+from services.store import user_kv
 
 logger = logging.getLogger("logcore.push")
 
 _VAPID_PATH = lambda: brain_path() / "_system" / "vapid_keys.json"
-_SUB_PATH = lambda name: brain_path() / "USERS" / name / "push_subscription.json"
+_SUB_KEY = "push_subscriptions"
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -120,7 +121,7 @@ def get_vapid_public_key() -> str:
 
 
 def get_subscriptions(user_name: str) -> list[dict]:
-    data = read_json(_SUB_PATH(user_name), default=[])
+    data = user_kv.get(user_name, _SUB_KEY, [])
     if isinstance(data, dict):
         return [data] if data.get("endpoint") else []
     return [s for s in data if s.get("endpoint")]
@@ -175,22 +176,20 @@ def save_subscription(user_name: str, subscription: dict, label: str | None = No
             "created_at": (prior or {}).get("created_at") or datetime.now(timezone.utc).isoformat(),
         }
     )
-    write_json(_SUB_PATH(user_name), subs)
+    user_kv.set(user_name, _SUB_KEY, subs)
 
 
 def delete_subscription(user_name: str, endpoint: str | None = None) -> None:
     """Remove one device's subscription by endpoint, or every subscription for
     this user if endpoint is None (e.g. on account deletion)."""
-    path = _SUB_PATH(user_name)
     if endpoint is None:
-        if path.exists():
-            path.unlink()
+        user_kv.delete(user_name, _SUB_KEY)
         return
     remaining = [s for s in get_subscriptions(user_name) if s.get("endpoint") != endpoint]
     if remaining:
-        write_json(path, remaining)
-    elif path.exists():
-        path.unlink()
+        user_kv.set(user_name, _SUB_KEY, remaining)
+    else:
+        user_kv.delete(user_name, _SUB_KEY)
 
 
 def _device_id(endpoint: str) -> str:

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
 
+import testkit
 from services import auth_service, contacts_service
 from services import dashboard_templates_service as tmpl_svc
 from services import dashboards_service as svc
@@ -23,7 +24,6 @@ def users(brain):
     alice = auth_service.create_user("alice@example.com", "password123", "Alice", role="admin")
     bob = auth_service.create_user("bob@example.com", "password123", "Bob")
     yield {"alice": alice, "bob": bob}
-    auth_service._revoked_jtis.clear()
 
 
 def test_create_and_list(users):
@@ -197,6 +197,8 @@ def test_viewer_scope_default_always_succeeds_without_toggle(users):
 
 
 def test_m011_rescales_existing_dashboard_grid_units(users, brain):
+    for _name in ("Alice", "Bob"):  # the migration reads the file-era registry
+        testkit.legacy_user(brain, _name)
     from migrations.runner import m011_rescale_dashboard_grid_units
 
     d = svc.create_dashboard("Alice", "Alice", "Old Board")
@@ -230,6 +232,8 @@ def test_m011_rescales_existing_dashboard_grid_units(users, brain):
 
 
 def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
+    for _name in ("Alice", "Bob"):  # the migration reads the file-era registry
+        testkit.legacy_user(brain, _name)
     from migrations.runner import m012_rescale_dashboard_mobile_grid_units
 
     d = svc.create_dashboard("Alice", "Alice", "Board")

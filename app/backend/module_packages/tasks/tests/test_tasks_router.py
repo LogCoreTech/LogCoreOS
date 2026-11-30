@@ -29,7 +29,6 @@ def users(brain):
 
     alice = auth_service.create_user("alice@example.com", "password123", "Alice", role="admin")
     yield {"alice": alice}
-    auth_service._revoked_jtis.clear()
 
 
 def _make(title="Task", category="Work"):
