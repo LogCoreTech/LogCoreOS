@@ -116,3 +116,14 @@ def test_routes_pass_on_the_rules(family):
     with pytest.raises(HTTPException) as exc:
         add_profile_note(grandma["id"], ProfileNote(text="x"), current_user=family["kid"])
     assert exc.value.status_code == 403
+
+
+def test_a_note_without_a_date_takes_the_writers_own_day(family, monkeypatch):
+    from datetime import date
+
+    from services import auth_service
+
+    monkeypatch.setattr(auth_service, "today_for_user", lambda name: date(2026, 1, 9))
+    grandma = contacts_service.create_contact("_household", {"name": "Grandma"}, "Mom")
+    page = profiles_service.add_note(family["mom"], grandma["id"], "Called")
+    assert page["content"].endswith("- 2026-01-09: Called\n")

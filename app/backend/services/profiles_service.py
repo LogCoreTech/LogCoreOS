@@ -139,7 +139,12 @@ def add_note(user: dict, contact_id: str, text: str, when: str | None = None) ->
     text = " ".join((text or "").split())[:_MAX_NOTE]
     if not text:
         raise ValueError("The note is empty.")
-    when = when or date.today().isoformat()
+    if not when:
+        # The writer's own day, not the server's: a note added at 9 pm in
+        # Chicago is still today there, though the server is already on tomorrow (UTC).
+        from services.auth_service import today_for_user
+
+        when = today_for_user(user["name"]).isoformat()
     date.fromisoformat(when)
     store, contact, access = _locate(user, contact_id)
     if not _can_write(user, contact, access):
