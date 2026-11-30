@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import pytest
 
 from services import auth_service
-from services.file_service import read_json, tasks_path, write_json
 from services.recurring_service import process_user
+from services.store.tasks import TASKS
 
 REC_USER = "RecurringUser"
 DAILY_RULE = {"freq": "daily", "interval": 1}
@@ -22,7 +22,7 @@ DAILY_RULE = {"freq": "daily", "interval": 1}
 def _seed_recurring(brain, tasks: list[dict]) -> None:
     user_dir = brain / "USERS" / REC_USER / "Tasks"
     user_dir.mkdir(parents=True, exist_ok=True)
-    write_json(tasks_path(REC_USER), {"tasks": tasks})
+    TASKS.write(REC_USER, {"tasks": tasks})
 
 
 def _task_row(
@@ -65,7 +65,7 @@ def test_process_user_advances_task_completed_yesterday(rec_brain):
     )
     result = process_user(REC_USER)
     assert result["advanced"] == 1
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     assert tasks[0]["status"] == "pending"
     assert tasks[0]["due_date"] > yesterday
 
@@ -81,7 +81,7 @@ def test_process_user_leaves_task_completed_today(rec_brain):
     )
     result = process_user(REC_USER)
     assert result["advanced"] == 0
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     assert tasks[0]["status"] == "done"
 
 
@@ -95,7 +95,7 @@ def test_process_user_breaks_streak_on_missed_task(rec_brain):
     )
     result = process_user(REC_USER)
     assert result["broken_streaks"] == 1
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     assert tasks[0]["streak_count"] == 0
 
 
@@ -112,7 +112,7 @@ def test_process_user_missed_daily_task_advances_to_today_not_tomorrow(rec_brain
         ],
     )
     process_user(REC_USER)
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     assert tasks[0]["due_date"] == today.isoformat()
 
 
@@ -134,7 +134,7 @@ def test_process_user_missed_weekly_task_on_its_own_weekday_lands_today(rec_brai
         ],
     )
     process_user(REC_USER)
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     assert tasks[0]["due_date"] == today.isoformat()
 
 
@@ -147,7 +147,7 @@ def test_process_user_logs_missed_occurrence(rec_brain):
         ],
     )
     process_user(REC_USER)
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     log = tasks[0]["completion_log"]
     assert {"date": past_due, "status": "missed"} in log
 
@@ -170,7 +170,7 @@ def test_process_user_missed_log_entry_deduped_on_repeat_run(rec_brain):
         ],
     )
     process_user(REC_USER)
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     matches = [e for e in tasks[0]["completion_log"] if e["date"] == past_due]
     assert len(matches) == 1
 
@@ -196,7 +196,7 @@ def test_process_user_backfills_missing_due_date(rec_brain):
         ],
     )
     process_user(REC_USER)
-    tasks = read_json(tasks_path(REC_USER))["tasks"]
+    tasks = TASKS.read(REC_USER)["tasks"]
     today = auth_service.today_for_user(REC_USER).isoformat()
     assert tasks[0]["due_date"] == today
 
@@ -204,8 +204,8 @@ def test_process_user_backfills_missing_due_date(rec_brain):
 def test_process_user_ignores_non_recurring_tasks(rec_brain):
     user_dir = rec_brain / "USERS" / REC_USER / "Tasks"
     user_dir.mkdir(parents=True, exist_ok=True)
-    write_json(
-        tasks_path(REC_USER),
+    TASKS.write(
+        REC_USER,
         {
             "tasks": [
                 {
@@ -252,7 +252,7 @@ def test_process_user_skips_malformed_task_without_aborting_others(rec_brain):
     )
     result = process_user(REC_USER)
     assert result["advanced"] == 1  # the valid task still processed
-    tasks = {t["id"]: t for t in read_json(tasks_path(REC_USER))["tasks"]}
+    tasks = {t["id"]: t for t in TASKS.read(REC_USER)["tasks"]}
     assert tasks["Valid"]["status"] == "pending"
     # The broken task is left untouched, not crashed on.
     assert tasks["Broken"]["due_date"] == "2020-01-01"

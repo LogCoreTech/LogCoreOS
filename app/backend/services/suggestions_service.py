@@ -7,7 +7,8 @@ from typing import Any
 
 from config import settings
 from services.auth_service import get_user_by_name, today_for_user
-from services.file_service import history_path, read_json, tasks_path, user_path, write_json
+from services.file_service import read_json, user_path, write_json
+from services.store.tasks import HISTORY, TASKS
 
 logger = logging.getLogger("logcore.suggestions")
 
@@ -265,7 +266,7 @@ def _run_daily_digest(user_name: str, cfg: dict) -> dict:
 
 def _run_overdue_alert(user_name: str, cfg: dict) -> dict:
     today_iso = today_for_user(user_name).isoformat()
-    data = read_json(tasks_path(user_name), default={"tasks": []})
+    data = TASKS.read(user_name)
     overdue = [
         t
         for t in data.get("tasks", [])
@@ -281,10 +282,9 @@ def _run_overdue_alert(user_name: str, cfg: dict) -> dict:
 
 def _run_weekly_review(user_name: str, cfg: dict) -> dict:
     week_ago = (today_for_user(user_name) - timedelta(days=7)).isoformat()
-    hpath = history_path(user_name)
-    if not hpath.exists():
+    history = HISTORY.items(user_name)
+    if not history:
         return {"ok": False, "reason": "no history"}
-    history = read_json(hpath, default={"tasks": []}).get("tasks", [])
     this_week = [t for t in history if (t.get("completed_at") or "") >= week_ago]
     if not this_week:
         return {"ok": False, "reason": "no completed tasks this week"}
@@ -311,7 +311,7 @@ def _run_this_week_digest(user_name: str, cfg: dict) -> dict:
     from services.events_service import list_events
 
     week_ago = (today_for_user(user_name) - timedelta(days=7)).isoformat()
-    history = read_json(history_path(user_name), default={"tasks": []}).get("tasks", [])
+    history = HISTORY.read(user_name).get("tasks", [])
     completed = [t for t in history if (t.get("completed_at") or "") >= week_ago]
 
     today_iso = today_for_user(user_name).isoformat()

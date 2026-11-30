@@ -5,15 +5,8 @@ services/task_service.py's append_log_entry for the log's shared dedup+cap logic
 import logging
 
 from services.auth_service import today_for_user
-from services.file_service import (
-    brain_path,
-    history_path,
-    read_json,
-    tasks_path,
-    update_json,
-    write_json,
-)
 from services.recurrence_engine import first_occurrence_on_or_after, next_occurrence
+from services.store.tasks import HISTORY, TASKS
 from services.task_service import append_log_entry
 
 logger = logging.getLogger(__name__)
@@ -29,7 +22,6 @@ def process_user(user_name: str) -> dict:
     write itself, not the read that preceded it) even though the interactive
     side was already safe."""
     today = today_for_user(user_name).isoformat()
-    path = tasks_path(user_name)
     advanced = 0
     broken = 0
 
@@ -45,9 +37,7 @@ def process_user(user_name: str) -> dict:
             if completed_date and completed_date < today:
                 tasks_to_archive.append(t)
         if tasks_to_archive:
-            hist = read_json(history_path(user_name), default={"tasks": []})
-            hist["tasks"].extend(tasks_to_archive)
-            write_json(history_path(user_name), hist)
+            HISTORY.rows.extend(user_name, tasks_to_archive)
             archive_ids = {t["id"] for t in tasks_to_archive}
             data["tasks"] = [t for t in data["tasks"] if t["id"] not in archive_ids]
 
@@ -103,17 +93,15 @@ def process_user(user_name: str) -> dict:
 
         return data
 
-    update_json(path, _process, default={"tasks": []})
+    TASKS.update(user_name, _process)
     return {"user": user_name, "advanced": advanced, "broken_streaks": broken}
 
 
 def process_all_users() -> list[dict]:
-    users_dir = brain_path() / "USERS"
+    from services.auth_service import list_users
+
     results = []
-    for user_dir in users_dir.iterdir():
-        if user_dir.name.startswith("_") or not user_dir.is_dir():
-            continue
-        tp = tasks_path(user_dir.name)
-        if tp.exists():
-            results.append(process_user(user_dir.name))
+    for user in list_users():
+        if TASKS.exists(user["name"]):
+            results.append(process_user(user["name"]))
     return results

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 import pytest
 
 from module_packages.goals.backend import service as goals_service
+from services.store.tasks import TASKS
 
 USER = "Alice"
 
@@ -482,7 +483,7 @@ def test_recurring_task_default_missing_field_still_counts(user, brain):
                 t.pop("counts_toward_goal", None)
         return data
 
-    file_service.update_json(file_service.tasks_path(USER), _strip, default={"tasks": []})
+    TASKS.update(USER, _strip)
 
     goals = goals_service.list_goals(USER)
     root_fresh = next(g for g in goals if g["id"] == root["id"])

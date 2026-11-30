@@ -8,7 +8,7 @@ from routers._event_models import EventCreate, EventUpdate
 from routers._task_models import TaskCreateBase, TaskUpdateBase
 from routers.auth import require_module, require_pool_edit
 from services import auth_service, events_service, task_service
-from services.file_service import events_path, tasks_path, write_json
+from services.file_service import events_path, write_json
 from services.rate_limiter import rate_limit
 
 _require_household = require_module("household")
@@ -29,11 +29,8 @@ def _ensure_household_events() -> None:
 
 
 def _ensure_household() -> None:
-    """Create the household Tasks dir if it doesn't exist yet."""
-    path = tasks_path(_HOUSEHOLD)
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_json(path, {"tasks": []})
+    """The household task list needs no set-up now that tasks are database
+    rows (this used to create an empty tasks file for the pool)."""
 
 
 class SharedTaskCreate(TaskCreateBase):

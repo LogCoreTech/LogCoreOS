@@ -6,6 +6,8 @@ from services.auth_service import today_for_user
 from services.file_service import read_json, user_path, write_json
 from services.profile_service import get_priority_order
 from services.rate_limiter import rate_limit
+from services.store import user_kv
+from services.store.tasks import DAILY_OVERRIDE_KEY
 
 router = APIRouter()
 _write_limit = rate_limit(10, 60)
@@ -15,9 +17,8 @@ _write_limit = rate_limit(10, 60)
 def get_priorities(current_user: dict = Depends(get_current_user)):
     name = current_user["name"]
     # Daily override is personal-only (a per-day focus choice)
-    override_file = user_path(name) / "Tasks" / "daily_override.json"
-    if override_file.exists():
-        data = read_json(override_file, default={})
+    data = user_kv.get(name, DAILY_OVERRIDE_KEY, {})
+    if data:
         today = today_for_user(name).isoformat()
         if data.get("date") == today and data.get("order"):
             return {"order": data["order"]}
@@ -31,9 +32,8 @@ class OverrideRequest(BaseModel):
 @router.post("/override")
 def save_override(req: OverrideRequest, current_user: dict = Depends(get_current_user)):
     name = current_user["name"]
-    override_file = user_path(name) / "Tasks" / "daily_override.json"
     today = today_for_user(name).isoformat()
-    write_json(override_file, {"order": req.order, "date": today})
+    user_kv.set(name, DAILY_OVERRIDE_KEY, {"order": req.order, "date": today})
     return {"ok": True}
 
 

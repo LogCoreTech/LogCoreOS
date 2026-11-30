@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import pytest
 
 from services import auth_service, task_service, trash_service
-from services.file_service import read_json, tasks_path
+from services.file_service import read_json
+from services.store.tasks import TASKS
 
 USER = "TestUser"
 
@@ -104,7 +105,7 @@ def test_restore_conflict_raises_value_error(user_brain):
 
     from services.file_service import update_json
 
-    update_json(tasks_path(USER), _readd, default={"tasks": []})
+    TASKS.update(USER, _readd)
 
     with pytest.raises(ValueError):
         trash_service.restore(store_user=USER, entry_id=entry_id, actor=USER)

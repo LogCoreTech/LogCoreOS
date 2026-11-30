@@ -121,10 +121,64 @@ def _import_accounts(brain: Path) -> dict[str, int]:
     return {"users": len(auth["users"]), "revoked_tokens": revoked, "push_devices": devices}
 
 
+def _stores(brain: Path) -> list[str]:
+    """Whose record files to import: every account plus the household pool.
+    Other folders under USERS/ (`_template`, the long-removed `_team`) and a
+    folder with no account are left on disk and not imported."""
+    return legacy.all_stores(brain)
+
+
+def _records(path: Path, key: str, label: str, counts: dict[str, int]) -> list[dict]:
+    """The record list inside a `{key: [...]}` file, made safe to store: only
+    objects, and only the first of any records sharing an id (a later twin
+    was unreachable in the app anyway). What was dropped is counted."""
+    data = read_json(path, default={})
+    raw = data.get(key, []) if isinstance(data, dict) else []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            counts["skipped_not_a_record"] = counts.get("skipped_not_a_record", 0) + 1
+            continue
+        item_id = item.get("id")
+        if item_id not in (None, ""):
+            if str(item_id) in seen:
+                counts["skipped_duplicate_id"] = counts.get("skipped_duplicate_id", 0) + 1
+                logger.warning("import %s: second record with id %r skipped", label, item_id)
+                continue
+            seen.add(str(item_id))
+        out.append(item)
+    return out
+
+
+def _import_tasks(brain: Path) -> dict[str, int]:
+    from services.store.tasks import DAILY_OVERRIDE_KEY, HISTORY, TASKS
+
+    counts = {"tasks": 0, "history": 0, "daily_overrides": 0}
+    for store in _stores(brain):
+        folder = brain / "USERS" / store / "Tasks"
+        tasks = _records(folder / "tasks.json", "tasks", f"{store} tasks", counts)
+        if tasks:
+            TASKS.write(store, {"tasks": tasks})
+            counts["tasks"] += len(tasks)
+        # History is kept by position, so duplicates and missing ids are fine there.
+        history = read_json(folder / "tasks_history.json", default={}).get("tasks", [])
+        history = [t for t in history if isinstance(t, dict)]
+        if history:
+            HISTORY.write(store, {"tasks": history})
+            counts["history"] += len(history)
+        override = read_json(folder / "daily_override.json", default=None)
+        if isinstance(override, dict) and override:
+            user_kv.set(store, DAILY_OVERRIDE_KEY, override)
+            counts["daily_overrides"] += 1
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
     ("accounts", _import_accounts),
+    ("tasks", _import_tasks),
 ]
 
 

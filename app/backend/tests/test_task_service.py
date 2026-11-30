@@ -10,8 +10,8 @@ from datetime import datetime, timedelta
 import pytest
 
 from services import auth_service, task_service
-from services.file_service import read_json, tasks_path, write_json
 from services.recurring_service import process_user
+from services.store.tasks import TASKS
 
 USER = "TestUser"
 
@@ -56,12 +56,12 @@ def test_list_tasks_returns_added(user_brain):
 
 def _backdate_completed(task_id: str, days: int = 1) -> None:
     """Rewind a done task's completed_at so the nightly archiver treats it as yesterday's."""
-    data = read_json(tasks_path(USER))
+    data = TASKS.read(USER)
     for t in data["tasks"]:
         if t["id"] == task_id:
             done_at = datetime.fromisoformat(t["completed_at"]) - timedelta(days=days)
             t["completed_at"] = done_at.isoformat()
-    write_json(tasks_path(USER), data)
+    TASKS.write(USER, data)
 
 
 def test_mark_task_done_stays_active_until_nightly_archive(user_brain):

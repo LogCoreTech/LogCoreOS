@@ -4,8 +4,8 @@ from datetime import timedelta
 from typing import Any
 
 from services.auth_service import today_for_user
-from services.file_service import read_json, tasks_path
 from services.profile_service import get_priority_order
+from services.store.tasks import TASKS
 
 
 def score_task(task: dict, category_order: list[str], today_str: str) -> int:
@@ -64,7 +64,7 @@ def sort_tasks(
 
 def get_top3(user_name: str, sort_mode: str = "priority") -> list[dict[str, Any]]:
     """Return the top 3 pending tasks, ordered by sort_mode (priority/date/alpha)."""
-    tasks_data = read_json(tasks_path(user_name), default={"tasks": []})
+    tasks_data = TASKS.read(user_name)
     order = get_priority_order(user_name)
     today_str = today_for_user(user_name).isoformat()
     pending = _pending(tasks_data.get("tasks", []))
@@ -73,7 +73,7 @@ def get_top3(user_name: str, sort_mode: str = "priority") -> list[dict[str, Any]
 
 def get_all_scored(user_name: str) -> list[dict[str, Any]]:
     """Return all pending tasks sorted by score descending."""
-    tasks_data = read_json(tasks_path(user_name), default={"tasks": []})
+    tasks_data = TASKS.read(user_name)
     order = get_priority_order(user_name)
     today_str = today_for_user(user_name).isoformat()
     pending = _pending(tasks_data.get("tasks", []))

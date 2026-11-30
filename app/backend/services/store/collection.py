@@ -33,10 +33,23 @@ _registry: list["Collection"] = []
 
 
 class Collection:
-    def __init__(self, table: str) -> None:
+    """`keyed=False` is for append-style logs whose entries have no stable,
+    unique id (a task can be archived twice): rows are then identified by
+    their position only."""
+
+    def __init__(self, table: str, keyed: bool = True) -> None:
         self.table = table
+        self.keyed = keyed
         self._t = sql.Identifier(table)
         _registry.append(self)
+
+    def _row_key(self, pos: int, item: dict[str, Any]) -> str:
+        """The row's id column. A record without an "id" (or any record in an
+        unkeyed collection) is stored under its position; the "#" keeps that
+        from ever colliding with a real id."""
+        if self.keyed and item.get("id") not in (None, ""):
+            return str(item["id"])
+        return f"#{pos:09d}"
 
     # -- reading -------------------------------------------------------------
 
@@ -80,31 +93,31 @@ class Collection:
         )
 
     def _write_diff(self, conn, owner: str, old: list[dict], new: list[dict]) -> None:
-        before = {str(item["id"]): (pos, item) for pos, item in enumerate(old)}
+        before = {self._row_key(pos, item): (pos, item) for pos, item in enumerate(old)}
         seen: set[str] = set()
         for pos, item in enumerate(new):
-            if not isinstance(item, dict) or item.get("id") in (None, ""):
-                raise ValueError(f"{self.table}: every record needs an 'id'")
-            item_id = str(item["id"])
-            if item_id in seen:
-                raise ValueError(f"{self.table}: two records with id {item_id!r}")
-            seen.add(item_id)
-            prev = before.get(item_id)
+            if not isinstance(item, dict):
+                raise ValueError(f"{self.table}: every record must be an object")
+            key = self._row_key(pos, item)
+            if key in seen:
+                raise ValueError(f"{self.table}: two records with id {key!r}")
+            seen.add(key)
+            prev = before.get(key)
             if prev is None:
                 conn.execute(
                     sql.SQL("INSERT INTO {} (owner, id, ord, data) VALUES (%s, %s, %s, %s)").format(
                         self._t
                     ),
-                    (owner, item_id, pos, db.Jsonb(item)),
+                    (owner, key, pos, db.Jsonb(item)),
                 )
             elif prev[0] != pos or prev[1] != item:
                 conn.execute(
                     sql.SQL(
                         "UPDATE {} SET ord = %s, data = %s WHERE owner = %s AND id = %s"
                     ).format(self._t),
-                    (pos, db.Jsonb(item), owner, item_id),
+                    (pos, db.Jsonb(item), owner, key),
                 )
-        gone = [item_id for item_id in before if item_id not in seen]
+        gone = [key for key in before if key not in seen]
         if gone:
             conn.execute(
                 sql.SQL("DELETE FROM {} WHERE owner = %s AND id = ANY(%s)").format(self._t),
@@ -134,6 +147,13 @@ class Collection:
     def append(self, owner: str, item: dict[str, Any]) -> None:
         self.update(owner, lambda items: items + [item])
 
+    def extend(self, owner: str, new_items: list[dict[str, Any]]) -> None:
+        self.update(owner, lambda items: items + list(new_items))
+
+    def exists(self, owner: str) -> bool:
+        """True when the owner has at least one record."""
+        return self.count(owner) > 0
+
     def delete_owner(self, owner: str) -> int:
         with db.connection() as conn:
             return conn.execute(
@@ -150,3 +170,51 @@ def delete_owner_everywhere(owner: str) -> None:
     with db.transaction():
         for coll in _registry:
             coll.delete_owner(owner)
+
+
+class ListDoc:
+    """A Collection seen as the JSON document it used to be: `{key: [records]}`.
+
+    Lets code written against a list file move over without reshaping its
+    mutate functions:
+
+        TASKS.read(u)            -> TASKS.read(u)
+        TASKS.update(u, mutate)  -> TASKS.update(u, mutate)
+        TASKS.write(u, data)                            -> TASKS.write(u, data)
+    """
+
+    def __init__(self, table: str, key: str, keyed: bool = True) -> None:
+        self.key = key
+        self.rows = Collection(table, keyed=keyed)
+
+    def items(self, owner: str) -> list[dict[str, Any]]:
+        return self.rows.items(owner)
+
+    def read(self, owner: str) -> dict[str, Any]:
+        return {self.key: self.rows.items(owner)}
+
+    def write(self, owner: str, data: dict[str, Any]) -> None:
+        self.rows.replace(owner, list((data or {}).get(self.key) or []))
+
+    def update(
+        self, owner: str, mutate: Callable[[dict[str, Any]], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Locked read-change-write; `mutate(doc)` returns the document to
+        store (as update_json's mutate does)."""
+        result: dict[str, Any] = {}
+
+        def _apply(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            nonlocal result
+            doc = {self.key: items}
+            out = mutate(doc)
+            result = doc if out is None else out
+            return list(result.get(self.key) or [])
+
+        self.rows.update(owner, _apply)
+        return result
+
+    def exists(self, owner: str) -> bool:
+        return self.rows.exists(owner)
+
+    def owners(self) -> list[str]:
+        return self.rows.owners()

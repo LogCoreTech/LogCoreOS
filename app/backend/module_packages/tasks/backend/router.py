@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from routers._task_models import TaskCreateBase, TaskUpdateBase
 from routers.auth import get_current_user, require_module
 from services import priority_service, task_service
-from services.file_service import read_json, tasks_path
+from services.store.tasks import TASKS
 
 _require_tasks = require_module("tasks")
 
@@ -45,7 +45,7 @@ def assigned_tasks(current_user: dict = Depends(_require_tasks)):
     user_name = current_user["name"]
     pool, source = "_household", "household"
 
-    all_tasks = read_json(tasks_path(pool), default={"tasks": []}).get("tasks", [])
+    all_tasks = TASKS.read(pool).get("tasks", [])
     assigned = [
         {**t, "_source": source}
         for t in all_tasks

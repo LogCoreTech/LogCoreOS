@@ -8,8 +8,8 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from config import settings
 from services.auth_service import cleanup_revoked_jtis, today_for_user
-from services.file_service import brain_path, read_json, tasks_path
 from services.recurring_service import process_all_users
+from services.store.tasks import TASKS
 
 logger = logging.getLogger("logcore.scheduler")
 scheduler = BackgroundScheduler(timezone=settings.scheduler_timezone)
@@ -43,12 +43,11 @@ def _interval(**kwargs) -> IntervalTrigger:
 
 
 def _all_users() -> list[str]:
-    users_dir = brain_path() / "USERS"
-    return [
-        d.name
-        for d in users_dir.iterdir()
-        if d.is_dir() and not d.name.startswith("_") and tasks_path(d.name).exists()
-    ]
+    """Every account that has at least one task (same set the per-user
+    jobs covered when this looked for a tasks file in each folder)."""
+    from services.auth_service import list_users
+
+    return [u["name"] for u in list_users() if TASKS.exists(u["name"])]
 
 
 def job_recurring_processor():

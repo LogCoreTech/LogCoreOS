@@ -25,7 +25,7 @@ sys.modules["services.auth_service"].get_user_timezone.return_value = "UTC"
 
 import services.suggestions_service as svc
 from services.events_service import add_event
-from services.file_service import history_path, write_json
+from services.store.tasks import HISTORY
 
 USER = "TestUser"
 
@@ -58,8 +58,8 @@ def test_run_reports_nothing_when_no_activity(user_dir):
 
 def test_run_counts_completed_tasks_this_week(user_dir):
     today = date.today()
-    write_json(
-        history_path(USER),
+    HISTORY.write(
+        USER,
         {
             "tasks": [
                 {"id": "1", "title": "Water plants", "completed_at": today.isoformat()},

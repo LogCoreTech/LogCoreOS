@@ -98,12 +98,46 @@ def test_collection_writes_only_what_changed(things):
     assert changed == {"2"}
 
 
-def test_collection_refuses_missing_and_duplicate_ids(things):
-    with pytest.raises(ValueError, match="needs an 'id'"):
-        things.replace("Ann", [{"title": "no id"}])
+def test_collection_refuses_duplicate_ids_and_non_records(things):
     with pytest.raises(ValueError, match="two records with id"):
         things.replace("Ann", [{"id": "x"}, {"id": "x"}])
+    with pytest.raises(ValueError, match="must be an object"):
+        things.replace("Ann", [{"id": "ok"}, "not a record"])
     assert things.items("Ann") == []  # nothing half-written
+
+
+def test_collection_keeps_records_without_an_id_by_position(things):
+    things.replace("Ann", [{"title": "no id"}, {"id": "7", "title": "has one"}])
+    assert things.items("Ann") == [{"title": "no id"}, {"id": "7", "title": "has one"}]
+    assert things.get("Ann", "7") == {"id": "7", "title": "has one"}
+
+
+def test_unkeyed_collection_allows_repeated_ids(things):
+    from services.store import collection as collection_module
+
+    log = Collection("t_things", keyed=False)
+    try:
+        log.extend("Ann", [{"id": "same", "n": 1}, {"id": "same", "n": 2}])
+        log.append("Ann", {"id": "same", "n": 3})
+        assert [i["n"] for i in log.items("Ann")] == [1, 2, 3]
+    finally:
+        collection_module._registry.remove(log)
+
+
+def test_list_doc_reads_and_writes_like_the_old_file():
+    from services.store.tasks import TASKS
+
+    assert TASKS.read("Ann") == {"tasks": []}
+    assert not TASKS.exists("Ann")
+    TASKS.write("Ann", {"tasks": [{"id": "1", "title": "a"}]})
+
+    def add(doc):
+        doc["tasks"].append({"id": "2", "title": "b"})
+        return doc
+
+    assert [t["id"] for t in TASKS.update("Ann", add)["tasks"]] == ["1", "2"]
+    assert TASKS.read("Ann")["tasks"][1]["title"] == "b"
+    assert TASKS.owners() == ["Ann"]
 
 
 def test_collection_update_is_safe_under_concurrent_writers(things):
@@ -161,7 +195,7 @@ def test_import_copies_accounts_settings_and_system_state(brain):
     )
     kv.delete("installed_modules")  # the brain fixture's own installs: start as a real first boot
 
-    assert importer.run(brain) == ["system", "accounts"]
+    assert importer.run(brain) == ["system", "accounts", "tasks"]
 
     assert [u["name"] for u in auth_service.all_users()] == ["Mom", "Kid One"]
     kid = auth_service.get_user_by_name("Kid One")
@@ -186,14 +220,14 @@ def test_import_copies_accounts_settings_and_system_state(brain):
 
 def test_import_runs_once(brain):
     testkit.legacy_user(brain, "Mom")
-    assert importer.run(brain) == ["system", "accounts"]
+    assert importer.run(brain) == ["system", "accounts", "tasks"]
     testkit.legacy_user(brain, "Late")  # a file change after the import is not picked up
     assert importer.run(brain) == []
     assert [u["name"] for u in auth_service.all_users()] == ["Mom"]
 
 
 def test_import_of_a_fresh_install_is_empty_and_harmless(brain):
-    assert importer.run(brain) == ["system", "accounts"]
+    assert importer.run(brain) == ["system", "accounts", "tasks"]
     assert auth_service.all_users() == []
 
 
@@ -214,3 +248,52 @@ def test_startup_marks_locked_modules_installed(brain):
     added = mod_store_service.ensure_locked_installed()
     assert {"tasks", "chat", "dashboard"} <= set(added)
     assert mod_store_service.ensure_locked_installed() == []
+
+
+def test_import_tasks_history_and_daily_override(brain):
+    from services import task_service
+    from services.store.tasks import DAILY_OVERRIDE_KEY, HISTORY
+
+    testkit.legacy_user(brain, "Mom")
+    tasks_dir = brain / "USERS" / "Mom" / "Tasks"
+    write_json(
+        tasks_dir / "tasks.json",
+        {
+            "tasks": [
+                {"id": "t1", "title": "First", "status": "pending"},
+                {"id": "t2", "title": "Second", "status": "done"},
+                {"id": "t1", "title": "A twin the app could never reach", "status": "pending"},
+                "junk",
+            ]
+        },
+    )
+    write_json(
+        tasks_dir / "tasks_history.json",
+        {"tasks": [{"id": "h", "title": "Done once"}, {"id": "h", "title": "Done again"}]},
+    )
+    write_json(tasks_dir / "daily_override.json", {"order": ["Health"], "date": "2026-11-30"})
+    write_json(
+        brain / "USERS" / "_household" / "Tasks" / "tasks.json",
+        {"tasks": [{"id": "p1", "title": "Family chore", "status": "pending"}]},
+    )
+    # A folder with no account (and the long-removed team pool) is not imported.
+    write_json(
+        brain / "USERS" / "_team" / "Tasks" / "tasks.json",
+        {"tasks": [{"id": "x", "title": "Old business task"}]},
+    )
+
+    importer.run(brain)
+
+    assert [t["title"] for t in task_service.list_tasks("Mom")] == ["First", "Second"]
+    assert [t["title"] for t in task_service.list_tasks("_household")] == ["Family chore"]
+    assert task_service.list_tasks("_team") == []
+    assert [t["title"] for t in HISTORY.items("Mom")] == ["Done once", "Done again"]
+    assert user_kv.get("Mom", DAILY_OVERRIDE_KEY) == {"order": ["Health"], "date": "2026-11-30"}
+    counts = importer.state()["families"]["tasks"]["counts"]
+    assert counts == {
+        "tasks": 3,
+        "history": 2,
+        "daily_overrides": 1,
+        "skipped_duplicate_id": 1,
+        "skipped_not_a_record": 1,
+    }

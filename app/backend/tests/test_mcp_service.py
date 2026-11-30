@@ -137,9 +137,9 @@ def test_read_key_cannot_call_write_tool(admin):
     user = _key_user(admin)
     res = _rpc(user, "tools/call", {"name": "add_task", "arguments": {"title": "x"}})
     assert res["error"]["code"] == mcp_service.INVALID_PARAMS
-    from services.file_service import tasks_path
+    from services.store.tasks import TASKS
 
-    assert not tasks_path("Owner").exists()
+    assert not TASKS.exists("Owner")
 
 
 # --- calling tools --------------------------------------------------------------

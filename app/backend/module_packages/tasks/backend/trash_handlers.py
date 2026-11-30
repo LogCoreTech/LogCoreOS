@@ -5,7 +5,7 @@ every module's own trash_handlers.py implements. Tasks is a pure JSON-array
 record with no associated file, so restore() is a plain re-insert.
 """
 
-from services.file_service import tasks_path, update_json
+from services.store.tasks import TASKS
 from services.task_service import get_task
 
 RECORD_TYPES = ["task"]
@@ -27,7 +27,7 @@ def restore(store_user: str, entry: dict) -> dict:
         data.setdefault("tasks", []).append(task)
         return data
 
-    update_json(tasks_path(store_user), _add, default={"tasks": []})
+    TASKS.update(store_user, _add)
     return task
 
 

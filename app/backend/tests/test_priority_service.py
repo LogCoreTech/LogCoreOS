@@ -8,8 +8,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import pytest
 
 from services import auth_service
-from services.file_service import tasks_path, user_path, write_json
+from services.file_service import user_path
 from services.priority_service import get_all_scored, get_top3, score_task, sort_tasks
+from services.store.tasks import TASKS
 
 ORDER = ["God", "Family", "Job", "Personal Growth", "Hobbies"]
 
@@ -95,7 +96,7 @@ def _seed_tasks(brain, tasks: list[dict]) -> None:
         }
         for i, t in enumerate(tasks)
     ]
-    write_json(tasks_path(PRIORITY_USER), {"tasks": rows})
+    TASKS.write(PRIORITY_USER, {"tasks": rows})
 
 
 @pytest.fixture()

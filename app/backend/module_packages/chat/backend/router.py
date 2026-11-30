@@ -9,8 +9,9 @@ from services import agent_service, ai_usage_service
 from services.agent_service import run_agent
 from services.ai_provider import chat_completion, is_ai_configured
 from services.auth_service import today_for_user
-from services.file_service import read_json, read_markdown, tasks_path, user_path, write_markdown
+from services.file_service import read_json, read_markdown, user_path, write_markdown
 from services.rate_limiter import rate_limit
+from services.store.tasks import TASKS
 
 router = APIRouter()
 
@@ -72,16 +73,13 @@ def _build_context(user_name: str) -> str:
     if stm.exists():
         parts.append(f"# Short-Term Memory\n\n{_safe(read_markdown(stm))}")
 
-    tp = tasks_path(user_name)
-    if tp.exists():
-        tasks = read_json(tp).get("tasks", [])
-        pending = [t for t in tasks if t.get("status") == "pending"]
-        task_lines = "\n".join(
-            f"- [{t['category']}] {t['title']} ({t['priority']})"
-            + (f" — due {t['due_date']}" if t.get("due_date") else "")
-            for t in pending
-        )
-        parts.append(f"# Pending Tasks\n\n{_safe(task_lines or '(none)')}")
+    pending = [t for t in TASKS.items(user_name) if t.get("status") == "pending"]
+    task_lines = "\n".join(
+        f"- [{t['category']}] {t['title']} ({t['priority']})"
+        + (f" — due {t['due_date']}" if t.get("due_date") else "")
+        for t in pending
+    )
+    parts.append(f"# Pending Tasks\n\n{_safe(task_lines or '(none)')}")
 
     return "\n\n---\n\n".join(parts)
 

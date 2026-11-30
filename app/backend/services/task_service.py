@@ -6,7 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from services.auth_service import get_user_timezone, today_for_user
-from services.file_service import history_path, read_json, tasks_path, update_json
+from services.store.tasks import HISTORY, TASKS
 
 COMPLETION_LOG_CAP = 90  # comfortably more than the 30-day rate window goals_service reads
 
@@ -21,7 +21,7 @@ def append_log_entry(log: list[dict] | None, date_str: str, status: str) -> list
 
 
 def list_tasks(user_name: str) -> list[dict]:
-    return read_json(tasks_path(user_name), default={"tasks": []}).get("tasks", [])
+    return TASKS.read(user_name).get("tasks", [])
 
 
 def get_task(user_name: str, task_id: str) -> dict | None:
@@ -83,7 +83,7 @@ def add_task(user_name: str, task_data: dict) -> dict:
         data["tasks"].append(task)
         return data
 
-    update_json(tasks_path(user_name), _add, default={"tasks": []})
+    TASKS.update(user_name, _add)
     return task
 
 
@@ -139,7 +139,7 @@ def update_task(user_name: str, task_id: str, updates: dict) -> dict | None:
             break
         return data
 
-    update_json(tasks_path(user_name), _update, default={"tasks": []})
+    TASKS.update(user_name, _update)
     return found
 
 
@@ -172,10 +172,10 @@ def delete_task(user_name: str, task_id: str, deleted_by: str = "") -> bool:
         deleted = len(data["tasks"]) != original
         return data
 
-    update_json(tasks_path(user_name), _delete, default={"tasks": []})
+    TASKS.update(user_name, _delete)
     return deleted
 
 
 def list_history(user_name: str, limit: int = 50, offset: int = 0) -> list[dict]:
-    all_tasks = read_json(history_path(user_name), default={"tasks": []}).get("tasks", [])
+    all_tasks = HISTORY.read(user_name).get("tasks", [])
     return list(reversed(all_tasks))[offset : offset + limit]

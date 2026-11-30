@@ -40,41 +40,51 @@ def test_upgrade_marks_goals_installed(brain):
     assert legacy.is_installed(brain, "goals")
 
 
+def _legacy_goal_task(task_id: str, title: str, **extra) -> dict:
+    """A type=="goal" task as a file-era instance had it on disk."""
+    return {
+        "id": task_id,
+        "title": title,
+        "category": "Health",
+        "priority": "Medium",
+        "type": "goal",
+        "status": "pending",
+        "due_date": None,
+        "notes": None,
+        "created_at": "2026-01-01T00:00:00+00:00",
+        **extra,
+    }
+
+
+def _goals_on_disk(store: str) -> list[dict]:
+    from services.file_service import goals_path, read_json
+
+    return read_json(goals_path(store), default={"goals": []}).get("goals", [])
+
+
 def test_upgrade_converts_legacy_goal_tasks_to_real_goals(brain):
-    from module_packages.goals.backend import service as goals_service
-    from services import task_service
+    from services.file_service import read_json, tasks_path, write_json
 
     testkit.legacy_user(brain, "Alice")
     _seed_pre_existing_instance(brain)
-
-    # A real pre-existing type=="goal" task, written directly (bypassing the
-    # now-removed Pydantic "goal" literal, matching how a REAL pre-migration
-    # instance's tasks.json would already have this on disk).
-    legacy = task_service.add_task("Alice", {"title": "Old-style goal", "category": "Health"})
-    from services.file_service import read_json, tasks_path, write_json
-
-    data = read_json(tasks_path("Alice"))
-    for t in data["tasks"]:
-        if t["id"] == legacy["id"]:
-            t["type"] = "goal"
-            t["due_date"] = "2026-12-31"
-    write_json(tasks_path("Alice"), data)
+    write_json(
+        tasks_path("Alice"),
+        {"tasks": [_legacy_goal_task("g-1", "Old-style goal", due_date="2026-12-31")]},
+    )
 
     run_pending(brain)
 
     # Removed from tasks.json
-    remaining = task_service.list_tasks("Alice")
-    assert not any(t["id"] == legacy["id"] for t in remaining)
+    assert not any(t["id"] == "g-1" for t in read_json(tasks_path("Alice"))["tasks"])
 
     # Present as a real Goal record with the same id
-    goal = goals_service.get_goal("Alice", legacy["id"])
+    goal = next((g for g in _goals_on_disk("Alice") if g["id"] == "g-1"), None)
     assert goal is not None
     assert goal["title"] == "Old-style goal"
     assert goal["due_date"] == "2026-12-31"
 
 
 def test_upgrade_converts_pool_goal_tasks_too(brain):
-    from module_packages.goals.backend import service as goals_service
     from services.file_service import tasks_path, write_json
 
     _seed_pre_existing_instance(brain)
@@ -98,34 +108,24 @@ def test_upgrade_converts_pool_goal_tasks_too(brain):
 
     run_pending(brain)
 
-    goal = goals_service.get_goal("_household", "pool-goal-1")
+    goal = next((g for g in _goals_on_disk("_household") if g["id"] == "pool-goal-1"), None)
     assert goal is not None
     assert goal["title"] == "Family goal"
 
 
 def test_migration_is_idempotent(brain):
-    from services import task_service
+    from services.file_service import tasks_path, write_json
 
     testkit.legacy_user(brain, "Alice")
     _seed_pre_existing_instance(brain)
-    legacy = task_service.add_task("Alice", {"title": "Once", "category": "Work"})
-    from services.file_service import read_json, tasks_path, write_json
-
-    data = read_json(tasks_path("Alice"))
-    for t in data["tasks"]:
-        if t["id"] == legacy["id"]:
-            t["type"] = "goal"
-    write_json(tasks_path("Alice"), data)
+    write_json(tasks_path("Alice"), {"tasks": [_legacy_goal_task("g-once", "Once")]})
 
     first = run_pending(brain)
     second = run_pending(brain)
     assert first > 0
     assert second == 0
 
-    from module_packages.goals.backend import service as goals_service
-
-    all_goals = goals_service.list_goals("Alice")
-    assert len([g for g in all_goals if g["id"] == legacy["id"]]) == 1
+    assert len([g for g in _goals_on_disk("Alice") if g["id"] == "g-once"]) == 1
 
 
 def test_no_migration_name_collisions(brain):
