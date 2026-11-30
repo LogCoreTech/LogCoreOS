@@ -396,3 +396,34 @@ def test_import_inbox_dashboards_templates_and_pool_settings(brain):
     counts = importer.state()["families"]
     assert counts["inbox"]["counts"] == {"notifications": 1, "suggestion_settings": 1, "trash": 1}
     assert counts["dashboards"]["counts"] == {"dashboards": 1, "templates": 2, "pool_profiles": 1}
+
+
+def test_import_agent_runs_pending_turns_and_chat_sessions(brain):
+    from services import agent_service
+
+    testkit.legacy_user(brain, "Mom")
+    folder = brain / "USERS" / "Mom" / "agent"
+    write_json(
+        folder / "runs.json",
+        {"runs": [{"id": "r1", "goal": "resumed"}, {"id": "r1", "goal": "paused"}]},
+    )
+    write_json(folder / "pending_turns.json", {"pending": [{"run_id": "r2", "chat_id": "c1"}]})
+    write_json(
+        folder / "chat_sessions.json",
+        {"sessions": [{"chat_id": "c1", "title": "Newest"}, {"chat_id": "c0", "title": "Older"}]},
+    )
+
+    importer.run(brain)
+
+    from services.store.agent import RUNS
+
+    assert [r["goal"] for r in RUNS.items("Mom")] == ["resumed", "paused"]
+    assert agent_service.load_pending_turn("Mom", "r2")["chat_id"] == "c1"
+    assert [s["title"] for s in agent_service.load_sessions("Mom")] == ["Newest", "Older"]
+    assert agent_service.upsert_session("Mom", "c0", title="Touched")["title"] == "Touched"
+    assert [s["chat_id"] for s in agent_service.load_sessions("Mom")] == ["c0", "c1"]
+    assert importer.state()["families"]["agent"]["counts"] == {
+        "runs": 2,
+        "pending_turns": 1,
+        "chat_sessions": 2,
+    }

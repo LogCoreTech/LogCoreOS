@@ -267,6 +267,27 @@ def _import_dashboards(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_agent(brain: Path) -> dict[str, int]:
+    from services.store.agent import PENDING, RUNS, SESSIONS
+
+    counts = {"runs": 0, "pending_turns": 0, "chat_sessions": 0}
+    for store in _stores(brain):
+        folder = brain / "USERS" / store / "agent"
+        # All kept by position (see services/store/agent.py), so no id checks.
+        for filename, key, doc, count_key in (
+            ("runs.json", "runs", RUNS, "runs"),
+            ("pending_turns.json", "pending", PENDING, "pending_turns"),
+            ("chat_sessions.json", "sessions", SESSIONS, "chat_sessions"),
+        ):
+            rows = read_json(folder / filename, default={})
+            rows = rows.get(key, []) if isinstance(rows, dict) else []
+            rows = [r for r in rows if isinstance(r, dict)]
+            if rows:
+                doc.write(store, {key: rows})
+                counts[count_key] += len(rows)
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
@@ -277,6 +298,7 @@ FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("tags", _import_tags),
     ("inbox", _import_inbox),
     ("dashboards", _import_dashboards),
+    ("agent", _import_agent),
 ]
 
 

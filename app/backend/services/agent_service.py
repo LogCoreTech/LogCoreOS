@@ -6,18 +6,18 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from services import auth_service, notes_service, profile_service, push_service, task_service
+from services import auth_service, notes_service, profile_service, push_service
 from services.agent_tool_schemas import _ADMIN_TOOLS, _USER_TOOLS
 from services.ai_provider import agent_completion
 from services.file_service import (
     brain_path,
-    read_json,
     read_markdown,
     resolve_user_md_path,
     user_path,
-    write_json,
     write_markdown,
 )
+from services.store import user_kv
+from services.store.agent import CHAT_PRESENCE_KEY, PENDING, RUNS, SESSIONS
 
 logger = logging.getLogger("logcore.agent")
 
@@ -820,32 +820,30 @@ async def run_agent(
 
 
 def _save_run(user_name: str, run: dict) -> None:
-    path = user_path(user_name) / "agent" / "runs.json"
-    data = read_json(path, default={"runs": []})
-    data["runs"].insert(0, run)
-    data["runs"] = data["runs"][:_RUNS_CAP]
-    write_json(path, data)
+    def _add(data: dict) -> dict:
+        data["runs"].insert(0, run)
+        data["runs"] = data["runs"][:_RUNS_CAP]
+        return data
 
-
-def _pending_turns_path(user_name: str):
-    return user_path(user_name) / "agent" / "pending_turns.json"
+    RUNS.update(user_name, _add)
 
 
 def save_pending_turn(user_name: str, pending: dict) -> None:
     """Persist a paused turn (write approval or, later, a question) so a resume
     request can replay/answer the exact thing that was proposed. Not prefixed
     private since routers/chat.py calls this directly on the pause path."""
-    path = _pending_turns_path(user_name)
-    data = read_json(path, default={"pending": []})
-    # A run can only ever have one live pending turn — replace, don't accumulate.
-    data["pending"] = [p for p in data["pending"] if p["run_id"] != pending["run_id"]]
-    data["pending"].insert(0, pending)
-    data["pending"] = data["pending"][:_PENDING_CAP]
-    write_json(path, data)
+
+    def _add(data: dict) -> dict:
+        data["pending"] = [p for p in data["pending"] if p["run_id"] != pending["run_id"]]
+        data["pending"].insert(0, pending)
+        data["pending"] = data["pending"][:_PENDING_CAP]
+        return data
+
+    PENDING.update(user_name, _add)
 
 
 def load_pending_turn(user_name: str, run_id: str) -> dict | None:
-    data = read_json(_pending_turns_path(user_name), default={"pending": []})
+    data = PENDING.read(user_name)
     return next((p for p in data["pending"] if p["run_id"] == run_id), None)
 
 
@@ -860,17 +858,19 @@ def get_pending_turn_by_chat_id(user_name: str, chat_id: str) -> dict | None:
     `routers/chat.py`'s GET /chat/pending/{chat_id} re-attaches this record's
     `steps`/`mode`/`run_id` onto the last message when Chat.jsx reopens a
     session whose chat_sessions.json status is awaiting_approval/awaiting_answer."""
-    data = read_json(_pending_turns_path(user_name), default={"pending": []})
+    data = PENDING.read(user_name)
     return next((p for p in data["pending"] if p.get("chat_id") == chat_id), None)
 
 
 def delete_pending_turn(user_name: str, run_id: str) -> None:
     """Consume a pending turn so it can't be replayed twice (e.g. a double-submit
     of the Approve click) — called once, right after a successful load."""
-    path = _pending_turns_path(user_name)
-    data = read_json(path, default={"pending": []})
-    data["pending"] = [p for p in data["pending"] if p["run_id"] != run_id]
-    write_json(path, data)
+
+    def _drop(data: dict) -> dict:
+        data["pending"] = [p for p in data["pending"] if p["run_id"] != run_id]
+        return data
+
+    PENDING.update(user_name, _drop)
 
 
 # ---------------------------------------------------------------------------
@@ -883,12 +883,8 @@ def delete_pending_turn(user_name: str, run_id: str) -> None:
 _SESSIONS_CAP = 50
 
 
-def _sessions_path(user_name: str):
-    return user_path(user_name) / "agent" / "chat_sessions.json"
-
-
 def load_sessions(user_name: str) -> list[dict]:
-    return read_json(_sessions_path(user_name), default={"sessions": []})["sessions"]
+    return SESSIONS.items(user_name)
 
 
 def get_session(user_name: str, chat_id: str) -> dict | None:
@@ -898,40 +894,50 @@ def get_session(user_name: str, chat_id: str) -> dict | None:
 def upsert_session(user_name: str, chat_id: str, **fields) -> dict:
     """Create or update one session entry, moving it to the front (most-
     recently-touched-first, same ordering convention as _save_run's runs.json)."""
-    path = _sessions_path(user_name)
-    data = read_json(path, default={"sessions": []})
-    sessions = data["sessions"]
-    existing = next((s for s in sessions if s["chat_id"] == chat_id), None)
-    if existing:
-        sessions.remove(existing)
-        existing.update(fields)
-        entry = existing
-    else:
-        entry = {"chat_id": chat_id, **fields}
-    sessions.insert(0, entry)
-    data["sessions"] = sessions[:_SESSIONS_CAP]
-    write_json(path, data)
+    entry: dict = {}
+
+    def _upsert(data: dict) -> dict:
+        nonlocal entry
+        sessions = data["sessions"]
+        existing = next((s for s in sessions if s["chat_id"] == chat_id), None)
+        if existing:
+            sessions.remove(existing)
+            existing.update(fields)
+            entry = existing
+        else:
+            entry = {"chat_id": chat_id, **fields}
+        sessions.insert(0, entry)
+        data["sessions"] = sessions[:_SESSIONS_CAP]
+        return data
+
+    SESSIONS.update(user_name, _upsert)
     return entry
 
 
 def mark_session_read(user_name: str, chat_id: str) -> bool:
-    path = _sessions_path(user_name)
-    data = read_json(path, default={"sessions": []})
-    entry = next((s for s in data["sessions"] if s["chat_id"] == chat_id), None)
-    if not entry:
-        return False
-    entry["unread"] = False
-    write_json(path, data)
-    return True
+    found = False
+
+    def _mark(data: dict) -> dict:
+        nonlocal found
+        entry = next((s for s in data["sessions"] if s["chat_id"] == chat_id), None)
+        if entry:
+            entry["unread"] = False
+            found = True
+        return data
+
+    SESSIONS.update(user_name, _mark)
+    return found
 
 
 def delete_session_by_filename(user_name: str, filename: str) -> None:
     """Called when a saved chat archive is deleted, so its session entry
     (and the now-dangling filename it points at) doesn't linger."""
-    path = _sessions_path(user_name)
-    data = read_json(path, default={"sessions": []})
-    data["sessions"] = [s for s in data["sessions"] if s.get("filename") != filename]
-    write_json(path, data)
+
+    def _drop(data: dict) -> dict:
+        data["sessions"] = [s for s in data["sessions"] if s.get("filename") != filename]
+        return data
+
+    SESSIONS.update(user_name, _drop)
 
 
 # ---------------------------------------------------------------------------
@@ -952,13 +958,10 @@ def delete_session_by_filename(user_name: str, filename: str) -> None:
 _PRESENCE_STALE_AFTER_SECONDS = 45
 
 
-def _presence_path(user_name: str):
-    return user_path(user_name) / "agent" / "chat_presence.json"
-
-
 def record_chat_presence(user_name: str, chat_id: str) -> None:
-    write_json(
-        _presence_path(user_name),
+    user_kv.set(
+        user_name,
+        CHAT_PRESENCE_KEY,
         {"chat_id": chat_id, "seen_at": datetime.now(timezone.utc).isoformat()},
     )
 
@@ -966,7 +969,7 @@ def record_chat_presence(user_name: str, chat_id: str) -> None:
 def is_chat_present(user_name: str, chat_id: str) -> bool:
     """True if the user pinged presence for this exact chat_id recently
     enough to assume they're still looking at it right now."""
-    data = read_json(_presence_path(user_name), default={})
+    data = user_kv.get(user_name, CHAT_PRESENCE_KEY, {})
     if data.get("chat_id") != chat_id or not data.get("seen_at"):
         return False
     try:

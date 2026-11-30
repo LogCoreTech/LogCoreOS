@@ -9,8 +9,9 @@ from services import agent_service, ai_usage_service
 from services.agent_service import run_agent
 from services.ai_provider import chat_completion, is_ai_configured
 from services.auth_service import today_for_user
-from services.file_service import read_json, read_markdown, user_path, write_markdown
+from services.file_service import read_markdown, user_path, write_markdown
 from services.rate_limiter import rate_limit
+from services.store.agent import RUNS
 from services.store.tasks import TASKS
 
 router = APIRouter()
@@ -615,15 +616,13 @@ def ping_presence(
 @router.get("/runs")
 def list_runs(current_user: dict = Depends(_require_chat)):
     """Return recent agent runs for the current user (tool-using runs only)."""
-    path = user_path(current_user["name"]) / "agent" / "runs.json"
-    data = read_json(path, default={"runs": []})
+    data = RUNS.read(current_user["name"])
     return data["runs"]
 
 
 @router.get("/runs/{run_id}")
 def get_run(run_id: str, current_user: dict = Depends(_require_chat)):
-    path = user_path(current_user["name"]) / "agent" / "runs.json"
-    data = read_json(path, default={"runs": []})
+    data = RUNS.read(current_user["name"])
     for run in data["runs"]:
         if run["id"] == run_id:
             return run

@@ -13,6 +13,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from services import agent_service, auth_service
+from services.store import user_kv
+from services.store.agent import CHAT_PRESENCE_KEY
 
 # ---------------------------------------------------------------------------
 # agent_service session-index helpers
@@ -95,7 +97,5 @@ def test_is_chat_present_false_once_stale(brain):
         datetime.now(timezone.utc)
         - timedelta(seconds=agent_service._PRESENCE_STALE_AFTER_SECONDS + 5)
     ).isoformat()
-    write_json(
-        agent_service._presence_path("Dana"), {"chat_id": "chat-x", "seen_at": stale_seen_at}
-    )
+    user_kv.set("Dana", CHAT_PRESENCE_KEY, {"chat_id": "chat-x", "seen_at": stale_seen_at})
     assert agent_service.is_chat_present("Dana", "chat-x") is False
