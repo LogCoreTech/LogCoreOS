@@ -70,9 +70,7 @@ def _move_goal(current_user: dict, row: dict, new_scope: str) -> None:
     old_store = row["store"]
     goal_ids = goals_service.collect_subtree_ids(goals_service.list_goals(old_store), goal["id"])
     task_ids = [
-        t["id"]
-        for t in TASKS.items(old_store)
-        if t.get("goal_id") in goal_ids and t.get("id")
+        t["id"] for t in TASKS.items(old_store) if t.get("goal_id") in goal_ids and t.get("id")
     ]
     with db.transaction():
         family_scope.change_scope(GOALS.rows, current_user, row, new_scope)
