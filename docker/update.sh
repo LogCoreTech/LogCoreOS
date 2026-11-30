@@ -18,6 +18,14 @@
 #   4. On success: writes new version to brain/_system/installed_version.json.
 #   5. On failure: git resets to the previous commit, rebuilds, restarts (rollback).
 #
+# The database update (family rework): the first start of the PostgreSQL version
+# copies the old record files into the database once and leaves the files as
+# they were. A rollback made right away (failed health check) therefore loses
+# nothing: the old version reads its untouched files. Going back by hand LATER
+# loses whatever was changed in the app since the update, because those changes
+# live only in the database; restore brain/_backups/pre-database-*.tar.gz (or
+# your backup) and the database dump from docker/backup.sh instead.
+#
 # Start the watcher automatically by launching with:
 #   bash launch.sh --auto-update
 

@@ -1,154 +1,39 @@
 # Skill: Life Priorities
 
-Scores a user's tasks by their life priority hierarchy and surfaces the top 3 most pressing tasks. Manages task files, recurring task logic, and daily priority overrides.
+Surfaces the 3 most pressing tasks for a person, ranked by what they've said matters most to them.
+
+Since the family rework (2026-11-30) tasks live in the app's database, not in `Tasks/tasks.json`. Old
+`tasks.json` files left in a Brain are a frozen copy from before the update: never read or edit them. Go through
+the app instead.
 
 ---
 
-## Purpose
+## How to get the answer
 
-Life gets busy. This skill ensures the most important things — based on what the user has said matters most to them — always surface first. It replaces "what should I do?" with a clear, values-aligned answer.
+- **In the app's AI chat:** the task tools do it (`get_top3_tasks`, `get_scored_tasks`, `list_tasks`, `add_task`, `update_task`). The ranking
+  is computed by `services/priority_service.py`.
+- **From outside (MCP or the API with a personal key):** `GET /api/v1/tasks/top3` for the top 3, `GET /api/v1/tasks/scored`
+  for every pending task with its score, `GET /api/v1/tasks?scope=mine|family|all` for the lists.
 
----
+## How tasks are ranked
 
-## Life Priority System
-
-Each user defines their priority order in their `Profile.md` under `## Life Priorities`. The base categories are:
-
-- Religion
-- Family
-- Job
-- Personal Growth
-- Hobbies
-
-Users can add custom categories and reorder to match their actual values.
-
-**Daily override:** If `Tasks/daily_override.json` exists with today's date, use that order instead of the profile order for the current day.
-
----
-
-## Scoring Formula
+Each person orders their life categories (base set: Religion, Family, Job, Personal Growth, Hobbies; they may add
+and reorder) under **Priorities** on their Profile. A "Reorder today" override in the app applies to the current
+day only.
 
 ```
-category_weight = (total_categories - position_index)  # position 0 = highest weight
-priority_weight: High=3, Medium=2, Low=1
-urgency_bonus:  overdue=10, due_today=5, due_this_week=2, no_due_date=0
+category_weight = (total_categories - position_index)   # position 0 = highest weight
+priority_weight:  High=3, Medium=2, Low=1
+urgency_bonus:    overdue=10, due_today=5, due_this_week=2, no_due_date=0
 
 final_score = (category_weight × priority_weight) + urgency_bonus
 ```
 
-Top 3 = the 3 highest-scoring tasks with `status: pending`.
+Top 3 = the three highest scores among pending tasks the person can see as theirs: their private tasks, plus
+family tasks assigned to them (or added by them and not handed to anyone).
 
----
+## When explaining the top 3
 
-## Task Schema (tasks.json)
-
-```json
-{
-  "tasks": [
-    {
-      "id": "uuid-v4",
-      "title": "Read Bible for 30 minutes",
-      "category": "Religion",
-      "priority": "High",
-      "type": "recurring",
-      "recurrence": "daily",
-      "due_date": "2026-06-14",
-      "status": "pending",
-      "created_at": "2026-06-14T08:00:00-05:00",
-      "completed_at": null,
-      "notes": null,
-      "streak_count": 7,
-      "last_completed_date": "2026-06-13"
-    }
-  ]
-}
-```
-
-**Field values:**
-- `category`: any string from the user's active category list
-- `priority`: `High | Medium | Low`
-- `type`: `todo | recurring | goal | appointment`
-- `recurrence`: `null | daily | weekly | monthly`
-- `due_date`: ISO date string or `null`
-- `status`: `pending | done | skipped`
-- `streak_count`: integer, meaningful only for recurring tasks
-- `last_completed_date`: ISO date or `null`
-
----
-
-## Recurring Task Logic
-
-**When a recurring task is marked done:**
-- Set `status: done`, `completed_at: now`, `last_completed_date: today`
-- Increment `streak_count` by 1
-- The recurring processor (runs nightly) will advance the `due_date` and reset status to `pending`
-
-**Nightly recurring processor:**
-- For each recurring task where `status == done` and `last_completed_date == today`: advance `due_date` to next occurrence, reset `status` to `pending`
-- For each recurring task where `status == pending` and `due_date < today`: reset `streak_count` to 0, advance `due_date` to today (broken streak)
-
----
-
-## Daily Override
-
-File: `USERS/{name}/Tasks/daily_override.json`
-
-```json
-{
-  "date": "2026-06-14",
-  "order": ["Job", "Religion", "Family", "Personal Growth", "Hobbies"]
-}
-```
-
-The app provides a "Reorder Today" button that writes this file. The AI can also apply a verbal session override: "today put Job first" — apply that order for the current session without writing the file.
-
----
-
-## AI Instructions
-
-### At session start:
-1. Read `USERS/{active_user}/Tasks/tasks.json`
-2. Read the user's priority order from their `Profile.md ## Life Priorities` section
-3. Check `Tasks/daily_override.json` — if date matches today, use that order instead
-4. Apply the scoring formula to all `pending` tasks
-5. Surface the top 3 with a brief explanation of why they rank highest
-
-### Adding a task:
-1. Generate a UUID for the `id`
-2. Ask for: title, category (from their list), priority, type, optional due date, optional notes
-3. Append to `tasks.json`
-4. Re-run `render_view.sh` if using the CLI path, or the app handles this automatically
-
-### Marking a task done:
-1. Update `status: done`, `completed_at: now`
-2. If recurring: set `last_completed_date: today`, increment `streak_count`
-3. If non-recurring: move the task from `tasks.json` to `tasks_history.json`
-
-### When asked "what should I focus on?":
-Score and surface top 3. Be concise — list them with category and a one-line reason.
-
----
-
-## Scripts
-
-| Script | Purpose |
-|--------|---------|
-| `score_tasks.sh` | Reads tasks.json + profile priority order, outputs scored top 3 + full ranked list |
-| `render_view.sh` | Generates tasks_view.md from tasks.json — grouped by category, then priority |
-
----
-
-## How to Invoke
-
-### Any AI (manual)
-Read tasks.json and the user's Profile.md priority section. Apply the scoring formula above. Surface top 3.
-
-### LogCore App (automated)
-The Python backend (`priority_service.py`) implements this scoring logic. The app calls `/api/tasks/top3` which runs the scoring and returns results. The dashboard displays top 3 automatically.
-
-### CLI (scripts)
-```bash
-bash "skills/life-priorities/score_tasks.sh" "User Name"
-bash "skills/life-priorities/render_view.sh" "User Name"
-```
-Requires `jq` installed on the host.
+Say in one line each why a task ranks where it does (its category's place in their order, its priority, and how
+soon it's due). If they say "today put Job first", use the app's Reorder today, or apply it for the conversation
+only.

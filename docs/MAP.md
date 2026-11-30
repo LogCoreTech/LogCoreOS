@@ -243,7 +243,7 @@ LogCoreOS/
 │   ├── Memory/
 │   │   └── Long_Term_Memory.md    → system-wide stable facts (shared AI context)
 │   ├── USERS/_template/           → copied for each new user at setup
-│   ├── skills/life-priorities/    → task scoring + recurring task logic
+│   ├── skills/life-priorities/    → how to get and explain the top 3 tasks through the app (skill.md only since 2026-11-30)
 │   ├── _system/auth.json          → user accounts, JTI blacklist (NEVER commit; volume-mounted)
 │   ├── _system/features.json      → feature flags + custom role definitions (created at first setup)
 │   ├── _system/migrations.json    → migration tracking (which schema migrations have run)
