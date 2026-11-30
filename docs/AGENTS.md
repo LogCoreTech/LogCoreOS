@@ -105,7 +105,7 @@ LogCoreOS is a self-hosted, open-source, AI-native life operating system. It giv
 ## Core Concepts
 
 ### The Brain
-All user data lives in `brain/USERS/{UserName}/` as Markdown and JSON files. There is no database. This makes data portable, human-readable, and AI-friendly.
+All user data lives in `brain/USERS/{UserName}/` as Markdown and JSON files. This makes data portable, human-readable, and AI-friendly. **Changing on the `family-rework` branch:** records are moving into PostgreSQL module by module while writing (notes, journal, library pages) stays markdown; see "The Database" below and `docs/FAMILY-REWORK-PLAN.md`. Until a module's stage lands, its records are still the JSON files described here.
 
 Key files per user:
 - Profile — for a real user, no longer a file; it's their self-contact, a Contact record in `Contacts/contacts.json` marked `self_of: <user_name>` (see "Contacts (CRM) Module" below). `Profile.md` is genuinely dead (fixed 2026-09-08: the only code that ever read it, `file_service.parse_priority_order()`, had zero callers and was removed, along with the misleading `_template/Profile.md` file every new signup used to receive). **`profile.json` is still live, but only for the `_household` pool pseudo-user**, which have no Contact record of their own — see `services/profile_service.py`.
@@ -120,6 +120,12 @@ System files (not user-specific):
 - `brain/_system/features.json` — marks a set-up instance (role maps lived here until 2026-11-30)
 - `brain/AGENTS.md`, `brain/SOUL.md`, `brain/USERS.md` — AI system-level context
 - `brain/hosting.json` — runtime hosting config (written by Admin → Hosting; not in git)
+
+### The Database (family rework, from 2026-11-30)
+- PostgreSQL 17 runs as the `postgres` compose service; the app connects over a unix socket in a shared volume (no password, no port; reasons in `docs/MEMORY.md` 2026-11-30). `DATABASE_URL` is required: the app waits for the database at startup and refuses to start without it.
+- **Only `services/store/*` writes SQL.** A store module takes and returns plain dicts; services call stores; routers never do. Use the helpers in `services/db.py` (`fetch_all`, `fetch_one`, `fetch_val`, `execute`, `transaction()`), always with `%s` parameters. A `dict` parameter becomes jsonb; wrap a list for a jsonb column in `db.Jsonb([...])`.
+- **Schema changes** are numbered files in `app/backend/migrations/sql/` (`NNNN_name.sql`), or `module_packages/<id>/sql/` for a module's own tables. Never edit one that has shipped; add the next number. Schema only, no starter rows, no `BEGIN`/`COMMIT`. A failing schema migration stops startup (the file-era migrations in `migrations/runner.py` still log and continue).
+- Tests get a real PostgreSQL from `docker/test/run.sh`; see `docs/TESTING.md` ("The database in tests"). To look at a change in a browser: `docker/test/scratch.sh up` (port 8010, its own brain and database).
 
 ### Atomic Writes
 **Always** use `write_json()` and `write_markdown()` from `services/file_service.py`. These use `tempfile.mkstemp` + `os.replace()` for atomic POSIX writes. Never use `open(..., 'w')` directly for Brain files.
@@ -562,7 +568,7 @@ See `agent/README.md` for the full in-app agent architecture and tool registry.
 
 | Term | Definition |
 |------|------------|
-| **Brain** | The user's data directory (`brain/USERS/{name}/`) — Markdown + JSON files. No database. The filesystem IS the database. |
+| **Brain** | The user's data directory (`brain/USERS/{name}/`) — Markdown + JSON files. Records are moving to PostgreSQL on the `family-rework` branch (see "The Database"); writing stays files. |
 | **space** | There is one data space per person: `brain/USERS/{name}/` (`user_path()`). The old personal/business workspaces were removed 2026-11-15 — see "One space" above. |
 | **module** | A named feature area (e.g. `tasks`, `chat`, `home_assistant`). Each maps to a frontend page and a backend router. Can be enabled/disabled per user. |
 | **feature role** | The family role (`member` = Parent, `kid`, `guest`) that sets which modules a person can use by default; per-account switches go on top. Separate from auth role (`admin` / `member` / `guest`). Stored in `brain/_system/features.json`. |

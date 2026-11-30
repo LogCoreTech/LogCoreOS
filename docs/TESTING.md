@@ -14,6 +14,34 @@ docker/test/run.sh pylint --disable=all --enable=E1120,E1121,E1123,E0602,E0601 -
 
 ---
 
+## The database in tests (2026-11-30)
+
+`docker/test/run.sh` starts a throwaway PostgreSQL next to the test container for every `pytest` / `python` command (same image as `docker-compose.yml`, data in memory, removed when the run ends; `WITH_DB=0` skips it, `WITH_DB=1` forces it for another command). It passes the server's admin address as `TEST_DATABASE_URL`. Two autouse fixtures in `conftest.py` do the rest:
+
+- `_database` (once per worker): creates `lc_test_<worker>`, points `settings.database_url` at it and runs every schema migration (core and each module's `sql/` folder).
+- `_clean_database` (every test): after a test that touched the database, empties every table. A test that never touched it costs nothing.
+
+So a test just uses the service or store under test. To arrange or check stored rows directly, the way older tests wrote and read JSON files, use `testkit`:
+
+```python
+import testkit
+
+def test_something():
+    testkit.seed("kv", [{"key": "a", "value": {"n": 1}}])     # insert rows as given
+    ...
+    assert testkit.dump("kv", order_by="key")[0]["value"] == {"n": 1}
+```
+
+- `testkit.seed(table, rows)` wraps values for json/jsonb columns for you. `testkit.dump(table, order_by=, where=, params=)` returns dict rows.
+- `testkit.empty_database()` (a context manager) points the app at a brand-new database with **no schema**, for testing the schema runner itself; see `tests/test_db.py`.
+- Tests must not depend on rows from another test, and schema migrations must not insert starter rows (the cleanup would delete them after the first test).
+- A bare local `pytest` without the runner has no database: anything reaching it fails with "DATABASE_URL is not set".
+- Private-layer module tests (`python -m pytest /layer/modules`) do not load this `conftest.py`; a layer test that uses the database must set it up itself until that is added.
+
+**Looking at a change in a browser:** `docker/test/scratch.sh up` runs the app from your checkout plus its own PostgreSQL on port 8010 with a brain folder under `~/.cache/lcos-scratch/` (see the script's header for `restart`, `logs`, `psql`, `down`, `wipe-db`, a second instance, a private layer, and a scratch frontend build).
+
+---
+
 ## The `brain` Fixture
 
 **Every test that reads or writes Brain files must use the `brain` fixture.**

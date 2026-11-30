@@ -14,6 +14,44 @@ sys.path.insert(0, str(Path(__file__).parent))
 import pytest
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _database():
+    """One PostgreSQL database per pytest worker, migrated once per session.
+
+    docker/test/run.sh starts the server and sets TEST_DATABASE_URL. Without
+    it (a bare local pytest) nothing is set up and any test that reaches the
+    database fails with "DATABASE_URL is not set"."""
+    import testkit
+    from config import settings
+    from services import db
+
+    url = testkit.create_worker_database()
+    if url is None:
+        yield None
+        return
+    previous = settings.database_url
+    settings.database_url = url
+    from migrations import schema
+
+    schema.run_pending()
+    yield url
+    db.close_pool()
+    settings.database_url = previous
+
+
+@pytest.fixture(autouse=True)
+def _clean_database(_database):
+    """Empty the tables after any test that used the database."""
+    from services import db
+
+    db.clear_touched()
+    yield
+    if _database and db.was_touched():
+        import testkit
+
+        testkit.reset_database()
+
+
 @pytest.fixture()
 def brain(tmp_path, monkeypatch):
     """Patch settings.brain_path to an isolated temp directory.

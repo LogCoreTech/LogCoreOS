@@ -34,9 +34,11 @@ removed from the live data by hand. Public code keeps its skip guards.
 
 ## Architecture
 
-- **Postgres 16** as a new compose service (`postgres:16-alpine`, named volume `pgdata`, no published port,
-  `mem_limit: 512m`, `shared_buffers=128MB`, healthcheck; app `depends_on` healthy). `DATABASE_URL` listed explicitly in
-  the app's environment (compose only passes listed vars). Extensions: `pg_trgm` now, `pgvector` later for library/AI search.
+- **PostgreSQL 17** as a new compose service (`postgres:17-alpine`, named volume `pgdata`, `mem_limit: 512m`,
+  `shared_buffers=128MB`, healthcheck; app `depends_on` healthy). As built (stage 0, 2026-11-30): the app reaches it
+  over a **unix socket in a shared volume**; the server listens on no network address and needs no password, so an
+  existing instance updates into it with nothing new in `docker/.env`. `DATABASE_URL` is listed explicitly in the app's
+  environment (compose only passes listed vars) and can point at any other PostgreSQL. Extensions: `pg_trgm` now, `pgvector` later for library/AI search.
 - **Driver:** `psycopg[binary]` 3 + `psycopg_pool`, sync (routes are sync `def`s). Plain parameterized SQL, no ORM.
 - **Schema migrations:** hand-rolled, numbered `.sql` files in `app/backend/migrations/sql/`, a `schema_migrations`
   table, `pg_advisory_lock`. Unlike today's file migrations, a failed schema migration **stops startup**.
@@ -78,9 +80,12 @@ removed from the live data by hand. Public code keeps its skip guards.
 
 ## Stages (each ends green: backend suite + black/isort, frontend lint + scratch build)
 
-**0. Ground work.** Postgres in compose and in `docker/test/run.sh` (sidecar on tmpfs, one database per xdist worker
-from a migrated template, truncate per test in the `brain` fixture); psycopg in `requirements.txt`; the schema runner;
-`seed()` / `dump()` test helpers for the 69 test files that assert on files today; `backup.sh` + restore note.
+**0. Ground work — done 2026-11-30.** Postgres in compose and in `docker/test/run.sh` (sidecar with its data in
+memory, one database per xdist worker, tables emptied after each test that used them); psycopg in `requirements.txt`;
+`services/db.py`; the schema runner (`migrations/schema.py`, numbered files in `migrations/sql/`, a module's own in
+`module_packages/<id>/sql/`); the first store (`services/store/kv.py`); `testkit.seed()` / `testkit.dump()` for the
+69 test files that assert on files today; `backup.sh` adds a database dump (restore steps in its header);
+`docker/test/scratch.sh` runs a throwaway app + database for browser checks.
 
 **1. Removals on the current file backend** (about 13,000 lines out before anything is ported). Order from the
 removals map, each step green, each with a cleanup migration (next free number **m037**):

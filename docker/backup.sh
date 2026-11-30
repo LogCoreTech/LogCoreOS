@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # LogCore OS — Backup Script
-# Creates a timestamped archive of all user data (Brain files + auth).
+# Creates a timestamped archive of all user data: the Brain files (+ auth) and
+# a dump of the PostgreSQL database (db/logcore.dump inside the archive).
+#
+# Restore (stack stopped except the database):
+#   tar -xzf logcore-backup-<date>.tar.gz            # gives brain/ and db/
+#   docker exec -i logcore-postgres pg_restore -U logcore -d logcore \
+#       --clean --if-exists < db/logcore.dump
 #
 # ⚠️  SECRET-GRADE OUTPUT: the archive contains brain/_system/auth.json (bcrypt
 #     password hashes), Finance/simplefin.json (bank access URLs), and the VAPID
@@ -37,8 +43,36 @@ if [ ! -d "$REPO_ROOT/brain" ]; then
   exit 1
 fi
 
+# Database dump (records live in PostgreSQL). Taken with pg_dump inside the
+# database container, custom format, so `pg_restore` can bring back everything
+# or one table. It rides inside the same archive as `db/logcore.dump`.
+#   BACKUP_SKIP_DB=1   files only (e.g. the stack is stopped on purpose)
+PG_CONTAINER="${PG_CONTAINER:-logcore-postgres}"
+STAGING="$(mktemp -d "$BACKUP_DIR/.staging-XXXXXX")"
+STAGING="$(cd "$STAGING" && pwd)"   # absolute: tar's second -C is relative to its first
+trap 'rm -f "$STAGING/db/logcore.dump" 2>/dev/null; rmdir "$STAGING/db" "$STAGING" 2>/dev/null || true' EXIT
+DB_TAR_ARGS=()
+if [ "${BACKUP_SKIP_DB:-}" = "1" ]; then
+  echo "NOTE: BACKUP_SKIP_DB=1 — this backup has the Brain files only, NOT the database."
+elif ! command -v docker > /dev/null 2>&1 \
+  || ! docker inspect "$PG_CONTAINER" > /dev/null 2>&1; then
+  # An instance from before the database existed (it is updating INTO this
+  # version): there is nothing to dump yet, the files are the whole truth.
+  echo "NOTE: no '$PG_CONTAINER' container — backing up the Brain files only."
+else
+  mkdir -p "$STAGING/db"
+  if ! docker exec "$PG_CONTAINER" pg_dump -U logcore -d logcore -Fc \
+      > "$STAGING/db/logcore.dump" || [ ! -s "$STAGING/db/logcore.dump" ]; then
+    echo "ERROR: database dump failed (is the '$PG_CONTAINER' container running?)."
+    echo "       Start the stack and retry, or set BACKUP_SKIP_DB=1 for a files-only backup."
+    exit 1
+  fi
+  chmod 600 "$STAGING/db/logcore.dump"
+  DB_TAR_ARGS=(-C "$STAGING" db/logcore.dump)
+fi
+
 # Create archive (brain/_system/auth.json is included automatically)
-tar -czf "$ARCHIVE" -C "$REPO_ROOT" brain/
+tar -czf "$ARCHIVE" -C "$REPO_ROOT" brain/ "${DB_TAR_ARGS[@]}"
 chmod 600 "$ARCHIVE"
 
 # Verify the archive is valid before rotating old backups

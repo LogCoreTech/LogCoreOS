@@ -13,12 +13,17 @@ services:
       # Set LOGCORE_LAYER_DIR in docker/.env (absolute, or relative to docker/);
       # without it an empty folder is mounted and nothing changes.
       - ${LOGCORE_LAYER_DIR:-./layer-empty}:/layer:ro
+      - pgsocket:/var/run/postgresql
       # NOTE: the host Docker socket is deliberately NOT mounted here anymore.
       # The app reaches the Docker API through the restricted socket-proxy below
       # (see DOCKER_HOST) so an app RCE can't drive the raw Engine API directly.
     environment:
       BRAIN_PATH: /data/brain
       LAYER_PATH: /layer
+      # Records live in PostgreSQL (the `postgres` service below), reached over
+      # a unix socket both containers share. No password and no network port:
+      # nothing outside these two containers can connect.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://logcore@/logcore?host=/var/run/postgresql}
       SECRET_KEY: ${SECRET_KEY}
       AI_PROVIDER: ${AI_PROVIDER:-anthropic}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
@@ -35,13 +40,48 @@ services:
       # Optional — encrypts each user's 2FA (TOTP) secret at rest; see docker/.env.example
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:-}
     depends_on:
-      - socket-proxy
+      socket-proxy:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8000/api/v1/health"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 15s
+
+  # The records database. Reached only through the unix socket in the shared
+  # `pgsocket` volume: it listens on no network address (listen_addresses='')
+  # and has no published port, which is why socket connections are trusted
+  # without a password. Data lives in the `pgdata` volume; docker/backup.sh
+  # adds a dump of it to every backup. Tuned small on purpose (a family's data
+  # is megabytes): raise shared_buffers / mem_limit only if you know you need it.
+  postgres:
+    image: postgres:17-alpine
+    container_name: logcore-postgres
+    restart: unless-stopped
+    command: >
+      postgres
+      -c listen_addresses=''
+      -c shared_buffers=128MB
+      -c max_connections=40
+    environment:
+      POSTGRES_USER: logcore
+      POSTGRES_DB: logcore
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgsocket:/var/run/postgresql
+    shm_size: 128mb
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -U logcore -d logcore"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    # No `ports:` — and nothing listens on the network anyway.
 
   # Restricted Docker API gateway. The app manages the cloudflared tunnel
   # container (recreate it with a new token) and restarts itself after a Mod
@@ -77,3 +117,7 @@ services:
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
       - app
+
+volumes:
+  pgdata:
+  pgsocket:

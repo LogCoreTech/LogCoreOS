@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     # Private layer folder (own modules, brand, AI family notes) — mounted
     # read-only at /layer by docker-compose; empty = no layer.
     layer_path: str = ""
+    # PostgreSQL (records). Set by docker-compose; a unix-socket URL by default,
+    # e.g. postgresql://logcore@/logcore?host=/var/run/postgresql
+    database_url: str = ""
+    database_pool_size: int = Field(10, ge=2, le=50)
     secret_key: str = "change-me-in-production"
     algorithm: str = "HS256"
     # Fallback only — per-user session_minutes (set at registration or in Settings) takes precedence

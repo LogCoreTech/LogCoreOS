@@ -11,6 +11,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from config import settings
 from migrations.runner import run_pending as run_migrations
+from migrations.schema import run_pending as run_schema_migrations
 from module_registry import register_routers
 from routers import (
     ai_settings,
@@ -36,6 +37,7 @@ from routers import (
     welcome_back,
 )
 from scheduler import start as start_scheduler
+from services import db
 from services.hosting_service import effective_domain_url, effective_trust_proxy_headers
 from services.update_service import get_installed_version
 
@@ -45,6 +47,10 @@ logger = logging.getLogger("logcore")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _startup_checks()
+    # PostgreSQL first: wait for it, then bring the schema up to date. Either
+    # failing stops startup (a half-built schema must never serve requests).
+    db.open_pool()
+    run_schema_migrations()
     run_migrations()
     # Module routers are wired up here, AFTER migrations — a locked module's
     # installed_modules.json entry is seeded by its own upgrade migration, so
@@ -63,6 +69,7 @@ async def lifespan(app: FastAPI):
     _announce_whats_new()
     start_scheduler()
     yield
+    db.close_pool()
 
 
 def _announce_whats_new() -> None:

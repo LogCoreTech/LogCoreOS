@@ -16,6 +16,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Custom feature roles.** Every account now has one of three family roles: **Parent** (everything), **Kid** (everything except money, contacts, homes and smart-home control) or **Guest** (only the home screen, tasks, calendar and family items), and an admin can switch single modules on or off for one account on top of that. **Nobody's access changes on update:** each account keeps exactly what it could use before, saved as per-account switches, and an account on a custom role moves to the closest of the three. One thing does stop working: an item that was shared with a custom role (rather than with a person or the household) is no longer shared with those people; share it with them again.
 - **Infisical secrets integration.** Secrets live in `docker/.env`. **If your instance pulled its secrets from Infisical, copy them into `docker/.env` before updating** (`SECRET_KEY` first, or everyone is signed out and 2FA secrets become unreadable).
 
+### Added — a real database under the hood (family rework, in progress)
+
+- **PostgreSQL now runs beside the app** (a second small container, set up for you). Nothing uses it for your data yet on this branch; modules move onto it stage by stage. It has no password to manage and no network port: only the app container can reach it.
+- **Backups include the database**: `docker/backup.sh` adds a database dump to the same archive as your Brain files, and its header shows the restore command.
+- The health check now reports a problem when the database is down, so a bad update rolls itself back.
+
 ### Added — your own private layer (modules, name and colors, AI family notes)
 
 - Point `LOGCORE_LAYER_DIR` in `docker/.env` at a folder of your own (for example a private git repo) and LogCore loads it alongside the app: **your own modules** (they show in the Mod Store and can be limited to named people), **your app name, colors and icons**, and **family notes your AI reads** in every chat. Your folder is never touched by updates, so there is nothing to merge. How to build one: `docs/MODULE_AUTHORING.md` → "Private layer". Without a layer nothing changes.
