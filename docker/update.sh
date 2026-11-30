@@ -113,12 +113,15 @@ migrate_infisical_cache_key() {
 # docker-compose.yml only defines the n8n service under the "n8n" profile
 # (COMPOSE_PROFILES=n8n in docker/.env). An instance that was already running
 # n8n before that change has no such line, so add it here — otherwise the next
-# `up` would stop managing the container. Instances without n8n are left alone.
+# `up` would stop managing the container. Instances without n8n are left alone,
+# and so is any instance whose docker/.env already has a COMPOSE_PROFILES line:
+# that line is the owner's choice, even when empty (n8n deliberately off).
+# Fixed 2026-11-29: an empty line used to be treated as "never decided", which
+# switched n8n back on for an instance that only had an old, unused n8n volume.
 migrate_n8n_profile() {
     [[ -f "$ENV_FILE" ]] || return 0
-    local current project
-    current="$(grep -E '^COMPOSE_PROFILES=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
-    [[ ",${current}," == *",n8n,"* ]] && return 0
+    grep -qE '^COMPOSE_PROFILES=' "$ENV_FILE" 2>/dev/null && return 0
+    local current="" project
 
     project="$(basename "$DOCKER_DIR")"
     if ! docker volume inspect "${project}_n8n_data" &>/dev/null \
