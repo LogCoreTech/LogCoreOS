@@ -214,6 +214,59 @@ def _import_tags(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_inbox(brain: Path) -> dict[str, int]:
+    from services.store.inbox import NOTIFICATIONS, SUGGESTIONS_KEY, TRASH
+
+    counts = {"notifications": 0, "suggestion_settings": 0, "trash": 0}
+    for store in _stores(brain):
+        folder = brain / "USERS" / store
+        notes = _records(
+            folder / "notifications.json", "notifications", f"{store} notifications", counts
+        )
+        if notes:
+            NOTIFICATIONS.write(store, {"notifications": notes})
+            counts["notifications"] += len(notes)
+        settings = read_json(folder / "suggestions.json", default=None)
+        if isinstance(settings, dict) and settings:
+            user_kv.set(store, SUGGESTIONS_KEY, settings)
+            counts["suggestion_settings"] += 1
+        entries = _records(folder / "Trash" / "trash.json", "entries", f"{store} trash", counts)
+        if entries:
+            TRASH.write(store, {"entries": entries})
+            counts["trash"] += len(entries)
+    return counts
+
+
+def _import_dashboards(brain: Path) -> dict[str, int]:
+    from services.profile_service import POOL_PROFILE_KEY
+    from services.store.dashboards import DASHBOARDS, TEMPLATES
+
+    counts = {"dashboards": 0, "templates": 0, "pool_profiles": 0}
+    for store in _stores(brain):
+        folder = brain / "USERS" / store / "Dashboards"
+        dashboards = _records(
+            folder / "dashboards.json", "dashboards", f"{store} dashboards", counts
+        )
+        if dashboards:
+            DASHBOARDS.write(store, {"dashboards": dashboards})
+            counts["dashboards"] += len(dashboards)
+        templates = _records(folder / "templates.json", "templates", f"{store} templates", counts)
+        if templates:
+            TEMPLATES.write(store, {"templates": templates})
+            counts["templates"] += len(templates)
+    shared = _records(
+        brain / "_system" / "dashboard_templates.json", "templates", "global templates", counts
+    )
+    if shared:
+        TEMPLATES.write("_global", {"templates": shared})
+        counts["templates"] += len(shared)
+    pool_profile = read_json(brain / "USERS" / "_household" / "profile.json", default=None)
+    if isinstance(pool_profile, dict) and pool_profile:
+        user_kv.set("_household", POOL_PROFILE_KEY, pool_profile)
+        counts["pool_profiles"] = 1
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
@@ -222,6 +275,8 @@ FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("events", _import_events),
     ("goals", _import_goals),
     ("tags", _import_tags),
+    ("inbox", _import_inbox),
+    ("dashboards", _import_dashboards),
 ]
 
 

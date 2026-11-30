@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import pytest
 
 import services.profile_service as svc
-from services.file_service import user_path, write_json
+from services.store import user_kv
 
 USER = "TestUser"
 
@@ -23,13 +23,12 @@ def user_dir(brain):
 
 
 # ---------------------------------------------------------------------------
-# get_priority_order — pool pseudo-users (still read profile.json directly)
+# get_priority_order — pool pseudo-users (their own settings document)
 # ---------------------------------------------------------------------------
 
 
 def test_get_priority_order_pool_from_json(brain):
-    (brain / "USERS" / "_household").mkdir(parents=True, exist_ok=True)
-    write_json(user_path("_household") / "profile.json", {"priority_order": ["A", "B"]})
+    user_kv.set("_household", svc.POOL_PROFILE_KEY, {"priority_order": ["A", "B"]})
     assert svc.get_priority_order("_household") == ["A", "B"]
 
 

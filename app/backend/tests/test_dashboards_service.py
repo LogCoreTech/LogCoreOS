@@ -13,7 +13,7 @@ import testkit
 from services import auth_service, contacts_service
 from services import dashboard_templates_service as tmpl_svc
 from services import dashboards_service as svc
-from services.dashboard_blocks.registry import REGISTRY, BlockRenderCtx, _load_all_resolvers
+from services.dashboard_blocks.registry import BlockRenderCtx, _load_all_resolvers
 from services.dashboard_blocks.render import render_block
 
 _load_all_resolvers()
@@ -191,6 +191,21 @@ def test_viewer_scope_default_always_succeeds_without_toggle(users):
     assert result.ok is True
 
 
+def _legacy_dashboard(brain, store, blocks):
+    """A dashboard on disk the way a file-era instance had it (what the old
+    grid migrations change)."""
+    from migrations import legacy
+
+    return legacy.create_dashboard(brain, store, store, "Old Board", "📊", blocks)
+
+
+def _legacy_blocks(brain, store, dashboard_id):
+    from migrations import legacy
+
+    dashboards = {d["id"]: d for d in legacy.list_dashboards(brain, store)}
+    return dashboards[dashboard_id]["blocks"]
+
+
 # ---------------------------------------------------------------------------
 # m011 — grid rescale (12 cols/80px rows -> 36 cols/24px rows) migration
 # ---------------------------------------------------------------------------
@@ -201,19 +216,17 @@ def test_m011_rescales_existing_dashboard_grid_units(users, brain):
         testkit.legacy_user(brain, _name)
     from migrations.runner import m011_rescale_dashboard_grid_units
 
-    d = svc.create_dashboard("Alice", "Alice", "Old Board")
     old_block = {
         "id": "block-1",
         "type": "top3_tasks",
         "config": {},
         "layout": {"lg": {"x": 4, "y": 0, "w": 4, "h": 3}, "sm": {"x": 0, "y": 0, "w": 2, "h": 3}},
     }
-    svc.update_dashboard("Alice", d["id"], {"blocks": [old_block]})
+    d = _legacy_dashboard(brain, "Alice", [old_block])
 
     m011_rescale_dashboard_grid_units(brain)
 
-    rescaled = svc.get_dashboard("Alice", d["id"])
-    block = rescaled["blocks"][0]
+    block = _legacy_blocks(brain, "Alice", d["id"])[0]
     assert block["layout"]["lg"] == {"x": 12, "y": 0, "w": 12, "h": 9}
     assert block["layout"]["sm"] == {"x": 0, "y": 0, "w": 6, "h": 9}
 
@@ -222,8 +235,7 @@ def test_m011_rescales_existing_dashboard_grid_units(users, brain):
     # this explicitly so a future idempotency guard is a deliberate change,
     # not a silent behavior shift this test would otherwise mask.
     m011_rescale_dashboard_grid_units(brain)
-    twice = svc.get_dashboard("Alice", d["id"])
-    assert twice["blocks"][0]["layout"]["lg"]["w"] == 36
+    assert _legacy_blocks(brain, "Alice", d["id"])[0]["layout"]["lg"]["w"] == 36
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +248,6 @@ def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
         testkit.legacy_user(brain, _name)
     from migrations.runner import m012_rescale_dashboard_mobile_grid_units
 
-    d = svc.create_dashboard("Alice", "Alice", "Board")
     # Two blocks with different sm-width provenance: one still at the
     # pre-m011 value (w:2), one already blindly ×3'd BY m011 (w:6) — m012
     # must normalize both to the same w:12, since neither value was ever
@@ -261,12 +272,11 @@ def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
             },
         },
     ]
-    svc.update_dashboard("Alice", d["id"], {"blocks": blocks})
+    d = _legacy_dashboard(brain, "Alice", blocks)
 
     m012_rescale_dashboard_mobile_grid_units(brain)
 
-    result = svc.get_dashboard("Alice", d["id"])
-    b1, b2 = result["blocks"]
+    b1, b2 = _legacy_blocks(brain, "Alice", d["id"])
     assert b1["layout"]["sm"] == {"x": 0, "y": 0, "w": 12, "h": 9}
     assert b2["layout"]["sm"] == {"x": 0, "y": 9, "w": 12, "h": 9}
     # lg untouched — this migration only concerns the sm breakpoint
@@ -275,8 +285,8 @@ def test_m012_normalizes_mobile_layout_regardless_of_prior_width(users, brain):
 
     # Idempotent by design (unlike m011's multiply) — a second run is a no-op
     m012_rescale_dashboard_mobile_grid_units(brain)
-    twice = svc.get_dashboard("Alice", d["id"])
-    assert twice["blocks"][0]["layout"]["sm"] == {"x": 0, "y": 0, "w": 12, "h": 9}
+    again = _legacy_blocks(brain, "Alice", d["id"])
+    assert again[0]["layout"]["sm"] == {"x": 0, "y": 0, "w": 12, "h": 9}
 
 
 # ---------------------------------------------------------------------------

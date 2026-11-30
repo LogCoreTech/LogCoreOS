@@ -24,7 +24,7 @@ from typing import Any
 
 from services import dashboard_index
 from services.auth_service import get_user_by_name, list_users
-from services.file_service import dashboards_path, read_json, write_json
+from services.store.dashboards import DASHBOARDS
 
 POOL_HOUSEHOLD = "_household"
 POOL_LABEL = {POOL_HOUSEHOLD: "household"}
@@ -69,11 +69,11 @@ def _dashboards_lock(store_user: str) -> threading.Lock:
 
 
 def _load(store_user: str) -> dict:
-    return read_json(dashboards_path(store_user), default={"dashboards": []})
+    return DASHBOARDS.read(store_user)
 
 
 def _save(store_user: str, data: dict) -> None:
-    write_json(dashboards_path(store_user), data)
+    DASHBOARDS.write(store_user, data)
 
 
 def list_dashboards(store_user: str) -> list[dict]:

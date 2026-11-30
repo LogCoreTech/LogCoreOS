@@ -7,31 +7,27 @@ the `_household` pseudo-user, which has no Contact record of its own.
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from services.file_service import read_json, user_path
+from services.store import user_kv
 
 DEFAULT_PRIORITY_ORDER = ["Religion", "Family", "Job", "Personal Growth", "Hobbies"]
 
 
-def _json_path(user_name: str) -> Path:
-    return user_path(user_name) / "profile.json"
+# A shared pool's own settings (was USERS/_household/profile.json).
+POOL_PROFILE_KEY = "pool_profile"
 
 
 def get_priority_order(user_name: str) -> list[str]:
     """Priority order for a user or pool. Real users: read from their
     self-contact (the merged source of truth, auto-created if missing).
-    The household pool pseudo-user (_household): read its own profile.json
-    directly — pools have no Contact record."""
+    The household pool pseudo-user (_household): read its own settings
+    in user_kv —
+    pools have no Contact record."""
     from services import contacts_service
 
     if contacts_service.is_pool(user_name):
-        json_path = _json_path(user_name)
-        if json_path.exists():
-            data = read_json(json_path, default={})
-            order = data.get("priority_order")
-            if order and isinstance(order, list):
-                return order
+        order = user_kv.get(user_name, POOL_PROFILE_KEY, {}).get("priority_order")
+        if order and isinstance(order, list):
+            return order
         return list(DEFAULT_PRIORITY_ORDER)
 
     self_contact = contacts_service.get_self_contact(user_name, create_if_missing=True)

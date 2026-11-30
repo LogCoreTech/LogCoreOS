@@ -21,7 +21,7 @@ from migrations.runner import (
     m036_family_only_notice,
     run_pending,
 )
-from services import mod_store_service, suggestions_service
+from services import mod_store_service
 from services.file_service import read_json, write_json
 
 
@@ -268,12 +268,12 @@ def test_m035_cleans_dashboards_keys_bank_maps_and_turns(legacy):
 def test_m036_notifies_only_people_with_real_business_data(legacy):
     m036_family_only_notice(legacy)
 
-    alice = read_json(suggestions_service._notifications_path("Alice"))["notifications"]
+    alice = read_json(legacy / "USERS" / "Alice" / "notifications.json")["notifications"]
     titles = [n["title"] for n in alice]
     assert "Your old Business data is no longer shown" in titles
     assert "The old shared Team data is no longer shown" in titles  # Alice is an admin
     assert all("action" not in n for n in alice)  # plain notices: no accept/decline buttons
-    bob = suggestions_service._notifications_path("Bob")
+    bob = legacy / "USERS" / "Bob" / "notifications.json"
     assert not bob.exists() or not read_json(bob)["notifications"]  # only an empty placeholder
 
 

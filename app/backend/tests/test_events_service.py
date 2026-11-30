@@ -95,10 +95,9 @@ def test_delete_event_removes_from_list(brain):
     delete_event(USER, ev["id"], deleted_by=USER)
     assert get_event(USER, ev["id"]) is None
 
-    from services.file_service import read_json as _read_json
-    from services.trash_service import _trash_json_path
+    from services.store.inbox import TRASH
 
-    data = _read_json(_trash_json_path(USER))
+    data = TRASH.read(USER)
     assert any(e["original_id"] == ev["id"] for e in data["entries"])
 
 

@@ -3,8 +3,7 @@ from pydantic import BaseModel, Field
 
 from routers.auth import get_current_user, require_admin
 from services.auth_service import today_for_user
-from services.file_service import read_json, user_path, write_json
-from services.profile_service import get_priority_order
+from services.profile_service import POOL_PROFILE_KEY, get_priority_order
 from services.rate_limiter import rate_limit
 from services.store import user_kv
 from services.store.tasks import DAILY_OVERRIDE_KEY
@@ -55,8 +54,10 @@ def set_pool_priorities(
 ):
     """Set the category order for the household pool (admin only)."""
     if req.household is not None:
-        pool_path = user_path("_household") / "profile.json"
-        existing = read_json(pool_path, default={})
-        existing["priority_order"] = req.household
-        write_json(pool_path, existing)
+        user_kv.update(
+            "_household",
+            POOL_PROFILE_KEY,
+            lambda current: {**(current or {}), "priority_order": req.household},
+            default={},
+        )
     return {"ok": True}

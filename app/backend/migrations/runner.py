@@ -280,7 +280,7 @@ def m010_seed_home_dashboards(brain: Path) -> None:
     only the personal Home dashboard is ever created now.)"""
     import uuid
 
-    from services import auth_service, dashboards_service
+    from services import auth_service
     from services.file_service import brain_path as _brain_path
 
     # Route dashboards_service's file I/O through the SAME brain root the
@@ -303,7 +303,7 @@ def m010_seed_home_dashboards(brain: Path) -> None:
         name = user["name"]
         record = legacy.get_user_by_name(brain, name) or {}
         try:
-            if dashboards_service.list_dashboards(name):
+            if legacy.list_dashboards(brain, name):
                 continue  # already has one — never overwrite
 
             blocks = [
@@ -338,8 +338,7 @@ def m010_seed_home_dashboards(brain: Path) -> None:
                     "layout": {"lg": _lg(6, 3, 6, 3), "sm": _sm(12)},
                 },
             ]
-            dashboard = dashboards_service.create_dashboard(name, name, "Home", "🏠")
-            dashboards_service.update_dashboard(name, dashboard["id"], {"blocks": blocks}, by=name)
+            dashboard = legacy.create_dashboard(brain, name, name, "Home", "🏠", blocks)
             if not auth_service.personal_value(record.get("default_dashboard_id")):
                 legacy.update_user(brain, user["id"], {"default_dashboard_id": dashboard["id"]})
             seeded += 1
@@ -376,7 +375,6 @@ def m011_rescale_dashboard_grid_units(brain: Path) -> None:
     existing dashboards keep their visual position/size. Covers every user
     store AND the household pool via _all_stores() — m010's
     narrower per-user loop would miss pool dashboards entirely."""
-    from services import dashboards_service
     from services.file_service import brain_path as _brain_path
 
     if brain != _brain_path():
@@ -390,7 +388,7 @@ def m011_rescale_dashboard_grid_units(brain: Path) -> None:
     rescaled = 0
     for store_user in legacy.all_stores(brain):
         try:
-            dashboards = dashboards_service.list_dashboards(store_user)
+            dashboards = legacy.list_dashboards(brain, store_user)
             for d in dashboards:
                 new_blocks = []
                 changed = False
@@ -405,7 +403,7 @@ def m011_rescale_dashboard_grid_units(brain: Path) -> None:
                         changed = True
                     new_blocks.append({**b, "layout": new_layout})
                 if changed:
-                    dashboards_service.update_dashboard(store_user, d["id"], {"blocks": new_blocks})
+                    legacy.set_dashboard_blocks(brain, store_user, d["id"], new_blocks)
                     rescaled += 1
         except Exception:
             logger.exception("m011: failed to rescale dashboards for %r — skipping", store_user)
@@ -436,7 +434,6 @@ def m012_rescale_dashboard_mobile_grid_units(brain: Path) -> None:
     Bonus property this approach has that m011's multiply doesn't: setting a
     fixed value is idempotent. Running this twice is harmless.
     """
-    from services import dashboards_service
     from services.file_service import brain_path as _brain_path
 
     if brain != _brain_path():
@@ -447,7 +444,7 @@ def m012_rescale_dashboard_mobile_grid_units(brain: Path) -> None:
     rescaled = 0
     for store_user in legacy.all_stores(brain):
         try:
-            dashboards = dashboards_service.list_dashboards(store_user)
+            dashboards = legacy.list_dashboards(brain, store_user)
             for d in dashboards:
                 new_blocks = []
                 changed = False
@@ -462,7 +459,7 @@ def m012_rescale_dashboard_mobile_grid_units(brain: Path) -> None:
                     else:
                         new_blocks.append(b)
                 if changed:
-                    dashboards_service.update_dashboard(store_user, d["id"], {"blocks": new_blocks})
+                    legacy.set_dashboard_blocks(brain, store_user, d["id"], new_blocks)
                     rescaled += 1
         except Exception:
             logger.exception("m012: failed to rescale mobile layout for %r — skipping", store_user)
@@ -852,7 +849,6 @@ def m036_family_only_notice(brain: Path) -> None:
     if brain != brain_path():
         return
     from services.legacy_data import has_real_data
-    from services.suggestions_service import notify_user
 
     users_dir = brain / "USERS"
     if not users_dir.exists():
@@ -861,14 +857,14 @@ def m036_family_only_notice(brain: Path) -> None:
     for user in users:
         try:
             if has_real_data(users_dir / user["name"] / "Business"):
-                notify_user(
+                legacy.add_notification(
+                    brain,
                     user["name"],
                     "Your old Business data is no longer shown",
                     "LogCore is now a home and family app. Your old Business workspace data is "
                     "still stored safely, but it isn't shown any more. Download a copy from "
                     "Settings → Account → Export.",
                     source="system",
-                    url="/settings/account",
                 )
         except Exception:
             logger.exception("m036: failed to notify %r", user.get("name"))
@@ -877,14 +873,14 @@ def m036_family_only_notice(brain: Path) -> None:
             if user.get("role") != "admin":
                 continue
             try:
-                notify_user(
+                legacy.add_notification(
+                    brain,
                     user["name"],
                     "The old shared Team data is no longer shown",
                     "LogCore is now a home and family app. The old shared Team data is still "
                     "stored safely, but it isn't shown any more. Download a copy from "
                     "Settings → Account → Export old Team data.",
                     source="system",
-                    url="/settings/account",
                 )
             except Exception:
                 logger.exception("m036: failed to notify admin %r", user.get("name"))

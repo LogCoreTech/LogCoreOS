@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import pytest
 
 from services import auth_service, task_service, trash_service
-from services.file_service import read_json
+from services.store.inbox import TRASH
 from services.store.tasks import TASKS
 
 USER = "TestUser"
@@ -51,7 +51,7 @@ def test_soft_delete_writes_index_before_any_move(user_brain):
     task = task_service.add_task(USER, _make_task())
     task_service.delete_task(USER, task["id"], deleted_by=USER)
 
-    data = read_json(trash_service._trash_json_path(USER))
+    data = TRASH.read(USER)
     assert len(data["entries"]) == 1
     entry = data["entries"][0]
     assert entry["module"] == "tasks"
@@ -137,14 +137,12 @@ def test_purge_expired_only_removes_past_entries(user_brain, monkeypatch):
                 e["expires_at"] = "2000-01-01T00:00:00+00:00"
         return data
 
-    from services.file_service import update_json
-
-    update_json(trash_service._trash_json_path(USER), _backdate, default={"entries": []})
+    TRASH.update(USER, _backdate)
 
     results = trash_service.purge_expired()
     assert results.get(USER) == 1
 
-    data = read_json(trash_service._trash_json_path(USER))
+    data = TRASH.read(USER)
     remaining_ids = {e["original_id"] for e in data["entries"]}
     assert task_a["id"] not in remaining_ids
     assert task_b["id"] in remaining_ids

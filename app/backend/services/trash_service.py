@@ -29,7 +29,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from services.file_service import read_json, update_json, user_path
+from services.file_service import user_path
+from services.store.inbox import TRASH
 
 logger = logging.getLogger("logcore.trash")
 
@@ -41,10 +42,6 @@ class TrashModuleUnavailable(RuntimeError):
     today (never installed, uninstalled, or its manifest/trash_handlers
     failed to import). Callers (routers/trash.py) catch this specifically
     and return a real, readable error — never a bare 404/500."""
-
-
-def _trash_json_path(store_user: str) -> Path:
-    return user_path(store_user) / "Trash" / "trash.json"
 
 
 def _trash_files_dir(store_user: str) -> Path:
@@ -91,7 +88,7 @@ def soft_delete(
         data.setdefault("entries", []).append(entry)
         return data
 
-    update_json(_trash_json_path(store_user), _append, default={"entries": []})
+    TRASH.update(store_user, _append)
 
     if move_path is not None and move_path.exists():
         dest_dir = _trash_files_dir(store_user) / entry_id
@@ -107,7 +104,7 @@ def soft_delete(
                     e["file_ref"] = file_ref
             return data
 
-        update_json(_trash_json_path(store_user), _set_file_ref, default={"entries": []})
+        TRASH.update(store_user, _set_file_ref)
 
     return entry
 
@@ -120,8 +117,7 @@ def restore(*, store_user: str, entry_id: str, actor: str) -> dict:
     user-facing failures the router must surface, never swallow."""
     from module_registry import discover_manifests, trash_dispatch
 
-    trash_path = _trash_json_path(store_user)
-    data = read_json(trash_path, default={"entries": []})
+    data = TRASH.read(store_user)
     entry = next((e for e in data.get("entries", []) if e["id"] == entry_id), None)
     if entry is None:
         raise ValueError("Trash entry not found")
@@ -142,14 +138,13 @@ def restore(*, store_user: str, entry_id: str, actor: str) -> dict:
         data["entries"] = [e for e in data.get("entries", []) if e["id"] != entry_id]
         return data
 
-    update_json(trash_path, _remove, default={"entries": []})
+    TRASH.update(store_user, _remove)
     return result
 
 
 def purge_one(*, store_user: str, entry_id: str) -> bool:
     """Permanently delete one trash entry immediately, ahead of the 30-day
     window — the Trash page's own "delete permanently" action."""
-    trash_path = _trash_json_path(store_user)
     removed = {"ok": False}
 
     def _remove(data: dict) -> dict:
@@ -159,7 +154,7 @@ def purge_one(*, store_user: str, entry_id: str) -> bool:
         data["entries"] = kept
         return data
 
-    update_json(trash_path, _remove, default={"entries": []})
+    TRASH.update(store_user, _remove)
     if removed["ok"]:
         file_dir = _trash_files_dir(store_user) / entry_id
         if file_dir.exists():
@@ -180,8 +175,7 @@ def purge_expired() -> dict[str, int]:
 
     results: dict[str, int] = {}
     for store_user in stores:
-        trash_path = _trash_json_path(store_user)
-        if not trash_path.exists():
+        if not TRASH.exists(store_user):
             continue
         purged_ids: list[str] = []
 
@@ -195,7 +189,7 @@ def purge_expired() -> dict[str, int]:
             data["entries"] = keep
             return data
 
-        update_json(trash_path, _sweep, default={"entries": []})
+        TRASH.update(store_user, _sweep)
         for entry_id in purged_ids:
             file_dir = _trash_files_dir(store_user) / entry_id
             if file_dir.exists():
@@ -251,7 +245,7 @@ def list_trash_for_user(user: dict) -> list[dict]:
 
     results: list[dict] = []
     for store_user in stores:
-        data = read_json(_trash_json_path(store_user), default={"entries": []})
+        data = TRASH.read(store_user)
         scope = "pool" if store_user in pool_users else "personal"
         for entry in data.get("entries", []):
             dispatched = dispatch.get(entry["record_type"])

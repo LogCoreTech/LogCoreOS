@@ -12,6 +12,8 @@ from services.file_service import write_json
 from services.store import kv, user_kv
 from services.store.collection import Collection, delete_owner_everywhere
 
+ALL_FAMILIES = [name for name, _fn in importer.FAMILIES]
+
 
 @pytest.fixture()
 def things():
@@ -195,7 +197,7 @@ def test_import_copies_accounts_settings_and_system_state(brain):
     )
     kv.delete("installed_modules")  # the brain fixture's own installs: start as a real first boot
 
-    assert importer.run(brain) == ["system", "accounts", "tasks", "events", "goals", "tags"]
+    assert importer.run(brain) == ALL_FAMILIES
 
     assert [u["name"] for u in auth_service.all_users()] == ["Mom", "Kid One"]
     kid = auth_service.get_user_by_name("Kid One")
@@ -220,14 +222,14 @@ def test_import_copies_accounts_settings_and_system_state(brain):
 
 def test_import_runs_once(brain):
     testkit.legacy_user(brain, "Mom")
-    assert importer.run(brain) == ["system", "accounts", "tasks", "events", "goals", "tags"]
+    assert importer.run(brain) == ALL_FAMILIES
     testkit.legacy_user(brain, "Late")  # a file change after the import is not picked up
     assert importer.run(brain) == []
     assert [u["name"] for u in auth_service.all_users()] == ["Mom"]
 
 
 def test_import_of_a_fresh_install_is_empty_and_harmless(brain):
-    assert importer.run(brain) == ["system", "accounts", "tasks", "events", "goals", "tags"]
+    assert importer.run(brain) == ALL_FAMILIES
     assert auth_service.all_users() == []
 
 
@@ -335,3 +337,62 @@ def test_import_events_goals_progress_and_tags(brain):
     assert families["events"]["counts"] == {"events": 2}
     assert families["goals"]["counts"] == {"goals": 1, "progress_histories": 1}
     assert families["tags"]["counts"] == {"vocabularies": 1}
+
+
+def test_import_inbox_dashboards_templates_and_pool_settings(brain):
+    from services import (
+        dashboard_templates_service,
+        dashboards_service,
+        profile_service,
+        suggestions_service,
+        trash_service,
+    )
+
+    testkit.legacy_user(brain, "Mom", role="admin")
+    home = brain / "USERS" / "Mom"
+    write_json(
+        home / "notifications.json",
+        {"notifications": [{"id": "n1", "title": "Hi", "body": "", "delivery": "in_app"}]},
+    )
+    write_json(home / "suggestions.json", {"daily_digest": {"enabled": False}})
+    write_json(
+        home / "Trash" / "trash.json",
+        {
+            "entries": [
+                {
+                    "id": "tr1",
+                    "module": "tasks",
+                    "record_type": "task",
+                    "original_id": "t9",
+                    "payload": {"id": "t9", "title": "Deleted task"},
+                    "expires_at": "2999-01-01T00:00:00+00:00",
+                }
+            ]
+        },
+    )
+    board = legacy.create_dashboard(brain, "Mom", "Mom", "Home", "🏠", [])
+    write_json(
+        home / "Dashboards" / "templates.json",
+        {"templates": [{"id": "pt", "name": "Mine", "blocks": []}]},
+    )
+    write_json(
+        brain / "_system" / "dashboard_templates.json",
+        {"templates": [{"id": "gt", "name": "For everyone", "blocks": []}]},
+    )
+    write_json(brain / "USERS" / "_household" / "profile.json", {"priority_order": ["Family"]})
+
+    importer.run(brain)
+
+    assert [n["title"] for n in suggestions_service.get_notifications("Mom")] == ["Hi"]
+    assert suggestions_service.get_config("Mom")["daily_digest"]["enabled"] is False
+    from services.store.inbox import TRASH
+
+    assert [e["original_id"] for e in TRASH.items("Mom")] == ["t9"]
+    assert trash_service.purge_expired() == {}  # nothing expired, nothing lost
+    assert [d["id"] for d in dashboards_service.list_dashboards("Mom")] == [board["id"]]
+    assert dashboard_templates_service.get_template_by_id("gt")["name"] == "For everyone"
+    assert dashboard_templates_service.get_template_by_id("pt")["name"] == "Mine"
+    assert profile_service.get_priority_order("_household") == ["Family"]
+    counts = importer.state()["families"]
+    assert counts["inbox"]["counts"] == {"notifications": 1, "suggestion_settings": 1, "trash": 1}
+    assert counts["dashboards"]["counts"] == {"dashboards": 1, "templates": 2, "pool_profiles": 1}

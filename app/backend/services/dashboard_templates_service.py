@@ -21,32 +21,19 @@ from datetime import datetime, timezone
 from typing import Any
 
 from services.auth_service import get_user_by_name, list_users
-from services.file_service import (
-    dashboard_templates_path,
-    global_dashboard_templates_path,
-    read_json,
-    write_json,
-)
+from services.store.dashboards import TEMPLATES
 
 GLOBAL_OWNER = "_global"
 SUBJECT_TYPES = {"contact"}
 _LABEL_MAX = 80
 
 
-def _template_store_path(owner: str):
-    return (
-        global_dashboard_templates_path()
-        if owner == GLOBAL_OWNER
-        else dashboard_templates_path(owner)
-    )
-
-
 def _load_template_store(owner: str) -> dict:
-    return read_json(_template_store_path(owner), default={"templates": []})
+    return TEMPLATES.read(owner)
 
 
 def _save_template_store(owner: str, data: dict) -> None:
-    write_json(_template_store_path(owner), data)
+    TEMPLATES.write(owner, data)
 
 
 def list_global_templates() -> list[dict]:

@@ -5,9 +5,9 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from config import settings
 from services.auth_service import get_user_by_name, today_for_user
-from services.file_service import read_json, user_path, write_json
+from services.store import user_kv
+from services.store.inbox import NOTIFICATIONS, SUGGESTIONS_KEY
 from services.store.tasks import HISTORY, TASKS
 
 logger = logging.getLogger("logcore.suggestions")
@@ -52,14 +52,6 @@ _BUILTIN_DEFAULTS: dict[str, dict] = {
 # ---------------------------------------------------------------------------
 
 
-def _suggestions_path(user_name: str):
-    return user_path(user_name) / "suggestions.json"
-
-
-def _notifications_path(user_name: str):
-    return user_path(user_name) / "notifications.json"
-
-
 # ---------------------------------------------------------------------------
 # Config CRUD
 # ---------------------------------------------------------------------------
@@ -67,7 +59,7 @@ def _notifications_path(user_name: str):
 
 def get_config(user_name: str) -> dict:
     """Get per-user suggestion config merged with defaults."""
-    data = read_json(_suggestions_path(user_name), default={})
+    data = user_kv.get(user_name, SUGGESTIONS_KEY, {})
     result: dict[str, Any] = {}
     for key, defaults in _BUILTIN_DEFAULTS.items():
         result[key] = {**defaults, **data.get(key, {})}
@@ -77,7 +69,7 @@ def get_config(user_name: str) -> dict:
 
 def update_config(user_name: str, suggestion_id: str, updates: dict) -> dict:
     """Patch fields on one suggestion (builtin or custom by ID)."""
-    data = read_json(_suggestions_path(user_name), default={})
+    data = user_kv.get(user_name, SUGGESTIONS_KEY, {})
     if suggestion_id in _BUILTIN_DEFAULTS:
         current = {**_BUILTIN_DEFAULTS[suggestion_id], **data.get(suggestion_id, {})}
         current.update(updates)
@@ -89,14 +81,13 @@ def update_config(user_name: str, suggestion_id: str, updates: dict) -> dict:
                 c.update(updates)
                 break
         data["custom"] = customs
-    write_json(_suggestions_path(user_name), data)
+    user_kv.set(user_name, SUGGESTIONS_KEY, data)
     return get_config(user_name)
 
 
 def create_custom(user_name: str, suggestion_data: dict) -> dict:
     """Add a new custom suggestion and return it."""
-    path = _suggestions_path(user_name)
-    data = read_json(path, default={})
+    data = user_kv.get(user_name, SUGGESTIONS_KEY, {})
     customs = data.get("custom", [])
     new_s = {
         "id": str(uuid.uuid4()),
@@ -112,20 +103,19 @@ def create_custom(user_name: str, suggestion_data: dict) -> dict:
     }
     customs.append(new_s)
     data["custom"] = customs
-    write_json(path, data)
+    user_kv.set(user_name, SUGGESTIONS_KEY, data)
     return new_s
 
 
 def delete_custom(user_name: str, suggestion_id: str) -> bool:
     """Remove a custom suggestion; returns True if found and deleted."""
-    path = _suggestions_path(user_name)
-    data = read_json(path, default={})
+    data = user_kv.get(user_name, SUGGESTIONS_KEY, {})
     customs = data.get("custom", [])
     filtered = [c for c in customs if c["id"] != suggestion_id]
     if len(filtered) == len(customs):
         return False
     data["custom"] = filtered
-    write_json(path, data)
+    user_kv.set(user_name, SUGGESTIONS_KEY, data)
     return True
 
 
@@ -135,7 +125,7 @@ def delete_custom(user_name: str, suggestion_id: str) -> bool:
 
 
 def get_notifications(user_name: str, limit: int = 20, delivery: str | None = None) -> list:
-    data = read_json(_notifications_path(user_name), default={"notifications": []})
+    data = NOTIFICATIONS.read(user_name)
     notifs = data.get("notifications", [])
     if delivery:
         notifs = [n for n in notifs if n.get("delivery") == delivery]
@@ -150,8 +140,6 @@ def add_notification(
     delivery: str,
     action: dict | None = None,
 ) -> dict:
-    path = _notifications_path(user_name)
-    data = read_json(path, default={"notifications": []})
     notif = {
         "id": str(uuid.uuid4()),
         "title": title,
@@ -165,43 +153,44 @@ def add_notification(
         # Actionable notification (accept/decline handshake). status: pending → resolved.
         notif["action"] = action
         notif["status"] = "pending"
-    data["notifications"].append(notif)
-    data["notifications"] = data["notifications"][-_NOTIF_CAP:]
-    write_json(path, data)
+
+    def _add(data: dict) -> dict:
+        data["notifications"].append(notif)
+        data["notifications"] = data["notifications"][-_NOTIF_CAP:]
+        return data
+
+    NOTIFICATIONS.update(user_name, _add)
     return notif
 
 
 def resolve_notification(user_name: str, notif_id: str) -> dict | None:
     """Mark an actionable notification resolved (+read) and return its record so the
     caller can execute its action. Returns None if not found."""
-    path = _notifications_path(user_name)
-    data = read_json(path, default={"notifications": []})
+    data = NOTIFICATIONS.read(user_name)
     for n in data["notifications"]:
         if n["id"] == notif_id:
             n["status"] = "resolved"
             n["read"] = True
-            write_json(path, data)
+            NOTIFICATIONS.write(user_name, data)
             return n
     return None
 
 
 def mark_read(user_name: str, notif_id: str) -> bool:
-    path = _notifications_path(user_name)
-    data = read_json(path, default={"notifications": []})
+    data = NOTIFICATIONS.read(user_name)
     for n in data["notifications"]:
         if n["id"] == notif_id:
             n["read"] = True
-            write_json(path, data)
+            NOTIFICATIONS.write(user_name, data)
             return True
     return False
 
 
 def clear_notifications(user_name: str) -> None:
-    path = _notifications_path(user_name)
-    data = read_json(path, default={"notifications": []})
+    data = NOTIFICATIONS.read(user_name)
     for n in data["notifications"]:
         n["read"] = True
-    write_json(path, data)
+    NOTIFICATIONS.write(user_name, data)
 
 
 # ---------------------------------------------------------------------------

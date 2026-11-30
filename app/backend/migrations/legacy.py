@@ -103,3 +103,81 @@ def mark_uninstalled(brain: Path, module_id: str, by: str) -> None:
     state.setdefault("installed", {}).pop(module_id, None)
     write_json(installed_file(brain), state)
     _history(brain, module_id, "uninstall", by)
+
+
+# -- notifications (USERS/<name>/notifications.json) ------------------------------
+
+
+def add_notification(brain: Path, user_name: str, title: str, body: str, source: str) -> None:
+    """Append an in-app notification to a person's file-era inbox (the
+    importer carries it into the database afterwards)."""
+    import uuid
+
+    path = brain / "USERS" / user_name / "notifications.json"
+    data = read_json(path, default={"notifications": []})
+    data.setdefault("notifications", []).append(
+        {
+            "id": str(uuid.uuid4()),
+            "title": title,
+            "body": body,
+            "source": source,
+            "delivery": "in_app",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "read": False,
+        }
+    )
+    write_json(path, data)
+
+
+# -- dashboards (USERS/<store>/Dashboards/dashboards.json) ------------------------
+
+
+def dashboards_file(brain: Path, store: str) -> Path:
+    return brain / "USERS" / store / "Dashboards" / "dashboards.json"
+
+
+def list_dashboards(brain: Path, store: str) -> list[dict[str, Any]]:
+    return read_json(dashboards_file(brain, store), default={"dashboards": []}).get(
+        "dashboards", []
+    )
+
+
+def create_dashboard(
+    brain: Path, store: str, owner: str, name: str, icon: str, blocks: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """A dashboard record as the file-era service wrote it."""
+    import uuid
+
+    now = datetime.now(timezone.utc).isoformat()
+    dashboard = {
+        "id": str(uuid.uuid4()),
+        "name": name,
+        "icon": icon,
+        "owner": owner,
+        "blocks": blocks,
+        "template_id": None,
+        "subject_type": None,
+        "subject_id": None,
+        "shared_with": [],
+        "hidden_from": [],
+        "contributors": [],
+        "share_underlying_data": False,
+        "created_at": now,
+        "updated_at": now,
+    }
+    data = read_json(dashboards_file(brain, store), default={"dashboards": []})
+    data.setdefault("dashboards", []).append(dashboard)
+    write_json(dashboards_file(brain, store), data)
+    return dashboard
+
+
+def set_dashboard_blocks(
+    brain: Path, store: str, dashboard_id: str, blocks: list[dict[str, Any]]
+) -> None:
+    data = read_json(dashboards_file(brain, store), default={"dashboards": []})
+    for dashboard in data.get("dashboards", []):
+        if dashboard.get("id") == dashboard_id:
+            dashboard["blocks"] = blocks
+            dashboard["updated_at"] = datetime.now(timezone.utc).isoformat()
+            write_json(dashboards_file(brain, store), data)
+            return
