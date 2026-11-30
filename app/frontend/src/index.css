@@ -1,35 +1,69 @@
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/fraunces';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  /* Loqva's Modern look (UI overhaul, 2026-11-30): warm paper to navy ink.
+     Every neutral is an RGB triplet so Tailwind's /opacity modifiers work
+     (tailwind.config.js maps charcoal-*, white, black, page, fg onto these).
+     Dark mode changes only the ends of the ramp: surfaces stay navy, never black. */
   :root {
-    --bg: #ffffff;
-    --bg-secondary: #f5f5f5;
-    --bg-card: #ebebeb;
-    --border: #d4d4d4;
-    --text: #1a1a1a;
-    --text-secondary: #555555;
+    --n-0: 255 253 248;
+    --n-50: 247 242 232;
+    --n-100: 239 232 218;
+    --n-200: 227 217 198;
+    --n-300: 207 196 173;
+    --n-400: 156 147 127;
+    --n-500: 93 102 114;
+    --n-600: 72 82 96;
+    --n-700: 56 67 80;
+    --n-800: 43 61 82;
+    --n-900: 28 42 58;
+    --n-950: 23 37 53;
+    --n-1000: 19 32 47;
+    --page-bg: 250 246 238;
+    --fg: 19 32 47;
+    --fg-dark: 241 237 228;
 
-    /* Accent color shades (space-separated RGB for Tailwind opacity modifier support) */
-    --accent-400: 251 146 60;   /* #fb923c */
-    --accent-500: 249 115 22;   /* #f97316 */
-    --accent-600: 234 88  12;   /* #ea580c */
+    /* The stock accent, per mode like Loqva: a deeper orange in light mode so
+       light text on it passes contrast. A person's own accent (theme.js) wins. */
+    --accent-400: 234 88 12;    /* #ea580c */
+    --accent-500: 194 65 12;    /* #c2410c */
+    --accent-600: 154 52 18;    /* #9a3412 */
+    --on-accent: 255 253 248;
+
+    /* Older names some pages still read */
+    --bg: rgb(var(--page-bg));
+    --bg-secondary: rgb(var(--n-50));
+    --bg-card: rgb(var(--n-0));
+    --border: rgb(var(--n-200));
+    --text: rgb(var(--fg));
+    --text-secondary: rgb(var(--n-500));
 
     /* Background image (set by theme.js; 'none' means no image) */
     --bg-image: none;
 
     /* Corner radius (set by theme.js applyCornerStyle) */
-    --card-radius: 0.75rem;
+    --card-radius: 0.5rem;
   }
 
   .dark {
-    --bg: #1a1a1a;
-    --bg-secondary: #242424;
-    --bg-card: #2a2a2a;
-    --border: #3a3a3a;
-    --text: #f0f0f0;
-    --text-secondary: #9ca3af;
+    --n-0: 251 248 241;
+    --n-400: 169 179 190;
+    --n-500: 150 162 175;
+    --n-1000: 16 27 40;
+    --page-bg: 19 32 47;
+    --fg: 241 237 228;
+    --accent-400: 251 146 60;   /* #fb923c */
+    --accent-500: 249 115 22;   /* #f97316 */
+    --accent-600: 234 88 12;    /* #ea580c */
+    --on-accent: 19 32 47;
+    --bg-card: rgb(var(--n-900));
+    --border: rgb(var(--n-800));
+    --text-secondary: rgb(var(--n-400));
   }
 
   /* iOS WebKit's STANDALONE PWA mode (not a regular Safari tab — confirmed by
@@ -41,7 +75,9 @@
      See MEMORY.md gotcha on Layout.jsx's mobile footer nav for the full history —
      four earlier fixes assumed this was an ordinary CSS/layout bug (it isn't). */
   html {
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: 'Geist Variable', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     height: 100%;
     min-height: calc(100% + env(safe-area-inset-top));
     overflow: hidden;
@@ -57,7 +93,7 @@
      resolves against html's deliberately-oversized height above — swapping
      to `inset: 0` would clamp body to the raw viewport and undo that fix. */
   body {
-    @apply bg-white text-charcoal-900 dark:bg-charcoal-900 dark:text-gray-100;
+    @apply bg-page text-fg;
     background-image: var(--bg-image, none);
     background-size: cover;
     background-position: center;
@@ -93,33 +129,73 @@
 }
 
 @layer components {
+  /* Shared pieces, Loqva Modern: hairline borders instead of blur and shadow,
+     quiet buttons, one filled button per screen. Use these, not one-off styles. */
   .card {
-    @apply bg-charcoal-50/80 dark:bg-charcoal-800/80 backdrop-blur-sm border border-charcoal-200/70 dark:border-charcoal-700/70;
+    @apply bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800;
     border-radius: var(--card-radius);
   }
 
-  /* Full-screen modal overlay + card. Keeps the card clear of the iOS status
-     bar / notch (safe-area top) and uses dvh so mobile browser chrome doesn't
-     push the top off-screen. */
+  /* Full-screen modal overlay + card. On phones the card is a bottom sheet
+     (grab handle, rounded top); on wider screens a centred card. Keeps clear of
+     the notch and the home bar, and uses dvh so browser chrome can't push it. */
   .modal-overlay {
-    @apply fixed inset-0 bg-black/60 z-50 flex items-end md:items-center justify-center;
-    padding: 1rem;
+    @apply fixed inset-0 bg-black/50 z-50 flex items-end md:items-center justify-center;
     padding-top: max(1rem, env(safe-area-inset-top));
-    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  @media (min-width: 768px) {
+    .modal-overlay { padding: 1rem; }
   }
   .modal-card {
-    @apply card w-full overflow-y-auto overflow-x-hidden;
-    max-height: 85dvh;
+    @apply card w-full overflow-y-auto overflow-x-hidden shadow-xl;
+    max-height: 92dvh;
+    border-radius: 1.25rem 1.25rem 0 0;
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  }
+  .modal-card::before {
+    content: '';
+    display: block;
+    width: 2.5rem;
+    height: 0.3rem;
+    margin: 0 auto 0.75rem;
+    border-radius: 9999px;
+    @apply bg-charcoal-300 dark:bg-charcoal-700;
+  }
+  @media (min-width: 768px) {
+    .modal-card {
+      max-height: 85dvh;
+      border-radius: var(--card-radius);
+      padding-bottom: 1.25rem;
+    }
+    .modal-card::before { display: none; }
   }
 
   .btn-primary {
-    @apply bg-orange-500 hover:bg-orange-600 text-white font-medium px-4 py-2 transition-colors;
-    border-radius: calc(var(--card-radius) * 0.6);
+    @apply inline-flex items-center justify-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-on-accent text-sm font-medium px-4 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+    border-radius: calc(var(--card-radius) * 0.75);
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 border border-charcoal-300 dark:border-charcoal-700 text-sm font-medium px-4 py-2 hover:bg-charcoal-50 dark:hover:bg-charcoal-900 transition-colors disabled:opacity-50;
+    border-radius: calc(var(--card-radius) * 0.75);
   }
 
   .btn-ghost {
-    @apply text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-100 dark:hover:bg-charcoal-700 px-3 py-2 transition-colors;
-    border-radius: calc(var(--card-radius) * 0.6);
+    @apply inline-flex items-center justify-center gap-1.5 text-sm text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-100 dark:hover:bg-charcoal-800 hover:text-fg px-3 py-2 transition-colors disabled:opacity-50;
+    border-radius: calc(var(--card-radius) * 0.75);
+  }
+
+  /* Round icon button (frame and toolbars) */
+  .btn-icon {
+    @apply inline-flex items-center justify-center w-10 h-10 rounded-full text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-100 dark:hover:bg-charcoal-800 hover:text-fg transition-colors;
+  }
+
+  /* Small action pill (Loqva's post actions) */
+  .pill {
+    @apply inline-flex items-center gap-1.5 h-8 rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-3 text-[13px] font-medium text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-200 dark:hover:bg-charcoal-700 hover:text-fg transition-colors;
+  }
+  .pill-on {
+    @apply bg-orange-500 text-on-accent hover:bg-orange-600 hover:text-on-accent;
   }
 
   /* Dashboard action-button blocks (Navigate To…/Status-Archive Action) —
@@ -127,16 +203,16 @@
      bare-pill shape is the point (owner: "only the pill button so there can
      be many of them added on a small space"). */
   .btn-pill {
-    @apply inline-flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-white font-medium text-sm px-4 py-1.5 transition-colors disabled:opacity-60 whitespace-nowrap max-w-full truncate;
+    @apply inline-flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-on-accent font-medium text-sm px-4 py-1.5 transition-colors disabled:opacity-60 whitespace-nowrap max-w-full truncate;
     border-radius: 9999px;
   }
   .btn-pill-error {
-    @apply bg-red-500 hover:bg-red-600;
+    @apply bg-red-600 hover:bg-red-700 text-white;
   }
 
   .input {
-    @apply bg-white dark:bg-charcoal-700 border border-charcoal-300 dark:border-charcoal-600 px-3 py-2 text-charcoal-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-orange-500 w-full;
-    border-radius: calc(var(--card-radius) * 0.6);
+    @apply bg-white dark:bg-charcoal-950 border border-charcoal-300 dark:border-charcoal-700 px-3 py-2 text-fg placeholder:text-charcoal-400 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/25 w-full transition-colors;
+    border-radius: calc(var(--card-radius) * 0.75);
     color-scheme: light;
   }
   .dark .input {
@@ -145,6 +221,54 @@
 
   .badge {
     @apply text-xs font-medium px-2 py-0.5 rounded-full;
+  }
+
+  /* Uppercase label over a group (Loqva's section labels) */
+  .section-label {
+    @apply text-xs font-semibold uppercase tracking-[0.14em] text-charcoal-500 dark:text-charcoal-400;
+  }
+
+  /* Page title: the display serif */
+  .page-title {
+    @apply font-display text-2xl font-semibold text-fg;
+    letter-spacing: -0.01em;
+  }
+
+  /* Underlined section tabs (an area's sections, a page's views). They wrap;
+     they never scroll sideways. */
+  .tabs {
+    @apply flex flex-wrap gap-x-5 gap-y-1 border-b border-charcoal-200 dark:border-charcoal-800;
+  }
+  .tab {
+    @apply -mb-px border-b-2 border-transparent pt-1 pb-2.5 text-[15px] text-charcoal-500 dark:text-charcoal-400 hover:text-fg transition-colors whitespace-nowrap;
+  }
+  .tab-on {
+    @apply border-orange-500 font-semibold text-fg;
+  }
+
+  /* A list row: hairline-divided, tinted on hover */
+  .row {
+    @apply flex items-center gap-3 px-3 py-3 border-t border-charcoal-200 dark:border-charcoal-800 first:border-t-0 hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors;
+  }
+}
+
+/* Fonts on phones: 16 px fields so iOS never zooms into them */
+@media (max-width: 640px) {
+  input, textarea, select { font-size: 16px; }
+}
+
+/* Every h1 uses the display serif, as on Loqva */
+h1 {
+  font-family: 'Fraunces Variable', Georgia, serif;
+  letter-spacing: -0.01em;
+}
+
+/* A page fades in when it opens; off for anyone who asks for less motion */
+@media (prefers-reduced-motion: no-preference) {
+  .page-in { animation: page-in 0.18s ease-out both; }
+  @keyframes page-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
   }
 }
 

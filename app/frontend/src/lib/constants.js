@@ -40,11 +40,10 @@ const CORE_MODULES = [
 export const ALL_MODULES = [
   ...CORE_MODULES,
   ...MODULE_PACKAGES.map(m => ({
-    id: m.id, to: m.to, icon: m.icon, label: m.label, navLabel: m.navLabel,
+    id: m.id, to: m.to, icon: m.icon, label: m.label, navLabel: m.navLabel, area: m.area, nav: m.nav,
   })),
 ]
 
-export const DEFAULT_SHORTCUTS = ['today', 'tasks', 'chat']
 
 // Item #3, 2026-09-04 UX Polish Batch — the command palette's "create" mode
 // quick-actions. Only modules with one obvious, single "new record" action —
@@ -61,16 +60,9 @@ export const QUICK_CREATE_ACTIONS = [
   { module: 'finance',  label: 'New Transaction' },
 ]
 
-// Read the pinned shortcuts from the server-side user object.
-export function getShortcutsForUser(user) {
-  const saved = Array.isArray(user?.shortcuts) ? user.shortcuts : user?.shortcuts?.personal
-  if (Array.isArray(saved) && saved.length > 0) {
-    const knownIds = new Set(ALL_MODULES.map(m => m.id))
-    const valid = saved.filter(id => knownIds.has(id))
-    if (valid.length > 0) return valid.slice(0, 4)
-  }
-  return [...DEFAULT_SHORTCUTS]
-}
+// The per-person pinned shortcuts (Settings → Shortcuts) went with the UI
+// overhaul (2026-11-30): the bars show fixed areas (lib/areas.js). Saved
+// `shortcuts` values stay in each account's data, unread.
 
 const PRIORITY_WEIGHTS = { High: 3, Medium: 2, Low: 1 }
 

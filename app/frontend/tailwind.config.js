@@ -7,6 +7,9 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      // Loqva's Modern look (UI overhaul, 2026-11-30): every neutral is a CSS
+      // variable (src/index.css), so light and dark are one block of values and
+      // the ~1,800 existing charcoal-* classes take the new palette as they are.
       colors: {
         orange: {
           400: 'rgb(var(--accent-400) / <alpha-value>)',
@@ -14,21 +17,28 @@ export default {
           600: 'rgb(var(--accent-600) / <alpha-value>)',
         },
         charcoal: {
-          50:  '#f5f5f5',
-          100: '#ebebeb',
-          200: '#d4d4d4',
-          300: '#b0b0b0',
-          400: '#888888',
-          500: '#6d6d6d',
-          600: '#555555',
-          700: '#3a3a3a',
-          800: '#2a2a2a',
-          900: '#1a1a1a',
-          950: '#111111',
+          50:  'rgb(var(--n-50) / <alpha-value>)',
+          100: 'rgb(var(--n-100) / <alpha-value>)',
+          200: 'rgb(var(--n-200) / <alpha-value>)',
+          300: 'rgb(var(--n-300) / <alpha-value>)',
+          400: 'rgb(var(--n-400) / <alpha-value>)',
+          500: 'rgb(var(--n-500) / <alpha-value>)',
+          600: 'rgb(var(--n-600) / <alpha-value>)',
+          700: 'rgb(var(--n-700) / <alpha-value>)',
+          800: 'rgb(var(--n-800) / <alpha-value>)',
+          900: 'rgb(var(--n-900) / <alpha-value>)',
+          950: 'rgb(var(--n-950) / <alpha-value>)',
         },
+        white: 'rgb(var(--n-0) / <alpha-value>)',
+        black: 'rgb(var(--n-1000) / <alpha-value>)',
+        gray: { 100: 'rgb(var(--fg-dark) / <alpha-value>)' },
+        page: 'rgb(var(--page-bg) / <alpha-value>)',
+        fg: 'rgb(var(--fg) / <alpha-value>)',
+        'on-accent': 'rgb(var(--on-accent) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['"Geist Variable"', 'system-ui', 'sans-serif'],
+        display: ['"Fraunces Variable"', 'Georgia', 'serif'],
       },
     },
   },

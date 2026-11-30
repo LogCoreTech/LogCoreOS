@@ -67,14 +67,14 @@ export function applyAccentColor(hex) {
   const el = document.documentElement
   const manifestLink = document.querySelector('link[rel="manifest"]')
   const touchIconLink = document.querySelector('link[rel="apple-touch-icon"]')
-  if (!hex) {
+  // The stock brand orange means "the default": index.css then gives each mode
+  // its own shade (deeper in light mode for contrast, as on Loqva).
+  if (!hex || hex.toLowerCase() === DEFAULT_ACCENT.toLowerCase()) {
     // Reset to the brand orange :root defaults by removing the inline overrides
     // (e.g. on logout, so the login page/button never shows the last user's accent).
     for (const key of ['--accent-400', '--accent-500', '--accent-600']) {
       el.style.removeProperty(key)
     }
-    const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', DEFAULT_ACCENT)
     if (manifestLink) manifestLink.setAttribute('href', '/manifest.json')
     if (touchIconLink) touchIconLink.setAttribute('href', '/icon-192.png')
     return
@@ -82,8 +82,6 @@ export function applyAccentColor(hex) {
   for (const [key, val] of Object.entries(deriveShades(hex))) {
     el.style.setProperty(key, val)
   }
-  const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', hex)
   if (manifestLink) manifestLink.setAttribute('href', '/api/v1/pwa/manifest.webmanifest')
   if (touchIconLink) {
     touchIconLink.setAttribute('href', `/api/v1/pwa/icon-192.png?accent=${encodeURIComponent(hex)}`)
@@ -93,6 +91,9 @@ export function applyAccentColor(hex) {
 export function applyDarkMode(mode, systemPrefersDark) {
   const dark = mode === 'dark' || (mode === 'system' && systemPrefersDark)
   document.documentElement.classList.toggle('dark', dark)
+  // The browser bar takes the page colour (Loqva), not the accent.
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', dark ? '#13202f' : '#faf6ee')
 }
 
 export function getSystemDarkPreference() {
@@ -114,7 +115,7 @@ export function applyDensity(mode) {
 }
 
 export function applyCornerStyle(style) {
-  const radius = style === 'sharp' ? '0.375rem' : '0.75rem'
+  const radius = style === 'sharp' ? '0.25rem' : '0.5rem'
   document.documentElement.style.setProperty('--card-radius', radius)
 }
 

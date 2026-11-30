@@ -49,7 +49,6 @@ export const MODULE_SECTIONS = {
   settings: [
     { value: '/settings/appearance', label: 'Appearance' },
     { value: '/settings/notifications', label: 'Notifications' },
-    { value: '/settings/shortcuts', label: 'Shortcuts' },
     { value: '/settings/account', label: 'Account' },
     { value: '/settings/admin', label: 'Admin Settings', adminOnly: true },
     { value: '/settings/admin/users', label: 'Admin Settings → Users & Roles', adminOnly: true },

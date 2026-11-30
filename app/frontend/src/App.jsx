@@ -12,7 +12,6 @@ import Trash from './pages/Trash'
 import Settings from './pages/Settings'
 import SettingsAppearance from './pages/settings/Appearance'
 import SettingsNotifications from './pages/settings/Notifications'
-import SettingsShortcuts from './pages/settings/Shortcuts'
 import SettingsAccount from './pages/settings/Account'
 import AdminMenu from './pages/settings/AdminMenu'
 import AdminUsers from './pages/settings/admin/Users'
@@ -103,7 +102,7 @@ export default function App() {
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/settings/appearance" element={<SettingsAppearance />} />
                 <Route path="/settings/notifications" element={<SettingsNotifications />} />
-                <Route path="/settings/shortcuts" element={<SettingsShortcuts />} />
+                <Route path="/settings/shortcuts" element={<Navigate to="/settings" replace />} />
                 <Route path="/settings/account" element={<SettingsAccount />} />
                 <Route path="/settings/admin" element={<AdminOnly><AdminMenu /></AdminOnly>} />
                 <Route path="/settings/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
