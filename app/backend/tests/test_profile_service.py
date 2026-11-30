@@ -70,10 +70,8 @@ def test_get_priority_order_reads_the_older_per_workspace_shape(user_dir):
     from services.file_service import read_json, write_json
 
     contact = contacts_service.create_self_contact(USER)
-    path = contacts_service.contacts_path(contacts_service.POOL_HOUSEHOLD)
-    data = read_json(path)
-    for c in data["contacts"]:
-        if c["id"] == contact["id"]:
-            c["priority_order"] = {"personal": ["Health"], "business": ["Revenue"]}
-    write_json(path, data)
+    stored = {**contact, "priority_order": {"personal": ["Health"], "business": ["Revenue"]}}
+    contacts_service._mutate_contact(
+        contacts_service.POOL_HOUSEHOLD, contact["id"], lambda c: stored
+    )
     assert svc.get_priority_order(USER) == ["Health"]

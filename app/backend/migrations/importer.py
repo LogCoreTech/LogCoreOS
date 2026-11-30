@@ -222,7 +222,11 @@ def _records(
             counts["skipped_not_a_record"] = counts.get("skipped_not_a_record", 0) + 1
             continue
         item_id = item.get("id")
-        if item_id in (None, "") and seen is not None and key in ("tasks", "events", "goals"):
+        if (
+            item_id in (None, "")
+            and seen is not None
+            and key in ("tasks", "events", "goals", "contacts")
+        ):
             import uuid
 
             item["id"] = item_id = str(uuid.uuid4())
@@ -491,6 +495,40 @@ def _import_documents(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_contacts(brain: Path) -> dict[str, int]:
+    """Contacts as they were: each person's own list stays theirs (private),
+    the household pool's become family records. Per-person sharing is
+    carried over by the People rework (stage 5), not here."""
+    from services.store.contacts import CONTACTS, CUSTOM_FIELDS_KEY, INTERACTIONS
+
+    counts = {"contacts": 0, "interactions": 0, "custom_fields": 0}
+    seen: set[str] = set()
+    admin = _first_admin(brain)
+    for store in _stores(brain):
+        folder = brain / "USERS" / store / "Contacts"
+        contacts = _records(folder / "contacts.json", "contacts", f"{store} contacts", counts, seen)
+        if store == "_household":
+            for contact in contacts:
+                # A person's own entry belongs to that person; others to whoever added them.
+                if contact.get("self_of") and not contact.get("created_by"):
+                    contact["created_by"] = contact["self_of"]
+            contacts = _with_family_owner(contacts, store, admin)
+        if contacts:
+            CONTACTS.write(store, {"contacts": contacts})
+            counts["contacts"] += len(contacts)
+        logged = _records(
+            folder / "interactions.json", "interactions", f"{store} interactions", counts
+        )
+        if logged:
+            INTERACTIONS.write(store, {"interactions": logged})
+            counts["interactions"] += len(logged)
+    fields = read_json(brain / "_system" / "contact_fields.json", default=None)
+    if isinstance(fields, dict) and fields.get("fields"):
+        kv.set(CUSTOM_FIELDS_KEY, fields)
+        counts["custom_fields"] = len(fields["fields"])
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
@@ -503,6 +541,7 @@ FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("dashboards", _import_dashboards),
     ("agent", _import_agent),
     ("documents", _import_documents),
+    ("contacts", _import_contacts),
 ]
 
 

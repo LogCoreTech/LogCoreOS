@@ -17,19 +17,17 @@ bottom-of-file import for why.
 import uuid
 from datetime import date
 
-from services.file_service import contact_interactions_path, read_json, write_json
+from services.store.contacts import INTERACTIONS
 
 INTERACTION_TYPES = {"call", "email", "meeting", "text", "note"}
 
 
 def _list_interactions(store_user: str) -> list[dict]:
-    return read_json(contact_interactions_path(store_user), default={"interactions": []}).get(
-        "interactions", []
-    )
+    return INTERACTIONS.items(store_user)
 
 
 def _save_interactions(store_user: str, items: list[dict]) -> None:
-    write_json(contact_interactions_path(store_user), {"interactions": items})
+    INTERACTIONS.write(store_user, {"interactions": items})
 
 
 # ---------------------------------------------------------------------------

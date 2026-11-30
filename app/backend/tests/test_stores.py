@@ -528,3 +528,37 @@ def test_import_carries_old_household_references_over_to_family(brain):
         "family": "write",
         "tasks": "read",
     }
+
+
+def test_import_contacts_and_their_interactions(brain):
+    from services import contacts_service
+    from services.store.contacts import CONTACTS
+
+    testkit.legacy_user(brain, "Mom", role="admin")
+    write_json(
+        brain / "USERS" / "Mom" / "Contacts" / "contacts.json",
+        {"contacts": [{"id": "c1", "name": "Dr. Lee", "type": "person"}]},
+    )
+    write_json(
+        brain / "USERS" / "_household" / "Contacts" / "contacts.json",
+        {"contacts": [{"id": "s1", "name": "Mom", "type": "person", "self_of": "Mom"}]},
+    )
+    write_json(
+        brain / "USERS" / "Mom" / "Contacts" / "interactions.json",
+        {"interactions": [{"id": "i1", "contact_id": "c1", "summary": "Checkup"}]},
+    )
+    write_json(brain / "_system" / "contact_fields.json", {"fields": [{"key": "x", "label": "X"}]})
+
+    importer.run(brain)
+
+    assert [c["name"] for c in contacts_service.list_contacts("Mom")] == ["Dr. Lee"]
+    assert contacts_service.get_self_contact("Mom")["id"] == "s1"
+    assert (
+        CONTACTS.rows.row("s1")["owner"] == "Mom" and CONTACTS.rows.row("s1")["scope"] == "family"
+    )
+    assert [i["summary"] for i in contacts_service.list_interactions("Mom", "c1")] == ["Checkup"]
+    assert importer.state()["families"]["contacts"]["counts"] == {
+        "contacts": 2,
+        "interactions": 1,
+        "custom_fields": 1,
+    }

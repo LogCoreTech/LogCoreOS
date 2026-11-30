@@ -308,4 +308,4 @@ def test_execute_failure_midway_leaves_account_intact(users, monkeypatch):
         uds.execute(alice, decisions, executed_by="Admin")
 
     assert auth_service.get_user_by_id(alice["id"]) is not None
-    assert user_path("Alice").exists()
+    assert crm.get_contact("Alice", shared["id"]) is not None

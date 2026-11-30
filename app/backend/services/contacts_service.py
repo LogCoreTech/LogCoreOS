@@ -36,7 +36,8 @@ from services.contacts_interactions_service import (  # noqa: F401
     list_interactions,
     update_interaction,
 )
-from services.file_service import contact_fields_path, contacts_path, read_json, write_json
+from services.store import kv
+from services.store.contacts import CONTACTS, CUSTOM_FIELDS_KEY
 
 POOL_HOUSEHOLD = "_household"
 
@@ -173,11 +174,11 @@ def pool_for() -> str:
 
 
 def list_contacts(store_user: str) -> list[dict]:
-    return read_json(contacts_path(store_user), default={"contacts": []}).get("contacts", [])
+    return CONTACTS.items(store_user)
 
 
 def _save_contacts(store_user: str, contacts: list[dict]) -> None:
-    write_json(contacts_path(store_user), {"contacts": contacts})
+    CONTACTS.write(store_user, {"contacts": contacts})
 
 
 # _list_interactions / _save_interactions now live in
@@ -197,8 +198,6 @@ def _mutate_contact(store_user: str, contact_id: str, mutator) -> dict | None:
     the household pool alongside everyone else's) and can't risk the plain
     list_contacts()+_save_contacts() two-step race a second concurrent writer
     could interleave with (see file_service.update_json())."""
-    from services.file_service import update_json
-
     result: dict = {}
 
     def _apply(current):
@@ -212,7 +211,7 @@ def _mutate_contact(store_user: str, contact_id: str, mutator) -> dict | None:
             break
         return {"contacts": contacts}
 
-    update_json(contacts_path(store_user), _apply, default={"contacts": []})
+    CONTACTS.update(store_user, _apply)
     return result.get("contact")
 
 
@@ -269,8 +268,6 @@ def link_self_contact(contact_id: str, user_name: str) -> dict:
     downgraded to contribute — mirrors the standing "nobody but its owner can
     ever edit a self-contact" rule, which this contact wasn't subject to until
     now."""
-    from services.file_service import update_json
-
     outcome: dict = {}
 
     def _apply(current):
@@ -296,7 +293,7 @@ def link_self_contact(contact_id: str, user_name: str) -> dict:
             return {"contacts": contacts}
         raise ValueError("Selected contact not found")
 
-    update_json(contacts_path(POOL_HOUSEHOLD), _apply, default={"contacts": []})
+    CONTACTS.update(POOL_HOUSEHOLD, _apply)
     return outcome["contact"]
 
 
@@ -318,7 +315,7 @@ def release_self_contact(user_name: str) -> None:
 
 
 def get_custom_fields() -> list[dict]:
-    return read_json(contact_fields_path(), default={"fields": []}).get("fields", [])
+    return kv.get(CUSTOM_FIELDS_KEY, {"fields": []}).get("fields", [])
 
 
 def set_custom_fields(fields: list) -> list[dict]:
@@ -343,7 +340,7 @@ def set_custom_fields(fields: list) -> list[dict]:
             opts = [str(o).strip()[:60] for o in (f.get("options") or []) if str(o).strip()]
             entry["options"] = opts
         out.append(entry)
-    write_json(contact_fields_path(), {"fields": out})
+    kv.set(CUSTOM_FIELDS_KEY, {"fields": out})
     return out
 
 
@@ -912,8 +909,6 @@ def create_contact(store_user: str, data: dict, created_by: str) -> dict:
     same shared household-pool file instead of their own (2026-08-17), so two
     concurrent writers (e.g. two accounts being set up back-to-back) hitting
     this same file is a real, no-longer-theoretical lost-write risk."""
-    from services.file_service import update_json
-
     fields = _validate_contact(data)
     contact = {
         "id": str(uuid.uuid4()),
@@ -950,7 +945,7 @@ def create_contact(store_user: str, data: dict, created_by: str) -> dict:
         contacts.append(contact)
         return {"contacts": contacts}
 
-    update_json(contacts_path(store_user), _append, default={"contacts": []})
+    CONTACTS.update(store_user, _append)
 
     if contact["tags"]:
         from services.tags_service import register_tags

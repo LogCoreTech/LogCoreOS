@@ -3,6 +3,7 @@ dedup, and asset-style sharing (handshake, specificity, hidden_from, pool)."""
 
 import pytest
 
+import testkit
 from services import contacts_index
 from services import contacts_service as crm
 
@@ -154,10 +155,10 @@ def test_fields_for_type_filters_by_scope(brain):
 
 def test_fields_for_type_treats_missing_applies_to_as_both(brain):
     # Simulates a definition written before applies_to existed.
-    from services.file_service import contact_fields_path, write_json
+    from services.store import kv
 
-    write_json(
-        contact_fields_path(), {"fields": [{"key": "legacy", "label": "Legacy", "type": "text"}]}
+    kv.set(
+        crm.CUSTOM_FIELDS_KEY, {"fields": [{"key": "legacy", "label": "Legacy", "type": "text"}]}
     )
     assert "legacy" in {f["key"] for f in crm.fields_for_type("person")}
     assert "legacy" in {f["key"] for f in crm.fields_for_type("company")}
@@ -830,112 +831,108 @@ def test_concurrent_self_contact_creation_does_not_lose_a_record(brain):
 # --- Migration m013: move self-contacts into the household pool ------------
 
 
+def _file_contacts(brain, store):
+    from migrations import legacy
+    from services.file_service import read_json
+
+    return read_json(legacy.contacts_file(brain, store), default={"contacts": []})["contacts"]
+
+
+def _write_file_contacts(brain, store, contacts):
+    from migrations import legacy
+    from services.file_service import write_json
+
+    write_json(legacy.contacts_file(brain, store), {"contacts": contacts})
+
+
 def test_m013_moves_existing_self_contact_and_its_data_into_household_pool(brain):
+    """The old migration works on the files of an instance from before
+    2026-08-17 (a self-contact in the user's OWN file, with an interaction, a
+    deal and a photo; a shared_with entry becomes a contributors entry)."""
     from migrations.runner import m013_move_self_contacts_to_household_pool
+    from services.file_service import contact_photo_path, read_json, user_path, write_json
 
-    # Simulate a pre-2026-08-17 install: a self-contact living in the user's
-    # OWN store (the old storage location), with an interaction, a deal, and
-    # a photo file — plus a shared_with entry, which must convert to a
-    # contributors entry on the way into the pool (matches
-    # transfer_ownership()'s own pool-destination conversion).
-    from services.file_service import contact_photo_path
-
-    old_contact = crm.create_contact(
-        "Migrate", {"name": "Migrate", "type": "person"}, created_by="Migrate"
-    )
-    contacts = crm.list_contacts("Migrate")
-    for c in contacts:
-        if c["id"] == old_contact["id"]:
-            c["self_of"] = "Migrate"
-            c["shared_with"] = [{"target": "Worker", "access": "read", "accepted": []}]
-    crm._save_contacts("Migrate", contacts)
-    crm.add_interaction("Migrate", old_contact["id"], {"summary": "hi"}, "Migrate")
-    # A leftover deals.json from before the deals pipeline was removed must
-    # still travel with the self-contact (the migration moves it untouched).
-    from services.file_service import read_json, user_path, write_json
-
-    old_deals = user_path("Migrate") / "Contacts" / "deals.json"
-    old_deals.parent.mkdir(parents=True, exist_ok=True)
+    testkit.legacy_user(brain, "Migrate")
+    old_contact = {
+        "id": "c-self",
+        "type": "person",
+        "name": "Migrate",
+        "self_of": "Migrate",
+        "shared_with": [{"target": "Worker", "access": "read", "accepted": []}],
+        "contributors": [],
+        "photo_ext": "jpg",
+    }
+    _write_file_contacts(brain, "Migrate", [old_contact])
+    contacts_dir = user_path("Migrate") / "Contacts"
     write_json(
-        old_deals, {"deals": [{"id": "d1", "contact_id": old_contact["id"], "title": "Deal"}]}
+        contacts_dir / "interactions.json",
+        {"interactions": [{"id": "i1", "contact_id": "c-self", "summary": "hi"}]},
     )
-    photo_path = contact_photo_path("Migrate", old_contact["id"], "jpg")
+    write_json(contacts_dir / "deals.json", {"deals": [{"id": "d1", "contact_id": "c-self"}]})
+    photo_path = contact_photo_path("Migrate", "c-self", "jpg")
     photo_path.parent.mkdir(parents=True, exist_ok=True)
     photo_path.write_bytes(b"fake-jpeg-bytes")
-    crm.set_contact_photo("Migrate", old_contact["id"], "jpg")
 
     m013_move_self_contacts_to_household_pool(brain)
 
-    assert crm.list_contacts("Migrate") == []
-    moved = crm.get_self_contact("Migrate")
-    assert moved is not None
-    assert moved["id"] == old_contact["id"]
+    assert _file_contacts(brain, "Migrate") == []
+    moved = next(c for c in _file_contacts(brain, "_household") if c.get("self_of") == "Migrate")
+    assert moved["id"] == "c-self"
     assert moved["shared_with"] == []
     assert moved["contributors"] == [{"target": "Worker", "access": "read"}]
-    assert len(crm.list_interactions(crm.POOL_HOUSEHOLD, old_contact["id"])) == 1
-    moved_deals = user_path(crm.POOL_HOUSEHOLD) / "Contacts" / "deals.json"
-    assert len(read_json(moved_deals)["deals"]) == 1
-    new_photo = contact_photo_path(crm.POOL_HOUSEHOLD, old_contact["id"], "jpg")
-    assert new_photo.exists()
+    pool_dir = user_path("_household") / "Contacts"
+    assert len(read_json(pool_dir / "interactions.json")["interactions"]) == 1
+    assert len(read_json(pool_dir / "deals.json")["deals"]) == 1
+    assert contact_photo_path("_household", "c-self", "jpg").exists()
     assert not photo_path.exists()
 
-    # Idempotent — a second run is a clean no-op (get_self_contact already
-    # finds it in the household pool, so the per-user loop skips it).
+    # Idempotent: a second run finds it in the pool and skips.
     m013_move_self_contacts_to_household_pool(brain)
-    assert len(crm.list_contacts(crm.POOL_HOUSEHOLD)) == 1
+    assert len(_file_contacts(brain, "_household")) == 1
 
 
 def test_m013_skips_users_with_no_self_contact(brain):
     from migrations.runner import m013_move_self_contacts_to_household_pool
 
-    _contact(store="NoProfile", name="Just an ordinary contact")
+    testkit.legacy_user(brain, "NoProfile")
+    _write_file_contacts(brain, "NoProfile", [{"id": "x", "name": "Just an ordinary contact"}])
     m013_move_self_contacts_to_household_pool(brain)  # must not raise
-    assert crm.list_contacts(crm.POOL_HOUSEHOLD) == []
+    assert _file_contacts(brain, "_household") == []
 
 
 # --- Migration m014: core_values string -> list -----------------------------
 
 
-def _force_core_values(store, contact_id, raw_value):
-    """Simulate a pre-2026-08-17 record whose core_values is still the old
-    plain string — bypasses _validate_core_values, which would otherwise
-    normalize it before it ever reaches storage."""
-    contacts = crm.list_contacts(store)
-    for c in contacts:
-        if c["id"] == contact_id:
-            c["core_values"] = raw_value
-    crm._save_contacts(store, contacts)
-
-
 def test_m014_converts_string_core_values_to_list(brain):
     from migrations.runner import m014_core_values_to_list
 
-    c = _contact(name="Legacy")
-    _force_core_values("Owner", c["id"], "Honesty, Growth,  Growth ")
+    testkit.legacy_user(brain, "Owner")
+    _write_file_contacts(brain, "Owner", [{"id": "c1", "core_values": "Honesty, Growth,  Growth "}])
 
     m014_core_values_to_list(brain)
 
-    converted = crm.get_contact("Owner", c["id"])
-    assert converted["core_values"] == ["Honesty", "Growth"]
+    assert _file_contacts(brain, "Owner")[0]["core_values"] == ["Honesty", "Growth"]
 
 
 def test_m014_leaves_list_core_values_untouched(brain):
     from migrations.runner import m014_core_values_to_list
 
-    c = _contact(name="AlreadyMigrated", core_values=["Honesty"])
+    testkit.legacy_user(brain, "Owner")
+    _write_file_contacts(brain, "Owner", [{"id": "c1", "core_values": ["Honesty"]}])
     m014_core_values_to_list(brain)
-    assert crm.get_contact("Owner", c["id"])["core_values"] == ["Honesty"]
+    assert _file_contacts(brain, "Owner")[0]["core_values"] == ["Honesty"]
 
 
 def test_m014_covers_the_household_pool_store_too(brain):
     from migrations.runner import m014_core_values_to_list
 
-    self_c = crm.create_self_contact("Owner")
-    _force_core_values(crm.POOL_HOUSEHOLD, self_c["id"], "Family first")
+    _write_file_contacts(
+        brain, "_household", [{"id": "s", "self_of": "Owner", "core_values": "Family first"}]
+    )
 
     m014_core_values_to_list(brain)
 
-    assert crm.get_self_contact("Owner")["core_values"] == ["Family first"]
+    assert _file_contacts(brain, "_household")[0]["core_values"] == ["Family first"]
 
 
 # --- Linking an existing contact at account creation (owner item #4) -------

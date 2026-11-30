@@ -220,7 +220,7 @@ def m009_migrate_profiles_to_self_contacts(brain: Path) -> None:
             continue
         name = user_dir.name
         try:
-            if contacts_service.get_self_contact(name) is not None:
+            if legacy.get_self_contact(brain, name) is not None:
                 continue  # already migrated (or lazily created) — never overwrite
 
             personal = read_json(user_path(name) / "profile.json", default={})
@@ -260,9 +260,7 @@ def m009_migrate_profiles_to_self_contacts(brain: Path) -> None:
                 updates["priority_order"] = personal["priority_order"]
 
             occupation = updates.pop("occupation", None)
-            contact = contacts_service.create_self_contact(name, occupation=occupation)
-            if updates:
-                contacts_service.update_contact(name, contact["id"], updates)
+            legacy.create_self_contact(brain, name, occupation=occupation, updates=updates)
             migrated += 1
         except Exception:
             logger.exception("m009: failed to migrate profile for user %r — skipping", name)
@@ -510,7 +508,7 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
             continue
         name = user_dir.name
         try:
-            if contacts_service.get_self_contact(name) is not None:
+            if legacy.get_self_contact(brain, name) is not None:
                 continue  # already in the household pool — nothing to do
 
             own_path = contacts_path(name)

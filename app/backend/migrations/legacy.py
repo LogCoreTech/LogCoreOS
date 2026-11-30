@@ -181,3 +181,69 @@ def set_dashboard_blocks(
             dashboard["updated_at"] = datetime.now(timezone.utc).isoformat()
             write_json(dashboards_file(brain, store), data)
             return
+
+
+# -- contacts (USERS/<store>/Contacts/contacts.json) --------------------------------
+
+
+def contacts_file(brain: Path, store: str) -> Path:
+    return brain / "USERS" / store / "Contacts" / "contacts.json"
+
+
+def get_self_contact(brain: Path, user_name: str) -> dict[str, Any] | None:
+    """A person's own contact, which lives in the household pool's file."""
+    data = read_json(contacts_file(brain, "_household"), default={"contacts": []})
+    return next((c for c in data.get("contacts", []) if c.get("self_of") == user_name), None)
+
+
+def create_self_contact(
+    brain: Path, user_name: str, occupation: str | None = None, updates: dict | None = None
+) -> dict[str, Any]:
+    """The file-era self contact, as contacts_service created it. `updates`
+    are validated the way the service validated them."""
+    import uuid
+
+    from services.contacts_service import _validate_contact
+
+    existing = get_self_contact(brain, user_name)
+    if existing:
+        return existing
+    now = datetime.now(timezone.utc).isoformat()
+    fields = _validate_contact(
+        {**(updates or {}), **({"occupation": occupation} if occupation else {})}, partial=True
+    )
+    contact = {
+        "id": str(uuid.uuid4()),
+        "type": "person",
+        "name": user_name,
+        "emails": [],
+        "phones": [],
+        "address": "",
+        "company_id": None,
+        "tags": [],
+        "birthday": None,
+        "status": "",
+        "notes": "",
+        "custom": {},
+        "shared_with": [],
+        "contributors": [],
+        "hidden_from": [],
+        "affiliated_contact_ids": [],
+        "career_history": [],
+        "locations": [],
+        "hours": [],
+        "core_values": [],
+        "hidden_sections": [],
+        "photo_ext": None,
+        "archived": False,
+        "created_by": user_name,
+        "created_at": now,
+        "updated_at": now,
+        **fields,
+        "self_of": user_name,
+    }
+    path = contacts_file(brain, "_household")
+    data = read_json(path, default={"contacts": []})
+    data.setdefault("contacts", []).append(contact)
+    write_json(path, data)
+    return contact
