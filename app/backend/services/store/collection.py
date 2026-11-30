@@ -161,14 +161,25 @@ class Collection:
             ).rowcount
 
 
-def all_collections() -> list[Collection]:
-    return list(_registry)
+_scoped_registry: list[Any] = []
+
+
+def register_scoped(coll: Any) -> None:
+    """Called by store/scoped.py's ScopedCollection (kept here so account
+    deletion sweeps both kinds without an import cycle)."""
+    _scoped_registry.append(coll)
+
+
+def all_collections() -> list[Any]:
+    return list(_registry) + list(_scoped_registry)
 
 
 def delete_owner_everywhere(owner: str) -> None:
-    """Remove one owner's records from every collection (account deletion)."""
+    """Remove one owner's records from every collection (account deletion).
+    Scoped collections drop the person's private records only: what they
+    shared with the family stays."""
     with db.transaction():
-        for coll in _registry:
+        for coll in all_collections():
             coll.delete_owner(owner)
 
 

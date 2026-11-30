@@ -6,8 +6,9 @@ HISTORY  archived completed tasks, oldest first (append-only; a task can be
 """
 
 from services.store.collection import ListDoc
+from services.store.scoped import ScopedDoc
 
-TASKS = ListDoc("tasks", "tasks")
+TASKS = ScopedDoc("tasks", "tasks")
 HISTORY = ListDoc("task_history", "tasks", keyed=False)
 
 # Today's own category order, when a person overrides it for the day

@@ -1,5 +1,5 @@
 """Calendar events (was Calendar/events.json per person)."""
 
-from services.store.collection import ListDoc
+from services.store.scoped import ScopedDoc
 
-EVENTS = ListDoc("events", "events")
+EVENTS = ScopedDoc("events", "events")

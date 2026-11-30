@@ -121,6 +121,24 @@ def _import_accounts(brain: Path) -> dict[str, int]:
     return {"users": len(auth["users"]), "revoked_tokens": revoked, "push_devices": devices}
 
 
+def _with_family_owner(records: list[dict], store: str, fallback: str) -> list[dict]:
+    """Old pool records say who made them in `created_by`; one that doesn't
+    (or names someone who has since left) is given to the first admin, so
+    every family record has an owner who can still change it."""
+    if store != "_household":
+        return records
+    for record in records:
+        if not record.get("created_by"):
+            record["created_by"] = fallback
+    return records
+
+
+def _first_admin(brain: Path) -> str:
+    users = legacy.list_users(brain)
+    admin = next((u for u in users if u.get("role") == "admin"), None)
+    return (admin or (users[0] if users else {})).get("name", "")
+
+
 def _stores(brain: Path) -> list[str]:
     """Whose record files to import: every account plus the household pool.
     Other folders under USERS/ (`_template`, the long-removed `_team`) and a
@@ -128,19 +146,30 @@ def _stores(brain: Path) -> list[str]:
     return legacy.all_stores(brain)
 
 
-def _records(path: Path, key: str, label: str, counts: dict[str, int]) -> list[dict]:
+def _records(
+    path: Path, key: str, label: str, counts: dict[str, int], seen: set[str] | None = None
+) -> list[dict]:
     """The record list inside a `{key: [...]}` file, made safe to store: only
     objects, and only the first of any records sharing an id (a later twin
-    was unreachable in the app anyway). What was dropped is counted."""
+    was unreachable in the app anyway). What was dropped is counted.
+
+    Pass one `seen` set across every store of a family whose ids must be
+    unique across everyone (tasks, events, goals)."""
     data = read_json(path, default={})
     raw = data.get(key, []) if isinstance(data, dict) else []
     out: list[dict] = []
-    seen: set[str] = set()
+    if seen is None:
+        seen = set()
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict):
             counts["skipped_not_a_record"] = counts.get("skipped_not_a_record", 0) + 1
             continue
         item_id = item.get("id")
+        if item_id in (None, "") and seen is not None and key in ("tasks", "events", "goals"):
+            import uuid
+
+            item["id"] = item_id = str(uuid.uuid4())
+            counts["given_an_id"] = counts.get("given_an_id", 0) + 1
         if item_id not in (None, ""):
             if str(item_id) in seen:
                 counts["skipped_duplicate_id"] = counts.get("skipped_duplicate_id", 0) + 1
@@ -155,9 +184,12 @@ def _import_tasks(brain: Path) -> dict[str, int]:
     from services.store.tasks import DAILY_OVERRIDE_KEY, HISTORY, TASKS
 
     counts = {"tasks": 0, "history": 0, "daily_overrides": 0}
+    seen: set[str] = set()
+    admin = _first_admin(brain)
     for store in _stores(brain):
         folder = brain / "USERS" / store / "Tasks"
-        tasks = _records(folder / "tasks.json", "tasks", f"{store} tasks", counts)
+        tasks = _records(folder / "tasks.json", "tasks", f"{store} tasks", counts, seen)
+        tasks = _with_family_owner(tasks, store, admin)
         if tasks:
             TASKS.write(store, {"tasks": tasks})
             counts["tasks"] += len(tasks)
@@ -178,9 +210,12 @@ def _import_events(brain: Path) -> dict[str, int]:
     from services.store.events import EVENTS
 
     counts = {"events": 0}
+    seen: set[str] = set()
+    admin = _first_admin(brain)
     for store in _stores(brain):
         path = brain / "USERS" / store / "Calendar" / "events.json"
-        events = _records(path, "events", f"{store} events", counts)
+        events = _records(path, "events", f"{store} events", counts, seen)
+        events = _with_family_owner(events, store, admin)
         if events:
             EVENTS.write(store, {"events": events})
             counts["events"] += len(events)
@@ -191,9 +226,12 @@ def _import_goals(brain: Path) -> dict[str, int]:
     from services.store.goals import GOALS, PROGRESS_KEY
 
     counts = {"goals": 0, "progress_histories": 0}
+    seen: set[str] = set()
+    admin = _first_admin(brain)
     for store in _stores(brain):
         folder = brain / "USERS" / store / "Goals"
-        goals = _records(folder / "goals.json", "goals", f"{store} goals", counts)
+        goals = _records(folder / "goals.json", "goals", f"{store} goals", counts, seen)
+        goals = _with_family_owner(goals, store, admin)
         if goals:
             GOALS.write(store, {"goals": goals})
             counts["goals"] += len(goals)

@@ -427,3 +427,39 @@ def test_import_agent_runs_pending_turns_and_chat_sessions(brain):
         "pending_turns": 1,
         "chat_sessions": 2,
     }
+
+
+def test_import_makes_pool_records_family_records_with_an_owner(brain):
+    from services.store.scoped import FAMILY_STORE
+    from services.store.tasks import TASKS
+
+    testkit.legacy_user(brain, "Kid", id="u0")
+    testkit.legacy_user(brain, "Mom", role="admin", id="u1")
+    pool = brain / "USERS" / "_household" / "Tasks" / "tasks.json"
+    write_json(
+        pool,
+        {
+            "tasks": [
+                {"id": "p1", "title": "Made by Kid", "created_by": "Kid"},
+                {"id": "p2", "title": "Nobody's"},
+                {"id": "dup", "title": "Pool copy"},
+                {"title": "No id at all"},
+            ]
+        },
+    )
+    write_json(
+        brain / "USERS" / "Kid" / "Tasks" / "tasks.json",
+        {"tasks": [{"id": "dup", "title": "Kid's copy (first one wins)"}]},
+    )
+
+    importer.run(brain)
+
+    family = {t["title"]: t for t in TASKS.items(FAMILY_STORE)}
+    assert set(family) == {"Made by Kid", "Nobody's", "No id at all"}
+    assert TASKS.rows.row("p1")["owner"] == "Kid"
+    assert TASKS.rows.row("p2")["owner"] == "Mom"  # handed to the first admin
+    assert TASKS.rows.row("p2")["scope"] == "family"
+    assert [t["title"] for t in TASKS.items("Kid")] == ["Kid's copy (first one wins)"]
+    counts = importer.state()["families"]["tasks"]["counts"]
+    assert counts["tasks"] == 4
+    assert counts["skipped_duplicate_id"] == 1 and counts["given_an_id"] == 1
