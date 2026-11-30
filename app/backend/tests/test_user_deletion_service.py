@@ -29,12 +29,13 @@ def users(brain):
     }
 
 
-def _shared_contact(owner: str, name: str, target: str) -> dict:
-    """A contact `owner` owns and has shared with `target` — the simplest
-    "owned + shared" item, used by the orchestrator tests below."""
-    contact = crm.create_contact(owner, {"name": name}, created_by=owner)
-    crm.update_access(owner, contact["id"], shared_with=[{"target": target, "access": "read"}])
-    return contact
+def _shared_book(owner: str, name: str, target: str) -> dict:
+    """A finance book `owner` owns and has shared with `target`: the one
+    "owned + shared" item left that still needs a decision when an account is
+    deleted (notes and contacts are Mine or Family now and need none)."""
+    book = finance_svc.create_book(owner, name=name, created_by=owner)
+    finance_svc.update_access(owner, book["id"], shared_with=[{"target": target, "access": "read"}])
+    return book
 
 
 # ---------------------------------------------------------------------------
@@ -82,34 +83,20 @@ def test_finance_transfer_to_pool_converts_shares(users):
 
 def test_contacts_transfer_moves_interactions(users):
     contact = crm.create_contact("Alice", {"name": "Acme"}, created_by="Alice")
-    crm.update_access("Alice", contact["id"], shared_with=[{"target": "Carol", "access": "read"}])
     crm.add_interaction("Alice", contact["id"], {"summary": "call"}, "Alice")
 
-    moved = crm.transfer_ownership("Alice", contact["id"], new_owner="Bob", by="Alice")
-    assert moved["shared_with"][0]["target"] == "Carol"
+    crm.transfer_ownership("Alice", contact["id"], new_owner="Bob", by="Alice")
     assert crm.get_contact("Alice", contact["id"]) is None
     assert crm.get_contact("Bob", contact["id"]) is not None
     assert len(crm.list_interactions("Bob", contact["id"])) == 1
     assert crm.list_interactions("Alice", contact["id"]) == []
 
 
-def test_self_contact_excluded_from_eligible_even_when_shared(users):
-    """A self-contact must never surface as needing a transfer/delete decision
-    — release_self_contact() (called unconditionally in execute()) handles it
-    on its own, not this review surface. Self-contacts live in the household
-    pool now (2026-08-17), not the departing user's own store, so
-    _contacts_eligible()'s own-store scan can't reach one at all anymore —
-    confirmed here even with a contributor grant on it (the visibility
-    mechanism a pool contact actually uses), matching the pre-2026-08-17
-    version of this test's "even when shared" framing."""
-    self_contact = crm.create_self_contact("Alice")
-    crm.update_access(
-        crm.POOL_HOUSEHOLD,
-        self_contact["id"],
-        contributors=[{"target": "Carol", "access": "read"}],
-    )
-    eligible = uds._contacts_eligible("Alice")
-    assert all(i["item_id"] != self_contact["id"] for i in eligible)
+def test_contacts_need_no_decision_when_an_account_goes(users):
+    crm.create_contact("Alice", {"name": "Private"}, created_by="Alice")
+    crm.create_contact(crm.POOL_HOUSEHOLD, {"name": "Family plumber"}, created_by="Alice")
+    crm.create_self_contact("Alice")
+    assert uds._contacts_eligible("Alice") == []
 
 
 def test_execute_releases_self_contact_instead_of_deleting_it(users):
@@ -181,8 +168,8 @@ def test_deleting_an_account_keeps_the_notes_it_shared(users):
 
 def test_preview_lists_only_shared_owned_items(users):
     alice = users["alice"]
-    shared = _shared_contact("Alice", "Shared", "Carol")
-    private = crm.create_contact("Alice", {"name": "Private"}, created_by="Alice")
+    shared = _shared_book("Alice", "Shared", "Carol")
+    private = finance_svc.create_book("Alice", name="Private", created_by="Alice")
 
     preview = uds.build_preview(alice)
     ids = {i["item_id"] for i in preview["eligible_items"]}
@@ -192,17 +179,17 @@ def test_preview_lists_only_shared_owned_items(users):
 
 def test_validate_decisions_requires_full_resolution(users):
     alice = users["alice"]
-    _shared_contact("Alice", "Shared", "Carol")
+    _shared_book("Alice", "Shared", "Carol")
     with pytest.raises(ValueError, match="Missing a decision"):
         uds.validate_decisions(alice, [])
 
 
 def test_execute_rejects_missing_target_user_id(users):
     alice = users["alice"]
-    shared = _shared_contact("Alice", "Shared", "Bob")
+    shared = _shared_book("Alice", "Shared", "Bob")
     decisions = [
         {
-            "module": "contacts",
+            "module": "finance",
             "item_id": shared["id"],
             "action": "transfer_user",
             "target_user_id": None,
@@ -220,12 +207,12 @@ def test_execute_rejects_missing_target_user_id(users):
 
 def test_execute_transfer_full_flow_batches_one_notification(users):
     alice, bob = users["alice"], users["bob"]
-    c1 = _shared_contact("Alice", "C1", "Carol")
-    c2 = _shared_contact("Alice", "C2", "Carol")
+    c1 = _shared_book("Alice", "C1", "Carol")
+    c2 = _shared_book("Alice", "C2", "Carol")
 
     decisions = [
         {
-            "module": "contacts",
+            "module": "finance",
             "item_id": c["id"],
             "action": "transfer_user",
             "target_user_id": bob["id"],
@@ -234,8 +221,8 @@ def test_execute_transfer_full_flow_batches_one_notification(users):
     ]
     uds.execute(alice, decisions, executed_by="Admin")
 
-    moved = crm.get_contact("Bob", c1["id"])
-    assert moved is not None and crm.get_contact("Bob", c2["id"]) is not None
+    moved = finance_svc.get_book("Bob", c1["id"])
+    assert moved is not None and finance_svc.get_book("Bob", c2["id"]) is not None
     assert moved["shared_with"][0]["target"] == "Carol"
 
     from services import suggestions_service
@@ -250,11 +237,11 @@ def test_execute_transfer_full_flow_batches_one_notification(users):
 
 def test_execute_deletes_item_when_decision_is_delete(users):
     alice = users["alice"]
-    shared = _shared_contact("Alice", "Shared", "Bob")
+    shared = _shared_book("Alice", "Shared", "Bob")
 
     decisions = [
         {
-            "module": "contacts",
+            "module": "finance",
             "item_id": shared["id"],
             "action": "delete",
             "target_user_id": None,
@@ -262,43 +249,31 @@ def test_execute_deletes_item_when_decision_is_delete(users):
     ]
     uds.execute(alice, decisions, executed_by="Admin")
     assert auth_service.get_user_by_id(alice["id"]) is None
-    assert crm.get_contact("Bob", shared["id"]) is None
+    assert finance_svc.get_book("Alice", shared["id"]) is None
 
 
 def test_execute_strips_departing_user_references_everywhere(users):
     alice = users["alice"]
-
-    shared = _shared_contact("Bob", "Bob thing", "Alice")
-
-    contact = crm.create_contact("Carol", {"name": "Acme"}, created_by="Carol")
-    crm.update_access(
-        "Carol", contact["id"], shared_with=[{"target": "household", "access": "read"}]
-    )
-    crm.respond_share("Alice", "Carol", contact["id"], True)
+    shared = _shared_book("Bob", "Bob thing", "Alice")
 
     uds.execute(alice, [], executed_by="Admin")
 
-    b1 = crm.get_contact("Bob", shared["id"])
-    assert all(s.get("target") != "Alice" for s in b1["shared_with"])
-
-    updated_contact = crm.get_contact("Carol", contact["id"])
-    entry = updated_contact["shared_with"][0]
-    assert entry["target"] == "household"
-    assert "Alice" not in entry["accepted"]
+    book = finance_svc.get_book("Bob", shared["id"])
+    assert all(s.get("target") != "Alice" for s in book["shared_with"])
 
 
 def test_execute_failure_midway_leaves_account_intact(users, monkeypatch):
     alice, bob = users["alice"], users["bob"]
-    shared = _shared_contact("Alice", "Shared", "Bob")
+    shared = _shared_book("Alice", "Shared", "Bob")
 
     def boom(*_a, **_kw):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(crm, "transfer_ownership", boom)
+    monkeypatch.setattr(finance_svc, "transfer_ownership", boom)
 
     decisions = [
         {
-            "module": "contacts",
+            "module": "finance",
             "item_id": shared["id"],
             "action": "transfer_user",
             "target_user_id": bob["id"],
@@ -308,4 +283,4 @@ def test_execute_failure_midway_leaves_account_intact(users, monkeypatch):
         uds.execute(alice, decisions, executed_by="Admin")
 
     assert auth_service.get_user_by_id(alice["id"]) is not None
-    assert crm.get_contact("Alice", shared["id"]) is not None
+    assert finance_svc.get_book("Alice", shared["id"]) is not None

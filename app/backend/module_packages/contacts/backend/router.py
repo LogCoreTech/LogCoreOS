@@ -608,11 +608,7 @@ def delete_contact(
     _rl: None = Depends(_write_limit),
 ):
     store_user, _contact, access = _find_or_404(current_user, contact_id)
-    if contacts_service.is_pool(store_user):
-        if current_user.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Only admins delete pool contacts")
-    else:
-        _require_edit(access)
+    _require_edit(access)
     try:
         contacts_service.delete_contact(
             store_user,
@@ -635,10 +631,9 @@ def bulk_delete_contacts(
     _rl: None = Depends(_write_limit),
 ):
     """UX Polish Batch #4 — same per-item access resolution as the
-    single-item delete above (pool contacts admin-only, personal contacts
-    need edit access), just never letting one item's failure abort the rest
-    of the batch — a pool multi-select must not assume uniform access
-    across every selected item."""
+    single-item delete above (edit access: your own, a family contact you
+    added, or any family contact for a Parent), never letting one item's
+    failure abort the rest of the batch."""
     deleted: list[str] = []
     failed: list[dict] = []
     for contact_id in req.ids:
@@ -654,11 +649,7 @@ def bulk_delete_contacts(
                 failed.append({"id": contact_id, "error": "Contact not found"})
                 continue
             store_user, contact, access = found
-            if contacts_service.is_pool(store_user):
-                if current_user.get("role") != "admin":
-                    failed.append({"id": contact_id, "error": "Only admins delete pool contacts"})
-                    continue
-            elif access != "edit":
+            if access != "edit":
                 failed.append(
                     {"id": contact_id, "error": "You don't have edit access to this contact."}
                 )

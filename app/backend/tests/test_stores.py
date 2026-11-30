@@ -562,3 +562,26 @@ def test_import_contacts_and_their_interactions(brain):
         "interactions": 1,
         "custom_fields": 1,
     }
+
+
+def test_import_turns_contact_shares_into_mine_or_family_without_widening(brain):
+    from services import contacts_service
+
+    testkit.legacy_user(brain, "Mom", role="admin")
+    write_json(
+        brain / "USERS" / "Mom" / "Contacts" / "contacts.json",
+        {
+            "contacts": [
+                {"id": "c1", "name": "Dentist", "shared_with": [{"target": "household"}]},
+                {"id": "c2", "name": "Therapist", "shared_with": [{"target": "Dad"}]},
+                {"id": "c3", "name": "Mine", "shared_with": []},
+            ]
+        },
+    )
+
+    importer.run(brain)
+
+    assert contacts_service.get_contact("_household", "c1")["name"] == "Dentist"
+    assert {c["id"] for c in contacts_service.list_contacts("Mom")} == {"c2", "c3"}
+    counts = importer.state()["families"]["contacts"]["counts"]
+    assert counts["made_family"] == 1 and counts["unshared"] == 1

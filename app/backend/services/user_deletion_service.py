@@ -13,14 +13,7 @@ account + Brain folder. See docs/AGENTS.md "Admin — User Deletion".
 
 import logging
 
-from services import (
-    auth_service,
-    contacts_index,
-    contacts_service,
-    finance_index,
-    finance_service,
-    notes_service,
-)
+from services import auth_service, contacts_service, finance_index, finance_service, notes_service
 
 logger = logging.getLogger("logcore.user_deletion")
 
@@ -55,29 +48,9 @@ def _finance_eligible(name: str) -> list[dict]:
 
 
 def _contacts_eligible(name: str) -> list[dict]:
-    out = []
-    for c in contacts_service.list_contacts(name):
-        if c.get("self_of"):
-            # A user's own self_of contact must never surface here as
-            # something needing a decision — contacts_service.
-            # release_self_contact() (called below in execute()) handles
-            # it on its own, unconditionally. Self-contacts live in the
-            # household pool (2026-08-17), not this user's own store, so
-            # this guard is unreachable in practice but kept as
-            # defense-in-depth against a future regression.
-            continue
-        if not (c.get("shared_with") or c.get("contributors")):
-            continue
-        out.append(
-            {
-                "module": "contacts",
-                "item_id": c["id"],
-                "label": c.get("name", "(unnamed)"),
-                "shared_with": c.get("shared_with") or [],
-                "contributors": c.get("contributors") or [],
-            }
-        )
-    return out
+    """Contacts need no decision: family contacts stay with the family, a
+    person's private ones go with their account."""
+    return []
 
 
 def _notes_eligible(name: str) -> list[dict]:
@@ -233,12 +206,10 @@ def execute(target_user: dict, decisions: list[dict], executed_by: str) -> None:
     # Reference cleanup — strip the departing user from every OTHER store,
     # then rebuild the derived share-index caches (cheap full rescan).
     finance_service.strip_user_references(name)
-    contacts_service.strip_user_references(name)
     # What they shared with the family stays with the family.
     notes_service.keep_family_notes(name)
 
     finance_index.rebuild_share_index()
-    contacts_index.rebuild_share_index()
 
     # Batched notifications — one per recipient, not per item.
     from services import suggestions_service

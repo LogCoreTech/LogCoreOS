@@ -504,10 +504,31 @@ def _import_contacts(brain: Path) -> dict[str, int]:
     counts = {"contacts": 0, "interactions": 0, "custom_fields": 0}
     seen: set[str] = set()
     admin = _first_admin(brain)
-    for store in _stores(brain):
+    family_from_people: list[dict] = []  # shared-with-everyone contacts from people's lists
+    # The family store is imported last, so it can take those in.
+    stores = [s for s in _stores(brain) if s != "_household"] + ["_household"]
+    for store in stores:
         folder = brain / "USERS" / store / "Contacts"
         contacts = _records(folder / "contacts.json", "contacts", f"{store} contacts", counts, seen)
+        if store != "_household":
+            # Per-person sharing becomes Mine or Family without showing a
+            # contact to more people than before: shared with the whole
+            # household -> family; shared with only some -> stays private.
+            for contact in list(contacts):
+                targets = [
+                    t.get("target")
+                    for t in (contact.get("shared_with") or [])
+                    if isinstance(t, dict) and t.get("target")
+                ]
+                if "household" in targets and not contact.get("hidden_from"):
+                    contacts.remove(contact)
+                    contact.setdefault("created_by", store)
+                    family_from_people.append(contact)
+                    counts["made_family"] = counts.get("made_family", 0) + 1
+                elif targets:
+                    counts["unshared"] = counts.get("unshared", 0) + 1
         if store == "_household":
+            contacts = contacts + family_from_people
             for contact in contacts:
                 # A person's own entry belongs to that person; others to whoever added them.
                 if contact.get("self_of") and not contact.get("created_by"):

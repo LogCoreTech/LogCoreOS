@@ -4,7 +4,6 @@ dedup, and asset-style sharing (handshake, specificity, hidden_from, pool)."""
 import pytest
 
 import testkit
-from services import contacts_index
 from services import contacts_service as crm
 
 
@@ -255,78 +254,39 @@ def test_find_match_by_name_and_email(brain):
     assert crm.find_match("Owner", name="nobody") is None
 
 
-# --- Sharing ---------------------------------------------------------------
+# --- Mine or Family ----------------------------------------------------------
 
 
-def test_personal_share_requires_handshake(brain):
-    c = _contact()
-    _rec, notify = crm.update_access(
-        "Owner", c["id"], shared_with=[{"target": "Worker", "access": "read"}]
-    )
-    assert "Worker" in notify
-    # Not visible until accepted
+def test_a_private_contact_is_only_its_owners(brain):
+    c = _contact(name="Dr. Lee")
+    assert _access("Owner", c["id"]) == "edit"
     assert _access("Worker", c["id"]) is None
-    crm.respond_share("Worker", "Owner", c["id"], accept=True)
-    assert _access("Worker", c["id"]) == "read"
-    # Decline drops the by-name entry
-    crm.respond_share("Worker", "Owner", c["id"], accept=False)
-    assert _access("Worker", c["id"]) is None
+    assert not any(x["id"] == c["id"] for x in crm.list_visible_contacts("Worker", "member", False))
 
 
-def test_by_name_overrides_group(brain):
-    c = _contact()
-    crm.update_access(
-        "Owner",
-        c["id"],
-        shared_with=[
-            {"target": "household", "access": "edit"},
-            {"target": "Worker", "access": "read"},
-        ],
-    )
-    crm.respond_share("Worker", "Owner", c["id"], accept=True)
-    # by-name read overrides the household edit
-    assert _access("Worker", c["id"]) == "read"
+def test_family_contacts_whoever_added_and_parents_edit_kids_read(brain):
+    c = crm.create_contact(crm.POOL_HOUSEHOLD, {"name": "Plumber"}, created_by="Worker")
+    assert _access("Worker", c["id"], role="kid") == "edit"  # added it
+    assert _access("Spouse", c["id"], role="member") == "edit"  # a Parent
+    assert _access("Teen", c["id"], role="kid") == "read"
+    assert _access("Teen", c["id"], role="kid", admin=True) == "edit"
 
 
-def test_hidden_from_beats_share(brain):
-    c = _contact()
-    crm.update_access(
-        "Owner",
-        c["id"],
-        shared_with=[{"target": "household", "access": "edit"}],
-        hidden_from=["Worker"],
-    )
-    crm.respond_share("Worker", "Owner", c["id"], accept=True)
-    assert _access("Worker", c["id"]) is None
+def test_someone_elses_own_entry_is_read_only_even_for_parents(brain):
+    self_c = crm.create_self_contact("Owner")
+    assert _access("Owner", self_c["id"]) == "edit"
+    assert _access("Spouse", self_c["id"], role="member") == "read"
+    assert _access("Spouse", self_c["id"], admin=True) == "edit"
 
 
-def test_pool_contributors_and_admin(brain):
-    c = _contact(store="_household", name="Family Doctor")
-    # Admin edits pool; plain member reads
-    assert _access("Owner", c["id"], admin=True) == "edit"
-    assert _access("Worker", c["id"]) == "read"
-    # Contributor grant lifts a member to contribute
-    crm.update_access(
-        "_household",
-        c["id"],
-        contributors=[{"target": "Worker", "access": "contribute"}],
-    )
-    assert _access("Worker", c["id"]) == "contribute"
-    # shared_with is rejected on pool contacts
-    with pytest.raises(ValueError):
-        crm.update_access(
-            "_household", c["id"], shared_with=[{"target": "Worker", "access": "read"}]
-        )
-
-
-def test_share_index_routes_visibility(brain):
-    contacts_index.rebuild_share_index()
-    c = _contact()
-    crm.update_access("Owner", c["id"], shared_with=[{"target": "Worker", "access": "read"}])
-    crm.respond_share("Worker", "Owner", c["id"], accept=True)
-    # Worker's visible list includes the shared contact via the index
-    visible = crm.list_visible_contacts("Worker", "member", False)
-    assert any(x["id"] == c["id"] for x in visible)
+def test_moving_a_contact_to_the_family_and_to_someone_else(brain):
+    c = _contact(name="Babysitter")
+    crm.transfer_ownership("Owner", c["id"], new_owner=crm.POOL_HOUSEHOLD, by="Owner")
+    assert _access("Worker", c["id"], role="kid") == "read"
+    assert crm.get_contact(crm.POOL_HOUSEHOLD, c["id"])["created_by"] == "Owner"
+    d = _contact(name="Accountant")
+    crm.transfer_ownership("Owner", d["id"], new_owner="Worker", by="Owner")
+    assert _access("Worker", d["id"]) == "edit" and _access("Owner", d["id"]) is None
 
 
 # --- Self-contact (Profile/Contacts merge) ---------------------------------
@@ -426,12 +386,6 @@ def test_private_fields_stripped_on_ordinary_shared_contact_too(brain):
     assert "conditions" not in annotated
     same_owner = crm.annotate(c, "Owner", "Owner", "edit")
     assert same_owner.get("conditions") == "n/a"
-
-
-def test_hidden_from_can_never_include_self_contact_owner(brain):
-    self_c = crm.create_self_contact("Owner")
-    with pytest.raises(ValueError):
-        crm.update_access(crm.POOL_HOUSEHOLD, self_c["id"], hidden_from=["Owner"])
 
 
 def test_admin_cannot_delete_archive_or_transfer_self_contact(brain):
@@ -540,16 +494,9 @@ def test_hidden_sections_rejects_unknown_key(brain):
 
 
 def test_update_contact_strips_hidden_sections_when_viewer_is_not_owner(brain):
-    # Only the record's own owner may ever change what's hidden — mirrors
-    # the identical _PRIVATE_FIELDS write-guard test above, same root cause
-    # class (a third party must never be able to inject data the owner
-    # alone controls), just for hidden_sections instead of a private field.
+    # Only the record's own owner may ever change what's hidden: a third
+    # party must never be able to set data the owner alone controls.
     self_c = crm.create_self_contact("Owner")
-    crm.update_access(
-        crm.POOL_HOUSEHOLD,
-        self_c["id"],
-        contributors=[{"target": "Worker", "access": "contribute"}],
-    )
     updated = crm.update_contact(
         crm.POOL_HOUSEHOLD,
         self_c["id"],
@@ -557,7 +504,6 @@ def test_update_contact_strips_hidden_sections_when_viewer_is_not_owner(brain):
         viewer="Worker",
     )
     assert updated.get("hidden_sections") in (None, [])
-    # The owner, acting as themselves, can still set it normally.
     updated2 = crm.update_contact(
         crm.POOL_HOUSEHOLD,
         self_c["id"],
@@ -568,40 +514,13 @@ def test_update_contact_strips_hidden_sections_when_viewer_is_not_owner(brain):
 
 
 def test_update_contact_strips_private_fields_when_viewer_is_not_owner(brain):
-    # General write-guard, exercised on an ordinary (non-self) contact since
-    # self-contacts can no longer be shared at edit level at all (see
-    # test_self_contact_sharing_capped_below_edit).
-    c = _contact(name="Ordinary")
-    crm.update_access("Owner", c["id"], shared_with=[{"target": "Worker", "access": "edit"}])
-    crm.respond_share("Worker", "Owner", c["id"], accept=True)
-    # Worker has edit access but must never be able to inject private data,
-    # even though they can't read it back themselves.
-    updated = crm.update_contact("Owner", c["id"], {"conditions": "sneaky"}, viewer="Worker")
-    assert updated.get("conditions") in (None, "")
-    # The owner, acting as themselves, can still set it normally.
-    updated2 = crm.update_contact("Owner", c["id"], {"conditions": "asthma"}, viewer="Owner")
-    assert updated2["conditions"] == "asthma"
-
-
-def test_self_contact_sharing_capped_below_edit(brain):
-    # Self-contacts are pool records now, so this uses contributors, not
-    # shared_with (shared_with is rejected outright on any pool contact —
-    # see test_pool_contributors_and_admin).
-    self_c = crm.create_self_contact("Owner")
-    with pytest.raises(ValueError):
-        crm.update_access(
-            crm.POOL_HOUSEHOLD,
-            self_c["id"],
-            contributors=[{"target": "Worker", "access": "edit"}],
-        )
-    # read and contribute are still fine — nobody but the owner can ever edit,
-    # but sharing basic info / allowing interactions+deals still works.
-    rec, _ = crm.update_access(
-        crm.POOL_HOUSEHOLD,
-        self_c["id"],
-        contributors=[{"target": "Worker", "access": "contribute"}],
+    # A Parent editing a family contact someone else added must never be able
+    # to inject private data, even though they can't read it back themselves.
+    c = crm.create_contact(crm.POOL_HOUSEHOLD, {"name": "Ordinary"}, created_by="Owner")
+    updated = crm.update_contact(
+        crm.POOL_HOUSEHOLD, c["id"], {"conditions": "sneaky"}, viewer="Worker"
     )
-    assert rec["contributors"][0]["access"] == "contribute"
+    assert updated.get("conditions") in (None, "")
 
 
 def test_gender_validation(brain):
@@ -718,10 +637,9 @@ def test_pool_contact_creator_gets_edit_not_just_read(brain):
     pool_c = crm.create_contact("_household", {"name": "Plumber"}, "Worker")
     access = _access("Worker", pool_c["id"])
     assert access == "edit"
-    # A different, non-creator household member still only gets read by default.
-    assert _access("Owner", pool_c["id"]) == "read"
-    # Admins still always get edit regardless of who created it.
-    assert _access("Owner", pool_c["id"], admin=True) == "edit"
+    # A Kid who didn't add it only reads it (a Parent may edit it).
+    assert _access("Owner", pool_c["id"], role="kid") == "read"
+    assert _access("Owner", pool_c["id"], role="kid", admin=True) == "edit"
 
 
 # --- Security must-pass: household pool viewers -----------------------------
@@ -781,17 +699,6 @@ def test_self_contact_hidden_sections_stripped_for_any_pool_viewer(brain):
 
     owner_found = crm.find_contact("Owner", "member", False, self_c["id"])
     assert owner_found[1]["core_values"] == ["Honesty"]
-
-
-def test_hidden_from_blocks_a_specific_pool_viewer_from_a_self_contact(brain):
-    self_c = crm.create_self_contact("Owner")
-    crm.update_access(crm.POOL_HOUSEHOLD, self_c["id"], hidden_from=["Worker"])
-    assert crm.find_contact("Worker", "member", False, self_c["id"]) is None
-    # The owner's own access is never affected by a hidden_from entry that
-    # doesn't name them.
-    assert crm.find_contact("Owner", "member", False, self_c["id"])[2] == "edit"
-    # An uninvolved household member is unaffected too.
-    assert crm.find_contact("Spouse", "member", False, self_c["id"])[2] == "read"
 
 
 # --- Concurrency (2026-08-17) ------------------------------------------------
@@ -958,15 +865,11 @@ def test_link_self_contact_rejects_unknown_contact(brain):
         crm.link_self_contact("does-not-exist", "SomeUser")
 
 
-def test_link_self_contact_downgrades_existing_edit_contributors(brain):
-    pool_c = crm.create_contact("_household", {"name": "Had Edit"}, "Owner")
-    crm.update_access(
-        "_household",
-        pool_c["id"],
-        contributors=[{"target": "Worker", "access": "edit"}],
-    )
+def test_link_self_contact_marks_an_existing_family_contact(brain):
+    pool_c = crm.create_contact("_household", {"name": "Grandma"}, "Owner")
     linked = crm.link_self_contact(pool_c["id"], "NewPerson")
-    assert linked["contributors"][0]["access"] == "contribute"
+    assert linked["self_of"] == "NewPerson"
+    assert _access("Owner", pool_c["id"], role="member") == "read"
 
 
 # --- Account deletion releases the self-contact (owner item #4) ------------

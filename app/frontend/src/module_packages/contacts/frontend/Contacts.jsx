@@ -228,7 +228,7 @@ export default function Contacts() {
           <button onClick={() => setShowArchived(s => !s)} className="btn-ghost text-sm">{showArchived ? 'Hide archived' : 'Show archived'}</button>
           {eligibleForConvert.length > 0 && (
             <button onClick={() => setShowBulkConvert(true)} className="btn-ghost text-sm">
-              → Household ({eligibleForConvert.length})
+              🏠 Share with family ({eligibleForConvert.length})
             </button>
           )}
           <label className="btn-ghost text-sm cursor-pointer">Import

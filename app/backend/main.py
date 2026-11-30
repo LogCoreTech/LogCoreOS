@@ -98,12 +98,6 @@ def _warm_share_index() -> None:
     except Exception:
         logger.exception("finance share index rebuild failed (will lazy-build on first use)")
     try:
-        from services.contacts_index import rebuild_share_index as rebuild_contacts_index
-
-        rebuild_contacts_index()
-    except Exception:
-        logger.exception("contacts share index rebuild failed (will lazy-build on first use)")
-    try:
         from services.dashboard_index import rebuild_index as rebuild_dashboard_index
 
         rebuild_dashboard_index()

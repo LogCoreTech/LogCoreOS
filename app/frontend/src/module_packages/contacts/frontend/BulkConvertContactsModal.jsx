@@ -13,7 +13,7 @@ import useScrollLock from '../../../lib/useScrollLock'
 // (the viewer's own personal, non-self contacts) — this component doesn't
 // re-derive eligibility itself.
 export default function BulkConvertContactsModal({ contacts, onClose, onDone }) {
-  const poolLabel = 'Household'
+  const poolLabel = 'Family'
   const [selected, setSelected] = useState(() => new Set(contacts.map(c => c.id)))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

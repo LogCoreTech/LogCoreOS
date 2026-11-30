@@ -567,9 +567,6 @@ def m013_move_self_contacts_to_household_pool(brain: Path) -> None:
             )
 
     if moved:
-        from services import contacts_index
-
-        contacts_index.rebuild_share_index()
         logger.info("m013: moved %d self-contact(s) into the household pool", moved)
 
 

@@ -83,18 +83,13 @@ def test_create_contact_tool_creates_when_no_match(users):
 
 def test_update_contact_tool_requires_edit_access(users):
     created = contacts_service.create_contact(
-        "Alice", {"type": "person", "name": "Frank"}, created_by="Alice"
+        "_household", {"type": "person", "name": "Frank"}, created_by="Alice"
     )
-    contacts_service.update_access(
-        "Alice",
-        created["id"],
-        shared_with=[{"target": "Bob", "access": "contribute"}],
-    )
-    contacts_service.respond_share("Bob", "Alice", created["id"], True)
+    kid = {**users["bob"], "feature_role": "kid"}
     result = agent_service._execute_tool(
         "update_contact",
         {"contact_id": created["id"], "fields": {"name": "Frank Renamed"}},
-        users["bob"],
+        kid,
     )
     assert "error" in result
 

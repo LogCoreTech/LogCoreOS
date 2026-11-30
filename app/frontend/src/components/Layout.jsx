@@ -4,7 +4,6 @@ import { useAuth } from '../lib/auth'
 import { ALL_MODULES, getShortcutsForUser } from '../lib/constants'
 import { suggestions as sugApi, presence as presenceApi } from '../lib/api'
 import { finance as financeApi } from '../module_packages/finance/frontend/api'
-import { contacts as contactsApi } from '../module_packages/contacts/frontend/api'
 import { dashboards as dashboardsApi, dashboardTemplates as dashboardTemplatesApi } from '../module_packages/dashboard/frontend/api'
 import { deepLinkUrl } from '../lib/deepLinks'
 import WhatsNewBanner from './WhatsNewBanner'
@@ -58,6 +57,7 @@ function NotifBell() {
     if (action?.type === 'open_settings') return '/settings'
     if (action?.type === 'open_mcp_access') return `/settings/account?mcp=${action.key_id || ''}`
     if (action?.type === 'open_admin_mcp') return '/settings/admin/mcp'
+    if (action?.type === 'contacts_share') return '/contacts'  // old share requests: contacts are Mine or Family now
     if (action?.type === 'notes_share') return '/notes'  // old share requests: notes are Mine or Family now
     return null
   }
@@ -102,7 +102,6 @@ function NotifBell() {
     setNotifs(prev => prev.map(x => x.id === n.id ? { ...x, status: 'resolved', read: true } : x))
     try {
       if (n.action?.type === 'finance_share') await financeApi.respondShare(n.id, accept)
-      else if (n.action?.type === 'contacts_share') await contactsApi.respondShare(n.id, accept)
       // dashboard_share/dashboard_template_share take (owner, id, accept) —
       // a different shape than the notif-id-keyed respondShare every other
       // module above uses.

@@ -6,12 +6,9 @@ for backward compatibility.
 Design mirrors finance_service / assets_service:
 - Brain-native JSON storage, per user; the _household pool pseudo-user holds
   shared-pool contacts.
-- Sharing: shared_with entries {target, access, accepted[]} on personal contacts
-  (accept handshake); pool contributors {target, access} (no handshake).
-  Specificity: a by-name entry overrides group/role entries. hidden_from beats
-  shares. **contribute** = log interactions only, never
-  edit core fields / delete / reshare (enforced in the router).
-- Cross-store visibility is routed through contacts_index (disposable cache).
+- Who may change a family contact: whoever added it and Parents; a person's own
+  entry only that person (and admins). Everyone else in the family reads.
+- A contact is Mine (the owner's private list) or Family (the household store).
 - Money data on a contact card is resolved in the router against the viewer's
   own finance access — this service never reads finance stores.
 """
@@ -684,82 +681,24 @@ def _validate_priority_order(value) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _entry_matches(entry: dict, viewer: str, viewer_role: str) -> bool:
-    target = entry.get("target") or ""
-    if target == viewer:
-        return True
-    if target == "household":
-        return True
-    if target.startswith("role:"):
-        return target[5:] == viewer_role
-    return False
-
-
-def _entry_accepted(entry: dict, viewer: str) -> bool:
-    accepted = entry.get("accepted")
-    if accepted is None:
-        return True
-    return viewer in accepted
-
-
-def _rung_access(entries: list[dict]) -> str | None:
-    if not entries:
-        return None
-    if any(e.get("access", "read") == "edit" for e in entries):
-        return "edit"
-    if any(e.get("access", "read") == "contribute" for e in entries):
-        return "contribute"
-    return "read"
-
-
 def resolve_access(
     viewer: str, viewer_role: str, is_admin: bool, store_user: str, contact: dict
 ) -> str | None:
-    """access ∈ {edit, contribute, read, None}. By-name overrides group entries;
-    hidden_from beats shares (except owner / pool admin)."""
-    hidden = contact.get("hidden_from") or []
-    is_hidden = viewer in hidden or f"role:{viewer_role}" in hidden
-
-    if is_pool(store_user):
-        if is_admin:
-            return "edit"
-        # A self-contact's store_user is the pool, never a real username — the
-        # non-pool branch's `store_user == viewer` owner short-circuit below
-        # can never fire for it, so it needs its own, checked (like that one)
-        # BEFORE hidden_from: a user must never be able to lose access to
-        # their own contact (mirrors AGENTS.md's documented ordering for the
-        # non-pool case).
-        if contact.get("self_of") == viewer:
-            return "edit"
-        if is_hidden:
-            return None
-        # The creator of an ordinary pool contact gets edit on what they made,
-        # same as creating a personal contact would (store_user == viewer is
-        # automatic there since the store IS the creator's own). Pool
-        # contact creation is no longer admin-only (2026-08-17) — without
-        # this, a non-admin who creates a shared household contact couldn't
-        # edit their own creation afterward, only read it like everyone else.
-        if contact.get("created_by") == viewer:
-            return "edit"
-        entries = [
-            e for e in (contact.get("contributors") or []) if _entry_matches(e, viewer, viewer_role)
-        ]
-        by_name = [e for e in entries if e.get("target") == viewer]
-        group = [e for e in entries if e.get("target") != viewer]
-        return _rung_access(by_name) or _rung_access(group) or "read"
-
-    if store_user == viewer:
+    """ "edit", "read" or None (can't see it). A contact is Mine (only its
+    owner) or Family (everyone). A family contact is changed by whoever added
+    it and by Parents; someone's own entry only by that person (and admins);
+    everyone else reads."""
+    if not is_pool(store_user):
+        return "edit" if store_user == viewer else None
+    if is_admin or contact.get("self_of") == viewer:
         return "edit"
-    if is_hidden:
-        return None
-    entries = [
-        e
-        for e in (contact.get("shared_with") or [])
-        if _entry_matches(e, viewer, viewer_role) and _entry_accepted(e, viewer)
-    ]
-    by_name = [e for e in entries if e.get("target") == viewer]
-    group = [e for e in entries if e.get("target") != viewer]
-    return _rung_access(by_name) or _rung_access(group)
+    if contact.get("self_of"):
+        return "read"
+    if contact.get("created_by") == viewer:
+        return "edit"
+    from services.features_service import normalize_role
+
+    return "edit" if normalize_role(viewer_role) == "member" else "read"
 
 
 def _strip_private(contact: dict, store_user: str, viewer: str) -> dict:
@@ -838,16 +777,8 @@ def store_for_annotated(contact: dict, viewer: str) -> str:
 
 
 def _candidate_stores(viewer: str, viewer_role: str) -> list[str]:
-    """Stores worth scanning for `viewer`: their own, the household pool, and
-    anyone sharing a contact with them. Every contact found still needs its
-    own resolve_access() check regardless of how its store got on this list."""
-    from services.contacts_index import sharers_for
-
-    stores = [viewer, pool_for()]
-    for store_user in sharers_for(viewer, viewer_role):
-        if store_user not in stores:
-            stores.append(store_user)
-    return stores
+    """Where `viewer` can find contacts: their own (private) and the family's."""
+    return [viewer, pool_for()]
 
 
 def list_visible_contacts(
@@ -1143,48 +1074,31 @@ def delete_contact(store_user: str, contact_id: str, deleted_by: str = "") -> bo
 
 
 def transfer_ownership(store_user: str, contact_id: str, *, new_owner: str, by: str = "") -> dict:
-    """Move a contact (+ its interactions, which live in a separate flat
-    per-store files) to another store — a named user's store, or the
-    household pool.
+    """Hand a contact to someone else's private list, or to the family
+    (new_owner = the pool), with its logged interactions. One transaction."""
+    from services import db
 
-    Unlike a pool-conversion-style move, share fields are preserved: for a
-    named-user destination shared_with/contributors/hidden_from carry over
-    unchanged. For a pool destination, each shared_with entry is converted to
-    an equivalent contributors entry — pool contacts never read shared_with.
-    """
-    contacts = list_contacts(store_user)
-    contact = next((c for c in contacts if c["id"] == contact_id), None)
-    if contact is None:
-        raise ValueError("Contact not found")
-    if contact.get("self_of"):
-        raise ValueError("A user's own contact can't be transferred")
-    _save_contacts(store_user, [c for c in contacts if c["id"] != contact_id])
+    with db.transaction():
+        contacts = list_contacts(store_user)
+        contact = next((c for c in contacts if c["id"] == contact_id), None)
+        if contact is None:
+            raise ValueError("Contact not found")
+        if contact.get("self_of"):
+            raise ValueError("A user's own contact can't be transferred")
+        _save_contacts(store_user, [c for c in contacts if c["id"] != contact_id])
+        if is_pool(new_owner) and not contact.get("created_by"):
+            contact["created_by"] = by or store_user
+        dest_contacts = list_contacts(new_owner)
+        dest_contacts.append(contact)
+        _save_contacts(new_owner, dest_contacts)
 
-    dest_is_pool = is_pool(new_owner)
-    if dest_is_pool:
-        converted = list(contact.get("contributors") or [])
-        for share in contact.get("shared_with") or []:
-            converted.append({"target": share["target"], "access": share.get("access", "read")})
-        contact["contributors"] = converted
-        contact["shared_with"] = []
-
-    dest_contacts = list_contacts(new_owner)
-    dest_contacts.append(contact)
-    _save_contacts(new_owner, dest_contacts)
-
-    src_ints = _list_interactions(store_user)
-    moving_ints = [x for x in src_ints if x.get("contact_id") == contact_id]
-    if moving_ints:
-        _save_interactions(store_user, [x for x in src_ints if x.get("contact_id") != contact_id])
-        dest_ints = _list_interactions(new_owner)
-        _save_interactions(new_owner, dest_ints + moving_ints)
-
-    from services.contacts_index import reindex_owner
-
-    reindex_owner(store_user)
-    if not dest_is_pool:
-        reindex_owner(new_owner)
-
+        src_ints = _list_interactions(store_user)
+        moving_ints = [x for x in src_ints if x.get("contact_id") == contact_id]
+        if moving_ints:
+            _save_interactions(
+                store_user, [x for x in src_ints if x.get("contact_id") != contact_id]
+            )
+            _save_interactions(new_owner, _list_interactions(new_owner) + moving_ints)
     return contact
 
 
@@ -1250,209 +1164,6 @@ def _set_affiliations(store_user: str, contact_id: str, ids: list[str]) -> dict:
         _save_contacts(store_user, contacts)
         return c
     raise ValueError("Contact not found")
-
-
-def strip_user_references(user_name: str) -> None:
-    """Remove `user_name` from shared_with/contributors/hidden_from/accepted[]
-    across every OTHER store (real users + pools)."""
-    from services import auth_service
-
-    stores = [u["name"] for u in auth_service.list_users()]
-    stores += [POOL_HOUSEHOLD]
-    for store_user in stores:
-        if store_user == user_name:
-            continue
-        contacts = list_contacts(store_user)
-        changed = False
-        for c in contacts:
-            kept = []
-            for s in c.get("shared_with") or []:
-                if s.get("target") == user_name:
-                    changed = True
-                    continue
-                accepted = s.get("accepted")
-                if isinstance(accepted, list) and user_name in accepted:
-                    s = {**s, "accepted": [n for n in accepted if n != user_name]}
-                    changed = True
-                kept.append(s)
-            c["shared_with"] = kept
-
-            contrib = c.get("contributors") or []
-            new_contrib = [x for x in contrib if x.get("target") != user_name]
-            if len(new_contrib) != len(contrib):
-                c["contributors"] = new_contrib
-                changed = True
-
-            hidden = c.get("hidden_from") or []
-            if user_name in hidden:
-                c["hidden_from"] = [h for h in hidden if h != user_name]
-                changed = True
-        if changed:
-            _save_contacts(store_user, contacts)
-
-
-def resolve_target_users(target: str) -> list[str]:
-    """Concrete user names for a share target. Raises ValueError on unknowns."""
-    from services import auth_service
-
-    users = auth_service.list_users()
-    names = [u["name"] for u in users]
-    if target == "household":
-        return names
-    if target.startswith("role:"):
-        role = target[5:]
-        from services.features_service import load_features
-
-        if role not in (load_features().get("roles") or {}):
-            raise ValueError(f"Unknown role: {role!r}")
-        return [u["name"] for u in users if u.get("feature_role", "member") == role]
-    if target in names:
-        return [target]
-    raise ValueError(f"Unknown share target: {target!r}")
-
-
-def _clean_share_entries(entries, existing, pool: bool) -> list[dict]:
-    old_accepted = {e.get("target"): e.get("accepted") for e in (existing or [])}
-    cleaned = []
-    seen = set()
-    for entry in entries or []:
-        target = (entry.get("target") or "").strip()
-        if not target or target in seen:
-            continue
-        seen.add(target)
-        resolve_target_users(target)  # validates
-        access = entry.get("access", "read")
-        if access not in ACCESS_LEVELS:
-            raise ValueError(f"Invalid access level: {access!r}")
-        out = {"target": target, "access": access}
-        if not pool:
-            prior = old_accepted.get(target)
-            out["accepted"] = prior if isinstance(prior, list) else []
-        cleaned.append(out)
-    return cleaned
-
-
-def _clean_hidden(hidden) -> list[str]:
-    out = []
-    for token in hidden or []:
-        token = (token or "").strip()
-        if not token:
-            continue
-        if token.startswith("role:"):
-            from services.features_service import load_features
-
-            if token[5:] not in (load_features().get("roles") or {}):
-                raise ValueError(f"Unknown role: {token[5:]!r}")
-        else:
-            resolve_target_users(token)
-        out.append(token)
-    return out
-
-
-def update_access(
-    store_user: str,
-    contact_id: str,
-    shared_with=None,
-    hidden_from=None,
-    contributors=None,
-) -> tuple[dict, list[str]]:
-    """Replace a contact's audience. Personal contacts use shared_with (handshake);
-    pool contacts use contributors (no handshake). Returns (record, users_to_notify).
-
-    Routed through _mutate_contact() (fixed 2026-09-07, was a plain unlocked
-    list_contacts()+_save_contacts() two-step) — the exact race that helper's own
-    docstring warns about: a concurrent write to the same shared pool file (e.g.
-    another contact edit, or a pool self-contact onboarding) could read its own
-    stale copy after this function's read and silently overwrite the access
-    change on save."""
-    pool = is_pool(store_user)
-    if pool and shared_with is not None:
-        raise ValueError("Pool contacts are household-visible — use contributors, not shares")
-    if not pool and contributors is not None:
-        raise ValueError("Contributors are for pool contacts — use shared_with")
-
-    to_notify: list[str] = []
-
-    def _apply(c: dict) -> dict:
-        to_notify.clear()
-        if shared_with is not None:
-            cleaned = _clean_share_entries(shared_with, c.get("shared_with"), pool=False)
-            if c.get("self_of") and any(e.get("access") == "edit" for e in cleaned):
-                raise ValueError(
-                    "A self-contact can only be shared at read or contribute access — "
-                    "nobody but its owner can ever edit it"
-                )
-            c["shared_with"] = cleaned
-            for entry in cleaned:
-                accepted = set(entry.get("accepted") or [])
-                for name in resolve_target_users(entry["target"]):
-                    if name != store_user and name not in accepted:
-                        to_notify.append(name)
-        if contributors is not None:
-            cleaned_contrib = _clean_share_entries(contributors, c.get("contributors"), pool=True)
-            if c.get("self_of") and any(e.get("access") == "edit" for e in cleaned_contrib):
-                raise ValueError(
-                    "A self-contact can only be shared at read or contribute access — "
-                    "nobody but its owner can ever edit it"
-                )
-            c["contributors"] = cleaned_contrib
-        if hidden_from is not None:
-            cleaned_hidden = _clean_hidden(hidden_from)
-            if c.get("self_of") and c["self_of"] in cleaned_hidden:
-                raise ValueError("A self-contact can never be hidden from its own owner")
-            c["hidden_from"] = cleaned_hidden
-        c["updated_at"] = _now()
-        return c
-
-    updated = _mutate_contact(store_user, contact_id, _apply)
-    if updated is None:
-        raise ValueError("Contact not found")
-    if not pool:
-        from services.contacts_index import reindex_owner
-
-        reindex_owner(store_user)
-    return (updated, sorted(set(to_notify)))
-
-
-def respond_share(viewer: str, owner: str, contact_id: str, accept: bool) -> bool:
-    """Accept adds viewer to accepted[]; decline drops a by-name entry / removes
-    the viewer from a group entry's acceptance."""
-    contacts = list_contacts(owner)
-    changed = False
-    for i, c in enumerate(contacts):
-        if c["id"] != contact_id:
-            continue
-        kept = []
-        for entry in c.get("shared_with") or []:
-            targets_viewer = False
-            try:
-                targets_viewer = viewer in resolve_target_users(entry.get("target", ""))
-            except ValueError:
-                pass
-            if not targets_viewer:
-                kept.append(entry)
-                continue
-            if accept:
-                accepted = entry.setdefault("accepted", [])
-                if viewer not in accepted:
-                    accepted.append(viewer)
-                    changed = True
-                kept.append(entry)
-            else:
-                if entry.get("target") == viewer:
-                    changed = True
-                    continue
-                accepted = entry.get("accepted")
-                if isinstance(accepted, list) and viewer in accepted:
-                    entry["accepted"] = [n for n in accepted if n != viewer]
-                    changed = True
-                kept.append(entry)
-        c["shared_with"] = kept
-        c["updated_at"] = _now()
-        contacts[i] = c
-        _save_contacts(owner, contacts)
-        return changed
-    return False
 
 
 # Interactions CRUD (list_interactions/add_interaction/update_interaction/

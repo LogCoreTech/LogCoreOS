@@ -39,11 +39,6 @@ from module_packages.contacts.backend.router import (
     update_contact,
 )
 from module_packages.contacts.backend.router_interactions import InteractionCreate
-from module_packages.contacts.backend.router_sharing import (
-    AccessRequest,
-    ShareEntry,
-    update_contact_access,
-)
 
 
 @pytest.fixture()
@@ -106,11 +101,12 @@ def test_delete_personal_contact(users):
     assert not any(c["id"] == created["id"] for c in result)
 
 
-def test_delete_pool_contact_blocked_for_non_admin(users):
-    created = create_contact(ContactCreate(name="Pool Vendor"), users["alice"])
+def test_delete_family_contact_blocked_for_a_kid(users):
+    created = create_contact(ContactCreate(name="Family Vendor"), users["alice"])
+    kid = {**users["bob"], "feature_role": "kid"}
 
     with pytest.raises(HTTPException) as exc:
-        delete_contact(created["id"], users["bob"])
+        delete_contact(created["id"], kid)
     assert exc.value.status_code == 403
 
 
@@ -125,19 +121,18 @@ def test_bulk_delete_success(users):
 
 
 def test_bulk_delete_reports_partial_failure_not_bypassed_or_dropped(users):
-    """A pool multi-select shouldn't assume uniform access across every
-    selected item — items bob can't delete must come back in `failed`, not
-    silently skipped or silently allowed."""
-    mine = create_contact(ContactCreate(name="Bob's Own", pool=False), users["bob"])
-    pool_contact = create_contact(ContactCreate(name="Pool Vendor"), users["alice"])
+    """A multi-select shouldn't assume uniform access across every selected
+    item — items a kid can't delete must come back in `failed`, not silently
+    skipped or silently allowed."""
+    kid = {**users["bob"], "feature_role": "kid"}
+    mine = create_contact(ContactCreate(name="Bob's Own", pool=False), kid)
+    pool_contact = create_contact(ContactCreate(name="Family Vendor"), users["alice"])
 
-    result = bulk_delete_contacts(
-        BulkDeleteRequest(ids=[mine["id"], pool_contact["id"]]), users["bob"]
-    )
+    result = bulk_delete_contacts(BulkDeleteRequest(ids=[mine["id"], pool_contact["id"]]), kid)
 
     assert result["deleted"] == [mine["id"]]
     assert result["failed"][0]["id"] == pool_contact["id"]
-    assert result["failed"][0]["error"] == "Only admins delete pool contacts"
+    assert result["failed"][0]["error"] == "You don't have edit access to this contact."
     # Confirmed not silently allowed either — still exists.
     assert get_contact(pool_contact["id"], users["alice"]) is not None
 
@@ -160,31 +155,16 @@ def test_convert_already_pool_contact_400(users):
     assert exc.value.status_code == 400
 
 
-def test_contribute_access_can_log_interactions_not_edit_core_fields(users):
-    created = create_contact(ContactCreate(name="Shared Lead", pool=False), users["alice"])
-    update_contact_access(
-        created["id"],
-        AccessRequest(shared_with=[ShareEntry(target="Bob", access="contribute")]),
-        users["alice"],
-    )
-    # A named-user share is a handshake, pending until accepted — same shape
-    # as Notes'/Assets' own sharing models.
-    from services import contacts_service
+def test_a_kid_reads_a_family_contact_a_parent_edits_it(users):
+    created = create_contact(ContactCreate(name="Pediatrician"), users["alice"])
+    kid = {**users["bob"], "feature_role": "kid"}
 
-    contacts_service.respond_share("Bob", "Alice", created["id"], True)
-
-    # Allowed: contribute can log an interaction.
-    from module_packages.contacts.backend.router_interactions import add_interaction
-
-    logged = add_interaction(
-        created["id"], InteractionCreate(summary="left a voicemail"), users["bob"]
-    )
-    assert logged["summary"] == "left a voicemail"
-
-    # Blocked: contribute can't rename the contact.
     with pytest.raises(HTTPException) as exc:
-        update_contact(created["id"], ContactUpdate(name="Renamed"), users["bob"])
+        update_contact(created["id"], ContactUpdate(name="Renamed"), kid)
     assert exc.value.status_code == 403
+    assert update_contact(created["id"], ContactUpdate(name="Dr. Kim"), users["bob"])["name"] == (
+        "Dr. Kim"
+    )
 
 
 def test_available_for_linking_lists_unclaimed_pool_contacts(users):

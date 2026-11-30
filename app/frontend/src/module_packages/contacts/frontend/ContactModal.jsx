@@ -397,15 +397,11 @@ function seedHours(existing) {
 export default function ContactModal({ contact, fields, user, onClose, onSaved, fullPage = false }) {
   const editing = !!contact?.id
   const isSelf = editing && contact.self_of === user?.name
-  // No delete UI existed anywhere in Contacts (owner report, 2026-08-17) even
-  // though DELETE /contacts/{id} always worked — this was a pure frontend
-  // gap. A self-contact can never be deleted directly (dies with the
-  // account only); pool contacts mirror Assets' own established pattern —
-  // admin-only, even for the contact's own creator, since it's a shared
-  // household resource, not a personal one.
+  // A person's own entry is never deleted directly (it goes with the
+  // account). Anything else: whoever may edit it (its owner; for a family
+  // contact also whoever added it and Parents) may delete it.
   const isPoolContact = editing && (contact._owner === 'household')
-  const isAdmin = user?.role === 'admin'
-  const canDelete = editing && !isSelf && (isPoolContact ? isAdmin : contact._access === 'edit')
+  const canDelete = editing && !isSelf && contact._access === 'edit'
   const [form, setForm] = useState({
     type: contact?.type || 'person',
     name: contact?.name || '',
@@ -653,11 +649,10 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
   }
 
   function handleConvert() {
-    const poolLabel = 'Household'
     setConfirmState({
-      title: 'Make shared',
-      message: `Make "${contact.name}" a shared ${poolLabel} contact? Everyone with access to ${poolLabel} will be able to see it.`,
-      confirmLabel: 'Make shared',
+      title: 'Share with family',
+      message: `Share "${contact.name}" with the family? Everyone in the family will see it, and Parents can edit it.`,
+      confirmLabel: 'Share',
       onConfirm: async () => {
         setConfirmState(null)
         setBusy(true); setError('')
@@ -703,7 +698,7 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
           <div className="flex flex-col gap-1.5 bg-charcoal-50 dark:bg-charcoal-800/50 rounded-lg p-2.5 text-xs">
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={keepPersonal} onChange={e => setKeepPersonal(e.target.checked)} />
-              Keep this contact personal (don&apos;t share with the Household)
+              Keep this contact mine only (don&apos;t share with the family)
             </label>
           </div>
         )}
@@ -951,8 +946,8 @@ export default function ContactModal({ contact, fields, user, onClose, onSaved, 
           )}
           {editing && !isSelf && !isPoolContact && contact._access === 'edit' && (
             <button type="button" onClick={handleConvert} disabled={busy} className="btn-ghost px-3"
-              title="Move into the shared pool so your household can see it too">
-              → Household
+              title="Share with the family so everyone can see it">
+              🏠 Share with family
             </button>
           )}
           <button type="button" onClick={attemptClose} className="btn-ghost flex-1">Cancel</button>

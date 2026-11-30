@@ -224,7 +224,6 @@ def _get_router():
 
     from module_packages.contacts.backend import router as _core
     from module_packages.contacts.backend import router_interactions as _interactions
-    from module_packages.contacts.backend import router_sharing as _sharing
 
     # Unlike Finance's own six files, Contacts' core router.py keeps
     # list_contacts ("") and create_contact ("") at the router's own root —
@@ -246,7 +245,6 @@ def _get_router():
     combined = APIRouter()
     combined.routes.extend(_core.router.routes)
     combined.include_router(_interactions.router)
-    combined.include_router(_sharing.router)
     return combined
 
 
