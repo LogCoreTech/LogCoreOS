@@ -218,7 +218,7 @@ export default function Contacts() {
       <PullToRefreshIndicator {...pull} />
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Contacts</h1><HelpButton section="contacts" /><TrashLink module="contacts" /></span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 min-w-0">
           <button
             onClick={() => (bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true))}
             className="btn-ghost text-sm md:hidden"

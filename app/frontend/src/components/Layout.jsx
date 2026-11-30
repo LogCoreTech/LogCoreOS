@@ -446,7 +446,9 @@ export default function Layout() {
         {/* tabIndex={-1}: not part of the normal Tab order, but focusable
             programmatically — some browsers won't actually move focus to a
             same-page anchor's target unless it's focusable at all. */}
-        <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:p-6 flex flex-col">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:p-6 flex flex-col [&>*]:w-full [&>*]:min-w-0">
+          {/* Each page fills the width (a page root like "max-w-lg mx-auto" in this
+              flex column would otherwise grow to its longest line and run off a phone). */}
           <Outlet />
         </main>
       </div>

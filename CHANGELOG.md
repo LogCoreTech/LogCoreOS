@@ -41,6 +41,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- On a phone, Settings (and several other settings pages) and the Contacts header no longer run off the side of the screen.
 - **Renaming or moving a note (or a folder of notes) no longer loses its tags or un-archives it.**
 - Two accounts can no longer be given the same name. (Each person's files are kept under their name, so two accounts sharing a name would have shared one set of files.)
 
