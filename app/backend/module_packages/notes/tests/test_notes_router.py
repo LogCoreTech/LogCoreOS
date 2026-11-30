@@ -22,28 +22,23 @@ import pytest
 from fastapi import HTTPException
 
 from module_packages.notes.backend.router import (
-    AccessRequest,
     ArchiveRequest,
     BulkDeleteItem,
     BulkDeleteRequest,
     FolderCreate,
-    LeaveRequest,
     MoveItem,
     NoteCreate,
     NoteUpdate,
-    ShareEntry,
-    ShareRespond,
+    ScopeRequest,
     bulk_delete_notes,
     create_folder,
     create_note,
     delete_note,
     get_note,
-    leave_note,
     list_notes,
     move_item,
-    respond_share,
     set_archived,
-    update_access,
+    set_scope,
     update_note,
 )
 
@@ -171,18 +166,26 @@ def test_create_folder_and_move_note_into_it(users):
     assert result["to_path"] == "Cooking/Recipe"
 
 
-def test_pool_note_creation_requires_admin(users):
+def test_a_family_note_is_seen_by_everyone_and_stays_in_its_authors_notes(users):
+    """`pool: true` is the older spelling of scope "family"; both make a
+    family note in the author's own folder (no separate pool any more)."""
+    created = create_note(NoteCreate(path="Chores", content="trash day", pool=True), users["bob"])
+    create_note(NoteCreate(path="Wifi", content="on the fridge", scope="family"), users["alice"])
+    create_note(NoteCreate(path="Diary", content="private"), users["alice"])
+
+    assert created["scope"] == "family" and created["owner"] == "Bob"
+    bobs = {n["path"]: n for n in list_notes(users["bob"])}
+    assert bobs["Chores"]["scope"] == "family" and "_owner" not in bobs["Chores"]
+    assert bobs["Wifi"]["_owner"] == "Alice" and bobs["Wifi"]["scope"] == "family"
+    assert "Diary" not in bobs
+    assert get_note("Wifi", users["bob"])["content"] == "on the fridge"
+
+
+def test_guests_cannot_make_family_notes(users):
+    guest = {**users["bob"], "feature_role": "guest"}
     with pytest.raises(HTTPException) as exc:
-        create_note(NoteCreate(path="Chores", content="", pool=True), users["bob"])
+        create_note(NoteCreate(path="Guest note", scope="family"), guest)
     assert exc.value.status_code == 403
-
-
-def test_pool_note_creation_by_admin_is_visible_to_members(users):
-    create_note(NoteCreate(path="Chores", content="trash day", pool=True), users["alice"])
-
-    result = list_notes(users["bob"])
-
-    assert any(n["path"] == "Chores" for n in result)
 
 
 def test_archive_and_unarchive_note(users):
@@ -196,62 +199,50 @@ def test_archive_and_unarchive_note(users):
     assert len(list_notes(users["alice"])) == 1
 
 
-def test_update_access_requires_edit_level(users):
-    """A read-only share can't itself grant further sharing rights — only
-    the owner (or a pool admin) can call update_access at all; this checks
-    the router's own _require_owner_or_pool_admin gate, not notes_service's
-    resolve_access (already covered by test_notes_sharing.py)."""
+def test_only_the_author_changes_who_sees_a_note(users):
     create_note(NoteCreate(path="Recipe", content="eggs"), users["alice"])
 
+    # Bob can't see it, so he can't share it either.
     with pytest.raises(HTTPException) as exc:
-        update_access(
-            AccessRequest(path="Recipe", shared_with=[ShareEntry(target="Bob", access="read")]),
-            users["bob"],
-        )
-    assert exc.value.status_code in (403, 404)
+        set_scope(ScopeRequest(path="Recipe", scope="family"), users["bob"])
+    assert exc.value.status_code == 404
 
-
-def test_share_handshake_end_to_end(users):
-    from services.suggestions_service import get_notifications
-
-    create_note(NoteCreate(path="Recipe", content="eggs"), users["alice"])
-
-    update_access(
-        AccessRequest(path="Recipe", shared_with=[ShareEntry(target="Bob", access="read")]),
-        users["alice"],
-    )
-
-    # Not visible to Bob yet — the share is pending until he accepts.
-    assert not any(n["path"] == "Recipe" for n in list_notes(users["bob"]))
-
-    notif = next(
-        n for n in get_notifications("Bob") if (n.get("action") or {}).get("type") == "notes_share"
-    )
-    respond_share(ShareRespond(notif_id=notif["id"], accept=True), users["bob"])
-
+    assert set_scope(ScopeRequest(path="Recipe", scope="family"), users["alice"])["changed"] == 1
     assert any(n["path"] == "Recipe" for n in list_notes(users["bob"]))
 
-
-def test_leave_shared_note(users):
-    create_note(NoteCreate(path="Recipe", content="eggs"), users["alice"])
-    update_access(
-        AccessRequest(path="Recipe", shared_with=[ShareEntry(target="Bob", access="read")]),
-        users["alice"],
+    # Bob is a Parent: he may edit a family note, but not take it private.
+    assert update_note("Recipe", NoteUpdate(content="two eggs"), users["bob"])["content"] == (
+        "two eggs"
     )
-    from services import notes_service
-
-    notes_service.respond_share("Bob", "Alice", "Recipe", accept=True)
-
-    leave_note(LeaveRequest(path="Recipe"), users["bob"])
-
-    assert not any(n["path"] == "Recipe" for n in list_notes(users["bob"]))
-    # Alice still owns it — leaving doesn't delete the note.
-    assert any(n["path"] == "Recipe" for n in list_notes(users["alice"]))
-
-
-def test_leave_own_note_rejected(users):
-    create_note(NoteCreate(path="Recipe", content="eggs"), users["alice"])
-
     with pytest.raises(HTTPException) as exc:
-        leave_note(LeaveRequest(path="Recipe"), users["alice"])
-    assert exc.value.status_code == 400
+        set_scope(ScopeRequest(path="Recipe", scope="private"), users["bob"])
+    assert exc.value.status_code == 403
+
+    set_scope(ScopeRequest(path="Recipe", scope="private"), users["alice"])
+    assert not any(n["path"] == "Recipe" for n in list_notes(users["bob"]))
+
+
+def test_a_kid_reads_a_family_note_but_cannot_change_it(users):
+    kid = {**users["bob"], "feature_role": "kid"}
+    create_note(NoteCreate(path="House rules", content="be kind", scope="family"), users["alice"])
+
+    assert get_note("House rules", kid)["content"] == "be kind"
+    with pytest.raises(HTTPException) as exc:
+        update_note("House rules", NoteUpdate(content="no rules"), kid)
+    assert exc.value.status_code == 403
+    with pytest.raises(HTTPException) as exc:
+        delete_note("House rules", kid)
+    assert exc.value.status_code == 403
+
+
+def test_sharing_a_folder_shares_every_note_in_it(users):
+    create_folder(FolderCreate(path="Trips"), users["alice"])
+    create_note(NoteCreate(path="Trips/Lake", content="pack towels"), users["alice"])
+    create_note(NoteCreate(path="Trips/2027/Coast", content="book early"), users["alice"])
+    create_note(NoteCreate(path="Other", content="not in the folder"), users["alice"])
+
+    assert set_scope(ScopeRequest(path="Trips", scope="family"), users["alice"])["changed"] == 2
+
+    seen = {n["path"] for n in list_notes(users["bob"])}
+    assert {"Trips", "Trips/Lake", "Trips/2027", "Trips/2027/Coast"} <= seen
+    assert "Other" not in seen

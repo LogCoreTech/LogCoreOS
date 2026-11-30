@@ -24,9 +24,14 @@ def users(brain):
     yield {"alice": alice, "bob": bob}
 
 
-def _share(owner, path, target, access):
-    notes_service.update_access(owner, path, shared_with=[{"target": target, "access": access}])
-    notes_service.respond_share(target, owner, path, accept=True)
+def _share(owner, path, target=None, access=None):
+    """Make a note a family note (what sharing is now; the old per-person
+    target and access level no longer exist)."""
+    notes_service.set_scope(owner, path, "family")
+
+
+def _kid(user):
+    return {**user, "feature_role": "kid"}
 
 
 def test_list_notes_tool_includes_shared_and_pool_notes(users):
@@ -57,17 +62,19 @@ def test_read_note_tool_denied_without_a_share(users):
     assert "error" in result
 
 
-def test_update_note_tool_requires_contribute_not_just_read(users):
+def test_update_note_tool_is_for_parents_on_a_family_note(users):
+    """A family note that isn't yours: a Kid reads it, a Parent may change it."""
     notes_service.create_note("Alice", "Recipe", "one egg")
-    _share("Alice", "Recipe", "Bob", "read")
+    _share("Alice", "Recipe")
 
     denied = agent_service._execute_tool(
-        "update_note", {"path": "Recipe", "content": "two eggs", "owner": "Alice"}, users["bob"]
+        "update_note",
+        {"path": "Recipe", "content": "two eggs", "owner": "Alice"},
+        _kid(users["bob"]),
     )
     assert "error" in denied
     assert notes_service.get_note("Alice", "Recipe")["content"] == "one egg"
 
-    _share("Alice", "Recipe", "Bob", "contribute")
     allowed = agent_service._execute_tool(
         "update_note", {"path": "Recipe", "content": "two eggs", "owner": "Alice"}, users["bob"]
     )
@@ -75,17 +82,16 @@ def test_update_note_tool_requires_contribute_not_just_read(users):
     assert notes_service.get_note("Alice", "Recipe")["content"] == "two eggs"
 
 
-def test_delete_note_tool_requires_edit_not_contribute(users):
+def test_delete_note_tool_is_for_parents_on_a_family_note(users):
     notes_service.create_note("Alice", "Recipe", "eggs")
-    _share("Alice", "Recipe", "Bob", "contribute")
+    _share("Alice", "Recipe")
 
     denied = agent_service._execute_tool(
-        "delete_note", {"path": "Recipe", "owner": "Alice"}, users["bob"]
+        "delete_note", {"path": "Recipe", "owner": "Alice"}, _kid(users["bob"])
     )
     assert "error" in denied
     assert notes_service.get_note("Alice", "Recipe") is not None
 
-    _share("Alice", "Recipe", "Bob", "edit")
     allowed = agent_service._execute_tool(
         "delete_note", {"path": "Recipe", "owner": "Alice"}, users["bob"]
     )

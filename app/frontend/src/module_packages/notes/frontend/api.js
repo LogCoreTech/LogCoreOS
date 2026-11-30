@@ -21,9 +21,6 @@ export const notes = {
   removeFolder: (path)                     => del(`/notes/folder/${encodePath(path)}`),
   bulkDelete:   (items)                    => post('/notes/bulk-delete', { items }),
   move:         (from_path, to_path, type) => post('/notes/move', { from_path, to_path, type }),
-  updateAccess: (data)                     => put('/notes/access', data),
-  respondShare: (notifId, accept)          => post('/notes/shares/respond', { notif_id: notifId, accept }),
-  leave:        (path)                     => post('/notes/leave', { path }),
-  members:      ()                         => get('/notes/members'),
-  roles:        ()                         => get('/notes/roles'),
+  // Mine ('private') or Family, for a note or every note in a folder (the note's writer only).
+  setScope:     (path, scope)              => put('/notes/scope', { path, scope }),
 }

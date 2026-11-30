@@ -135,36 +135,43 @@ def test_execute_releases_self_contact_instead_of_deleting_it(users):
 # ---------------------------------------------------------------------------
 
 
-def test_notes_transfer_moves_nested_shares(users):
+def test_notes_transfer_moves_the_files_and_their_index_rows(users):
     notes_svc.create_folder("Alice", "Projects")
     notes_svc.create_note("Alice", "Projects/readme", "hi")
     notes_svc.create_note("Alice", "Projects/Secret/plan", "shh")
-    notes_svc.update_access(
-        "Alice", "Projects", shared_with=[{"target": "Carol", "access": "read"}]
-    )
-    notes_svc.update_access(
-        "Alice", "Projects/Secret", shared_with=[{"target": "Carol", "access": "edit"}]
-    )
+    notes_svc.set_note_tags("Alice", "Projects/readme", ["docs"])
 
     notes_svc.transfer_ownership("Alice", "Projects", "folder", new_owner="Bob", by="Alice")
 
     assert notes_svc.get_note("Alice", "Projects/readme") is None
     assert notes_svc.get_note("Bob", "Projects/readme")["content"] == "hi"
     assert notes_svc.get_note("Bob", "Projects/Secret/plan")["content"] == "shh"
-
-    bob_shares = notes_svc.load_shares("Bob")
-    assert bob_shares["Projects"]["shared_with"][0]["target"] == "Carol"
-    assert bob_shares["Projects/Secret"]["shared_with"][0]["access"] == "edit"
-    assert notes_svc.load_shares("Alice") == {}
+    assert notes_svc.get_note_tags("Bob", "Projects/readme") == ["docs"]
+    assert notes_svc.load_note_tags("Alice") == {}
 
 
-def test_notes_transfer_to_pool_converts_shares(users):
+def test_notes_moved_to_the_family_store_become_family_notes(users):
     notes_svc.create_note("Alice", "Ideas", "stuff")
-    notes_svc.update_access("Alice", "Ideas", shared_with=[{"target": "Carol", "access": "read"}])
     notes_svc.transfer_ownership("Alice", "Ideas", "note", new_owner="_household", by="Alice")
-    pool_shares = notes_svc.load_shares("_household")
-    assert pool_shares["Ideas"]["shared_with"] == []
-    assert any(c["target"] == "Carol" for c in pool_shares["Ideas"]["contributors"])
+    assert notes_svc.note_scope("_household", "Ideas") == "family"
+    assert notes_svc.resolve_access("Carol", "kid", False, "_household", "Ideas") == "read"
+
+
+def test_deleting_an_account_keeps_the_notes_it_shared(users):
+    notes_svc.create_note("Alice", "Wifi", "on the fridge")
+    notes_svc.create_note("Alice", "Trips/Lake", "pack towels")
+    notes_svc.create_note("Alice", "Diary", "private")
+    notes_svc.create_note("_household", "Wifi", "an older family note with the same name")
+    notes_svc.set_scope("Alice", "Wifi", "family")
+    notes_svc.set_scope("Alice", "Trips/Lake", "family")
+
+    assert notes_svc.keep_family_notes("Alice") == 2
+
+    assert notes_svc.get_note("_household", "Trips/Lake")["content"] == "pack towels"
+    assert notes_svc.get_note("_household", "Wifi - Alice")["content"] == "on the fridge"
+    assert notes_svc.get_note("_household", "Wifi")["content"].startswith("an older")
+    assert notes_svc.get_note("Alice", "Diary") is not None  # goes with the account
+    assert notes_svc.get_note("Alice", "Wifi") is None
 
 
 # ---------------------------------------------------------------------------

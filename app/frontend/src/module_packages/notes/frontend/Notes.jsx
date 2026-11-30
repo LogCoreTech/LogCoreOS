@@ -46,9 +46,7 @@ function allFolderPaths(items) {
 // folder is bulk-selectable only where the single-item "···" menu would
 // have offered Delete in the first place.
 function canManageNode(node) {
-  const own = !node._owner
-  const isPool = node._owner === 'household'
-  return own || (isPool && node._access === 'edit')
+  return !node._owner || node._access === 'edit'
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -89,7 +87,7 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
           <span className="text-base leading-none shrink-0">{isOpen ? '📂' : '📁'}</span>
           <span className={`flex-1 text-sm font-medium truncate ${node.archived ? 'line-through text-charcoal-400' : ''}`}>{node.name}</span>
           {node.archived && <span className="text-[10px] text-charcoal-400 shrink-0">archived</span>}
-          {node._owner && <span className="text-[10px] shrink-0 text-blue-500" title={`Shared: ${node._owner}`}>{node._owner === 'household' ? '🏠' : '↗'}</span>}
+          {node.scope === 'family' && <span className="text-[10px] shrink-0 text-blue-500" title={node._owner && node._owner !== 'household' ? `Family note from ${node._owner}` : 'Family: everyone sees this'}>🏠</span>}
           <button
             onClick={e => { e.stopPropagation(); onAction('folderMenu', node) }}
             className="opacity-0 group-hover:opacity-100 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 px-1 text-xs shrink-0 transition-opacity"
@@ -144,7 +142,7 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
       <span className="text-base leading-none shrink-0">📝</span>
       <span className={`flex-1 text-sm truncate ${node.archived ? 'line-through text-charcoal-400' : ''}`}>{node.name}</span>
       {node.archived && <span className="text-[10px] text-charcoal-400 shrink-0">archived</span>}
-      {node._owner && <span className="text-[10px] shrink-0 text-blue-500" title={`Shared: ${node._owner}`}>{node._owner === 'household' ? '🏠' : '↗'}</span>}
+      {node.scope === 'family' && <span className="text-[10px] shrink-0 text-blue-500" title={node._owner && node._owner !== 'household' ? `Family note from ${node._owner}` : 'Family: everyone sees this'}>🏠</span>}
       <button
         onClick={e => { e.stopPropagation(); onAction('noteMenu', node) }}
         className="opacity-0 group-hover:opacity-100 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 px-1 text-xs shrink-0 transition-opacity"
@@ -159,30 +157,31 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
 
 // ── Context menu ──────────────────────────────────────────────────────────────
 
-function ContextMenu({ node, onClose, onRename, onMove, onDelete, onShare, onLeave, onArchive }) {
+function ContextMenu({ node, onClose, onRename, onMove, onDelete, onScope, onArchive }) {
   const cardRef = useRef(null)
   useEscapeToClose(onClose)
   useFocusTrap(cardRef)
   useScrollLock()
-  // Own items (no _owner) are always manageable. Pool items (household)
-  // are collectively visible, not a personal share — "Leave" makes no sense
-  // there; instead an admin (or a by-name edit-level contributor) can manage
-  // them via _access, same pattern as Assets/Finance/Contacts. Only a genuine
-  // personal share-to-you (a real user's name as _owner) offers Leave.
+  // Your own notes are always yours to manage. A family note someone else
+  // wrote: a Parent may change it (_access 'edit'), everyone else reads it.
+  // Only the writer decides who sees a note (Mine or Family).
   const own = !node._owner
-  const isPool = node._owner === 'household'
-  const canManage = own || (isPool && node._access === 'edit')
-  const canLeave = !own && !isPool
+  const canManage = own || node._access === 'edit'
+  const isFamily = node.scope === 'family'
   const btn = 'w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-700'
   const danger = 'w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400'
+  const scopeButton = own && (
+    <button onClick={() => { onClose(); onScope(node, isFamily ? 'private' : 'family') }} className={btn}>
+      {isFamily ? '🔒 Make it mine only' : '🏠 Share with family'}
+    </button>
+  )
   const items = node.type === 'folder'
     ? (
       <>
         {canManage && <button onClick={() => { onClose(); onRename(node) }} className={btn}>Rename folder</button>}
         {canManage && <button onClick={() => { onClose(); onArchive(node) }} className={btn}>{node.archived ? 'Unarchive folder' : 'Archive folder'}</button>}
-        {canManage && <button onClick={() => { onClose(); onShare(node) }} className={btn}>Share…</button>}
+        {scopeButton}
         {canManage && <button onClick={() => { onClose(); onDelete(node) }} className={danger}>Delete folder…</button>}
-        {canLeave && <button onClick={() => { onClose(); onLeave(node) }} className={danger}>Leave</button>}
       </>
     )
     : (
@@ -190,9 +189,8 @@ function ContextMenu({ node, onClose, onRename, onMove, onDelete, onShare, onLea
         {canManage && <button onClick={() => { onClose(); onRename(node) }} className={btn}>Rename note</button>}
         {canManage && <button onClick={() => { onClose(); onMove(node) }} className={btn}>Move to folder</button>}
         {canManage && <button onClick={() => { onClose(); onArchive(node) }} className={btn}>{node.archived ? 'Unarchive note' : 'Archive note'}</button>}
-        {canManage && <button onClick={() => { onClose(); onShare(node) }} className={btn}>Share…</button>}
+        {scopeButton}
         {canManage && <button onClick={() => { onClose(); onDelete(node) }} className={danger}>Delete note…</button>}
-        {canLeave && <button onClick={() => { onClose(); onLeave(node) }} className={danger}>Leave</button>}
       </>
     )
   // Unlike the app's form dialogs (which require an explicit Cancel/✕ so a
@@ -201,69 +199,10 @@ function ContextMenu({ node, onClose, onRename, onMove, onDelete, onShare, onLea
   // how a menu/dropdown is expected to behave everywhere else.
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card p-1 w-44" onClick={e => e.stopPropagation()}>{items}</div>
+      <div ref={cardRef} className="modal-card p-1 w-48" onClick={e => e.stopPropagation()}>{items}</div>
     </div>
   )
 }
-
-// ── Share modal ─────────────────────────────────────────────────────────────
-function NoteShareModal({ node, onClose, onSaved }) {
-  const [members, setMembers] = useState([])
-  const [target, setTarget] = useState('')
-  const [access, setAccess] = useState('read')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const cardRef = useRef(null)
-  useEscapeToClose(onClose)
-  useFocusTrap(cardRef)
-  useScrollLock()
-
-  useEffect(() => {
-    notesApi.members().then(r => setMembers(Array.isArray(r) ? r : [])).catch(() => {})
-  }, [])
-
-  async function save() {
-    if (!target) { setError('Pick who to share with'); return }
-    setBusy(true); setError('')
-    try {
-      await notesApi.updateAccess({ path: node.path, shared_with: [{ target, access }] })
-      onSaved()
-    } catch (e) { setError(e.message || 'Share failed'); setBusy(false) }
-  }
-
-  return (
-    <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card p-5 max-w-sm">
-        <div className="flex items-center justify-between gap-2 mb-4">
-          <h2 className="font-semibold min-w-0 flex-1 truncate">Share &ldquo;{node.name}&rdquo;</h2>
-          <button onClick={onClose} aria-label="Close" className="shrink-0 text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
-        </div>
-        <div className="space-y-3">
-          <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
-            Sharing a folder shares everything inside it. They get a request to accept.
-          </p>
-          <select className="input" value={target} onChange={e => setTarget(e.target.value)}>
-            <option value="">Who…</option>
-            <option value="household">Everyone (household)</option>
-            {members.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
-          </select>
-          <select className="input" value={access} onChange={e => setAccess(e.target.value)}>
-            <option value="read">Can view</option>
-            <option value="contribute">Can edit content</option>
-            <option value="edit">Full access</option>
-          </select>
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <div className="flex gap-2">
-            <button onClick={onClose} className="btn-ghost flex-1">Cancel</button>
-            <button onClick={save} disabled={busy} className="btn-primary flex-1">{busy ? 'Sharing…' : 'Share'}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ── Main component ────────────────────────────────────────────────────────────
 
 export default function Notes() {
   const toast = useToast()
@@ -280,7 +219,6 @@ export default function Notes() {
   const [saved, setSaved]           = useState(false)
   const [error, setError]           = useState('')
   const [contextMenu, setContextMenu] = useState(null)  // {node}
-  const [shareModal, setShareModal] = useState(null)    // {node}
   const [modal, setModal]           = useState(null)    // {type, item?}
   const [modalInput, setModalInput] = useState('')
   const [modalTarget, setModalTarget] = useState('')
@@ -503,17 +441,29 @@ export default function Notes() {
     }
   }
 
-  function handleLeave(node) {
-    setConfirmState({
-      title: 'Leave shared item',
-      message: `Leave "${node.name}"? You'll lose access unless re-shared.`,
-      confirmLabel: 'Leave',
-      onConfirm: async () => {
-        setConfirmState(null)
-        try { await notesApi.leave(node.path); if (note?.path === node.path) setNote(null); load() }
-        catch (e) { setError(e.message || 'Could not leave.') }
-      },
-    })
+  function handleScope(node, scope) {
+    const what = node.type === 'folder' ? `every note in "${node.name}"` : `"${node.name}"`
+    setConfirmState(scope === 'family'
+      ? {
+          title: 'Share with family',
+          message: `Everyone in the family will see ${what}. Parents can also edit it. You can make it yours only again any time.`,
+          confirmLabel: 'Share',
+          onConfirm: async () => {
+            setConfirmState(null)
+            try { await notesApi.setScope(node.path, 'family'); load() }
+            catch (e) { setError(e.message || 'Could not share.') }
+          },
+        }
+      : {
+          title: 'Make it mine only',
+          message: `Only you will see ${what} again.`,
+          confirmLabel: 'Make private',
+          onConfirm: async () => {
+            setConfirmState(null)
+            try { await notesApi.setScope(node.path, 'private'); load() }
+            catch (e) { setError(e.message || 'Could not change it.') }
+          },
+        })
   }
 
   function toggleFolder(path) {
@@ -909,16 +859,8 @@ export default function Notes() {
           onRename={node => openModal('rename', node)}
           onMove={node => openModal('move', node)}
           onDelete={node => openModal(node.type === 'folder' ? 'deleteFolder' : 'deleteNote', node)}
-          onShare={node => setShareModal({ node })}
-          onLeave={handleLeave}
+          onScope={handleScope}
           onArchive={handleArchiveToggle}
-        />
-      )}
-      {shareModal && (
-        <NoteShareModal
-          node={shareModal.node}
-          onClose={() => setShareModal(null)}
-          onSaved={() => { setShareModal(null); load() }}
         />
       )}
       {modal?.type === 'newNote' && (

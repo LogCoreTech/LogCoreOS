@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Family tasks can be assigned to someone.** They show up in that person's own Tasks and Calendar with a 🏠 mark, and that person can tick them off.
 - **The Household page is now the Family page**, and it is always there (no Mod Store install). It shows the family's calendar and task list.
 - **Who can change a family item:** the person who added it and any Parent. Kids can add family items and change their own. Guests can see family tasks and the family calendar but can't add to them. The old per-person "can manage Household" setting no longer applies to tasks and events.
+- **Notes are Mine or Family too.** In a note's (or a folder's) menu: "Share with family" or "Make it mine only". Sharing with one particular person is gone. When you update, a note that was shared with everyone becomes a Family note; a note that was shared with only some people becomes private again (so nobody new sees it), and you and they get a notice listing which notes.
 - For integrations: the `/api/v1/shared/...` routes are gone. Use `/api/v1/tasks` and `/api/v1/calendar/events` with `scope` (see `docs/API.md`).
 
 ### Added — a real database under the hood (family rework, in progress)

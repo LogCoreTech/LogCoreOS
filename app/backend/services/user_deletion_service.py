@@ -19,7 +19,6 @@ from services import (
     contacts_service,
     finance_index,
     finance_service,
-    notes_index,
     notes_service,
 )
 
@@ -82,35 +81,10 @@ def _contacts_eligible(name: str) -> list[dict]:
 
 
 def _notes_eligible(name: str) -> list[dict]:
-    out = []
-    shares = notes_service.load_shares(name)
-    keys = set(shares.keys())
-    for path, entry in shares.items():
-        if not (entry.get("shared_with") or entry.get("contributors")):
-            continue
-        # Skip entries nested under another shared ancestor — the whole
-        # tree travels with its parent as one atomic unit (decision #2).
-        parent = path.rsplit("/", 1)[0] if "/" in path else None
-        nested = False
-        while parent:
-            if parent in keys:
-                nested = True
-                break
-            parent = parent.rsplit("/", 1)[0] if "/" in parent else None
-        if nested:
-            continue
-        item_type = "note" if notes_service.get_note(name, path) is not None else "folder"
-        out.append(
-            {
-                "module": "notes",
-                "item_id": path,
-                "item_type": item_type,
-                "label": path,
-                "shared_with": entry.get("shared_with") or [],
-                "contributors": entry.get("contributors") or [],
-            }
-        )
-    return out
+    """Notes need no decision any more: a departing person's family notes
+    move to the family folder by themselves (notes_service.keep_family_notes)
+    and their private ones go with the account."""
+    return []
 
 
 def _blast(entries: list[dict], module: str, id_key: str, label_key: str) -> list[dict]:
@@ -260,11 +234,11 @@ def execute(target_user: dict, decisions: list[dict], executed_by: str) -> None:
     # then rebuild the derived share-index caches (cheap full rescan).
     finance_service.strip_user_references(name)
     contacts_service.strip_user_references(name)
-    notes_service.strip_user_references(name)
+    # What they shared with the family stays with the family.
+    notes_service.keep_family_notes(name)
 
     finance_index.rebuild_share_index()
     contacts_index.rebuild_share_index()
-    notes_index.rebuild_share_index()
 
     # Batched notifications — one per recipient, not per item.
     from services import suggestions_service

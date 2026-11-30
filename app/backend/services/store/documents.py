@@ -123,6 +123,23 @@ def set_archived(kind: str, store: str, path: str, archived: bool) -> None:
         )
 
 
+def set_scope(kind: str, store: str, path: str, scope: str) -> int:
+    return db.execute(
+        "UPDATE documents SET scope = %s "
+        "WHERE kind = %s AND store = %s AND path = %s AND scope <> %s",
+        (scope, kind, store, path, scope),
+    )
+
+
+def set_scope_tree(store: str, path: str, scope: str, kinds: tuple[str, ...]) -> int:
+    """Every document under a folder."""
+    return db.execute(
+        "UPDATE documents SET scope = %s "
+        "WHERE store = %s AND kind = ANY(%s) AND left(path, %s) = %s AND scope <> %s",
+        (scope, store, list(kinds), len(path) + 1, path + "/", scope),
+    )
+
+
 def remove(kind: str, store: str, path: str) -> bool:
     return (
         db.execute(

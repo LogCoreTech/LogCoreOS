@@ -104,12 +104,6 @@ def _warm_share_index() -> None:
     except Exception:
         logger.exception("contacts share index rebuild failed (will lazy-build on first use)")
     try:
-        from services.notes_index import rebuild_share_index as rebuild_notes_index
-
-        rebuild_notes_index()
-    except Exception:
-        logger.exception("notes share index rebuild failed (will lazy-build on first use)")
-    try:
         from services.dashboard_index import rebuild_index as rebuild_dashboard_index
 
         rebuild_dashboard_index()

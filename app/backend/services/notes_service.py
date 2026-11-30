@@ -1,19 +1,19 @@
 """CRUD for Notes/ files and folders in the user's Brain.
 
-Notes stay portable plain-.md files; share metadata lives in a sidecar
-Notes/_shares.json index keyed by note/folder path (never the source of truth
-for content). A share on a folder cascades to everything inside it. Pool notes
-live in the _household pseudo-user Notes store.
+Notes stay portable plain-.md files in their author's own Notes folder. What
+a file can't say about itself (tags, archived, Mine or Family, a stable id)
+is on its row in the documents index (services/store/documents.py). Notes in
+the family store (USERS/_household/Notes/, from before notes could be
+shared one by one) are always family notes.
 """
 
 import re
 import shutil
-import threading
 from datetime import datetime
 from pathlib import Path
 
 from services import documents_service
-from services.file_service import read_json, read_markdown, user_path, write_json, write_markdown
+from services.file_service import read_markdown, user_path, write_markdown
 from services.store import documents
 
 _SEGMENT_RE = re.compile(r"^[\w \-. ]+$")
@@ -349,133 +349,77 @@ def set_note_tags(store_user: str, path: str, tags: list[str]) -> list[str]:
     return clean
 
 
-# Per-store lock, held across a full load-mutate-save cycle by
-# update_access() and respond_share() (fixed 2026-09-07) — the same unlocked
-# load+mutate+save race as auth.json's role-update bug: an admin revoking access
-# on one shared target could have that change silently reverted by a DIFFERENT
-# recipient's own concurrent accept/decline on the same _shares.json file.
-# transfer_ownership() and the archive-cleanup path below still do the same
-# unlocked two-step — not covered here, since transfer_ownership spans TWO
-# stores' shares files at once and needs its own careful lock-ordering design.
-_shares_locks: dict[str, threading.Lock] = {}
-_shares_locks_guard = threading.Lock()
+def _is_parent(role: str | None, is_admin: bool) -> bool:
+    from services.features_service import normalize_role
+
+    return is_admin or normalize_role(role) == "member"
 
 
-def _shares_lock(store_user: str) -> threading.Lock:
-    with _shares_locks_guard:
-        if store_user not in _shares_locks:
-            _shares_locks[store_user] = threading.Lock()
-        return _shares_locks[store_user]
-
-
-def _shares_file(store_user: str) -> Path:
-    return _notes_root(store_user) / "_shares.json"
-
-
-def load_shares(store_user: str) -> dict:
-    return read_json(_shares_file(store_user), default={"shares": {}}).get("shares", {})
-
-
-def _save_shares(store_user: str, shares: dict) -> None:
-    write_json(_shares_file(store_user), {"shares": shares})
-
-
-def resolve_target_users(target: str) -> list[str]:
-    from services import auth_service
-
-    users = auth_service.list_users()
-    names = [u["name"] for u in users]
-    if target == "household":
-        return names
-    if target.startswith("role:"):
-        role = target[5:]
-        from services.features_service import load_features
-
-        if role not in (load_features().get("roles") or {}):
-            raise ValueError(f"Unknown role: {role!r}")
-        return [u["name"] for u in users if u.get("feature_role", "member") == role]
-    if target in names:
-        return [target]
-    raise ValueError(f"Unknown share target: {target!r}")
-
-
-def _matches(entry: dict, viewer: str, role: str) -> bool:
-    target = entry.get("target") or ""
-    if target == viewer:
-        return True
-    if target == "household":
-        return True
-    if target.startswith("role:"):
-        return target[5:] == role
-    return False
-
-
-def _accepted(entry: dict, viewer: str) -> bool:
-    acc = entry.get("accepted")
-    return True if acc is None else viewer in acc
-
-
-def _rung(entries: list[dict]) -> str | None:
-    if not entries:
+def _family_paths(store_user: str) -> set[str] | None:
+    """Paths of the family notes in a store; None means "all of them" (the
+    family store itself)."""
+    if is_pool(store_user):
         return None
-    if any(e.get("access", "read") == "edit" for e in entries):
-        return "edit"
-    if any(e.get("access", "read") == "contribute" for e in entries):
-        return "contribute"
-    return "read"
+    return {r["path"] for r in documents.rows(store_user, ("note",)) if r["scope"] == "family"}
 
 
-def _entry_for_path(shares: dict, path: str) -> dict | None:
-    """Most specific share entry covering `path` — the path itself or its
-    nearest shared ancestor folder (folder shares cascade to the subtree)."""
-    candidate = path
-    while True:
-        if candidate in shares:
-            return shares[candidate]
-        if "/" not in candidate:
-            return None
-        candidate = candidate.rsplit("/", 1)[0]
+def note_scope(store_user: str, path: str) -> str:
+    """ "family" or "private" for a note. A folder counts as family when
+    anything inside it is."""
+    family = _family_paths(store_user)
+    if family is None:
+        return "family"
+    if path in family or any(p.startswith(f"{path}/") for p in family):
+        return "family"
+    return "private"
+
+
+def set_scope(store_user: str, path: str, scope: str) -> int:
+    """Make a note, or every note in a folder, Mine ("private") or Family.
+    Returns how many notes changed."""
+    _validate_path(path)
+    if scope not in ("private", "family"):
+        raise ValueError("scope must be 'private' or 'family'")
+    if is_pool(store_user):
+        if scope == "private":
+            raise ValueError("Notes in the family folder belong to the family")
+        return 0
+    if _note_path(store_user, path).exists():
+        # Make sure the file is indexed before its row is changed.
+        documents_service.index_note(
+            store_user,
+            path,
+            read_markdown(_note_path(store_user, path)),
+            _note_path(store_user, path),
+        )
+        return documents.set_scope("note", store_user, path, scope)
+    if _folder_path(store_user, path).is_dir():
+        documents_service.reconcile_store(store_user)
+        return documents.set_scope_tree(store_user, path, scope, ("note",))
+    raise ValueError(f"Not found: {path!r}")
 
 
 def resolve_access(
     viewer: str, role: str, is_admin: bool, store_user: str, path: str
 ) -> str | None:
+    """What `viewer` may do with a note or folder in `store_user`'s folder:
+    "edit", "read", or None (can't see it)."""
     if store_user == viewer:
         return "edit"
-    shares = load_shares(store_user)
-    entry = _entry_for_path(shares, path) or {}
-    hidden = entry.get("hidden_from") or []
-    is_hidden = viewer in hidden or f"role:{role}" in hidden
-
-    if is_pool(store_user):
-        if is_admin:
-            return "edit"
-        if is_hidden:
-            return None
-        matched = [e for e in entry.get("contributors", []) if _matches(e, viewer, role)]
-        by_name = [e for e in matched if e.get("target") == viewer]
-        group = [e for e in matched if e.get("target") != viewer]
-        return _rung(by_name) or _rung(group) or "read"
-
-    if is_hidden:
+    if note_scope(store_user, path) != "family":
         return None
-    matched = [
-        e
-        for e in entry.get("shared_with", [])
-        if _matches(e, viewer, role) and _accepted(e, viewer)
-    ]
-    by_name = [e for e in matched if e.get("target") == viewer]
-    group = [e for e in matched if e.get("target") != viewer]
-    return _rung(by_name) or _rung(group)
+    return "edit" if _is_parent(role, is_admin) else "read"
 
 
-def _annotate(item: dict, store_user: str, viewer: str, access: str) -> dict:
+def _annotate(item: dict, store_user: str, viewer: str, access: str, scope: str) -> dict:
     out = dict(item)
     if store_user == POOL_HOUSEHOLD:
         out["_owner"] = "household"
     elif store_user != viewer:
         out["_owner"] = store_user
     out["_access"] = access
+    out["scope"] = scope
+    out["owner"] = "" if store_user == POOL_HOUSEHOLD else store_user
     return out
 
 
@@ -485,55 +429,65 @@ def store_for_owner(owner: str | None, viewer: str) -> str:
     return owner or viewer
 
 
+def _other_stores(viewer: str) -> list[str]:
+    """Every folder besides the viewer's own that can hold family notes: the
+    family store first, then everyone else's."""
+    from services import auth_service
+
+    return [pool_for()] + [u["name"] for u in auth_service.list_users() if u["name"] != viewer]
+
+
 def list_visible_notes(
     viewer: str, role: str, is_admin: bool, include_archived: bool = False
 ) -> list[dict]:
-    """Own notes + household-pool notes + notes/folders shared to the viewer,
-    each annotated with _owner/_access (and `archived`). Own items carry no
-    _owner. Archived items are omitted by default, per store, same as list_notes."""
-    from services.notes_index import sharers_for
-
-    results = [
-        dict(i) for i in list_notes(viewer, create_default=True, include_archived=include_archived)
-    ]
-    stores = [pool_for()]
-    stores += [s for s in sharers_for(viewer, role) if s not in stores]
-    for store_user in stores:
+    """The viewer's own notes plus every family note, each with `scope`,
+    `owner`, `_access` and (for someone else's) `_owner`. A folder from
+    another person's notes is listed only when it holds a family note.
+    Archived items are omitted by default, per store, same as list_notes."""
+    own_family = _family_paths(viewer) or set()
+    results = []
+    for item in list_notes(viewer, create_default=True, include_archived=include_archived):
+        is_family = item["path"] in own_family or any(
+            p.startswith(f"{item['path']}/") for p in own_family
+        )
+        results.append({**item, "_access": "edit", "scope": "family" if is_family else "private"})
+        results[-1]["owner"] = viewer
+    access = "edit" if _is_parent(role, is_admin) else "read"
+    for store_user in _other_stores(viewer):
+        family = _family_paths(store_user)
         for item in list_notes(store_user, create_default=False, include_archived=include_archived):
-            access = resolve_access(viewer, role, is_admin, store_user, item["path"])
-            if access:
-                results.append(_annotate(item, store_user, viewer, access))
+            path = item["path"]
+            if family is not None:
+                if item["type"] == "note" and path not in family:
+                    continue
+                if item["type"] == "folder" and not any(p.startswith(f"{path}/") for p in family):
+                    continue
+            results.append(_annotate(item, store_user, viewer, access, "family"))
     return results
 
 
 def find_note_store(viewer: str, role: str, is_admin: bool, path: str, owner: str | None = None):
     """Locate the store + access for a note/folder path the viewer can reach.
-    Returns (store_user, access) or None. Checks own, pool, then sharers, in
-    that order — first match wins. If the same relative path exists in more
-    than one store the viewer can reach, that order picks the winner, which
-    may not be the one actually meant. Pass `owner` (a note's `_owner` field,
-    as already returned by list_visible_notes/list_notes) to resolve directly
-    against that one store instead, when the caller already knows it."""
+    Returns (store_user, access) or None. Checks the viewer's own notes, the
+    family store, then everyone else's family notes, in that order; first
+    match wins. Pass `owner` (a note's `_owner` field, as returned by
+    list_visible_notes) to look in that one store only when the same path
+    could exist in more than one."""
     _validate_path(path)  # reject traversal before touching the filesystem
+
+    def _exists(store_user: str) -> bool:
+        return _note_path(store_user, path).exists() or _folder_path(store_user, path).exists()
+
     if owner is not None:
         store_user = store_for_owner(owner, viewer)
-        exists = _note_path(store_user, path).exists() or _folder_path(store_user, path).exists()
-        if not exists:
+        if not _exists(store_user):
             return None
-        access = (
-            "edit"
-            if store_user == viewer
-            else resolve_access(viewer, role, is_admin, store_user, path)
-        )
+        access = resolve_access(viewer, role, is_admin, store_user, path)
         return (store_user, access) if access else None
-    if _note_path(viewer, path).exists() or _folder_path(viewer, path).exists():
+    if _exists(viewer):
         return (viewer, "edit")
-    from services.notes_index import sharers_for
-
-    stores = [pool_for()] + sharers_for(viewer, role)
-    for store_user in stores:
-        exists = _note_path(store_user, path).exists() or _folder_path(store_user, path).exists()
-        if not exists:
+    for store_user in _other_stores(viewer):
+        if not _exists(store_user):
             continue
         access = resolve_access(viewer, role, is_admin, store_user, path)
         if access:
@@ -541,101 +495,13 @@ def find_note_store(viewer: str, role: str, is_admin: bool, path: str, owner: st
     return None
 
 
-def update_access(
-    store_user: str,
-    path: str,
-    shared_with=None,
-    hidden_from=None,
-    contributors=None,
-) -> tuple[dict, list[str]]:
-    """Set the audience on one note/folder path. Personal notes use shared_with
-    (handshake); pool notes use contributors. Returns (entry, users_to_notify)."""
-    pool = is_pool(store_user)
-    if pool and shared_with is not None:
-        raise ValueError("Pool notes are household-visible — use contributors, not shares")
-    if not pool and contributors is not None:
-        raise ValueError("Contributors are for pool notes — use shared_with")
-
-    with _shares_lock(store_user):
-        shares = load_shares(store_user)
-        entry = shares.get(path, {})
-        to_notify: list[str] = []
-        if shared_with is not None:
-            cleaned = _clean_entries(shared_with, entry.get("shared_with"), pool=False)
-            entry["shared_with"] = cleaned
-            for e in cleaned:
-                accepted = set(e.get("accepted") or [])
-                for name in resolve_target_users(e["target"]):
-                    if name != store_user and name not in accepted:
-                        to_notify.append(name)
-        if contributors is not None:
-            entry["contributors"] = _clean_entries(
-                contributors, entry.get("contributors"), pool=True
-            )
-        if hidden_from is not None:
-            entry["hidden_from"] = _clean_hidden(hidden_from)
-        if entry:
-            shares[path] = entry
-        else:
-            shares.pop(path, None)
-        _save_shares(store_user, shares)
-    if not pool:
-        from services.notes_index import reindex_owner
-
-        reindex_owner(store_user)
-    return (entry, sorted(set(to_notify)))
-
-
-def _clean_entries(entries, existing, pool: bool) -> list[dict]:
-    old_accepted = {e.get("target"): e.get("accepted") for e in (existing or [])}
-    out, seen = [], set()
-    for e in entries or []:
-        target = (e.get("target") or "").strip()
-        if not target or target in seen:
-            continue
-        seen.add(target)
-        resolve_target_users(target)  # validates
-        access = e.get("access", "read")
-        if access not in ACCESS_LEVELS:
-            raise ValueError(f"Invalid access level: {access!r}")
-        entry = {"target": target, "access": access}
-        if not pool:
-            prior = old_accepted.get(target)
-            entry["accepted"] = prior if isinstance(prior, list) else []
-        out.append(entry)
-    return out
-
-
-def _clean_hidden(hidden) -> list[str]:
-    out = []
-    for token in hidden or []:
-        token = (token or "").strip()
-        if not token:
-            continue
-        if token.startswith("role:"):
-            from services.features_service import load_features
-
-            if token[5:] not in (load_features().get("roles") or {}):
-                raise ValueError(f"Unknown role: {token[5:]!r}")
-        else:
-            resolve_target_users(token)
-        out.append(token)
-    return out
-
-
 def transfer_ownership(
     store_user: str, path: str, item_type: str, *, new_owner: str, by: str = ""
 ) -> None:
-    """Move a note file or folder (+ everything inside, for a folder) to another
-    store — a named user's store, or the household
-    pool. Also relocates every _shares.json entry equal to `path` or nested
-    under it (path/...).
-
-    Unlike a pool-conversion-style move, share fields are preserved: for a
-    named-user destination shared_with/contributors/hidden_from carry over
-    unchanged. For a pool destination, each shared_with entry is converted to
-    an equivalent contributors entry — pool notes never read shared_with.
-    """
+    """Move a note or folder into another person's notes, or into the family
+    store (new_owner = the pool). The files move; their index rows (ids, tags,
+    archived) go with them and take the new store's default scope: family in
+    the family store, private in a person's."""
     _validate_path(path)
     src_root = _notes_root(store_user)
     dst_root = _notes_root(new_owner)
@@ -651,106 +517,23 @@ def transfer_ownership(
         raise ValueError(f"Destination already exists: {path!r}")
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dst))
-
-    dest_is_pool = is_pool(new_owner)
-    src_shares = load_shares(store_user)
-    dst_shares = load_shares(new_owner)
-    moved_keys = [k for k in src_shares if k == path or k.startswith(f"{path}/")]
-    for key in moved_keys:
-        entry = src_shares.pop(key)
-        if dest_is_pool:
-            converted = list(entry.get("contributors") or [])
-            for share in entry.get("shared_with") or []:
-                converted.append({"target": share["target"], "access": share.get("access", "read")})
-            entry["contributors"] = converted
-            entry["shared_with"] = []
-        dst_shares[key] = entry
-    if moved_keys:
-        _save_shares(store_user, src_shares)
-        _save_shares(new_owner, dst_shares)
-
-    # The index rows follow the files into the new store (ids, tags and
-    # archived state come along).
     documents.change_store(store_user, new_owner, path, _KINDS)
 
-    from services.notes_index import reindex_owner
 
-    reindex_owner(store_user)
-    if not dest_is_pool:
-        reindex_owner(new_owner)
-
-
-def strip_user_references(user_name: str) -> None:
-    """Remove `user_name` from shared_with/contributors/hidden_from/accepted[]
-    across every OTHER store's _shares.json (real users + pools)."""
-    from services import auth_service
-
-    stores = [u["name"] for u in auth_service.list_users()]
-    stores += [POOL_HOUSEHOLD]
-    for store_user in stores:
-        if store_user == user_name:
+def keep_family_notes(user_name: str) -> int:
+    """Before an account is deleted: move the family notes in that person's
+    folder to the family store, so what they shared stays with the family.
+    A note whose path is already taken there gets " - <name>" added.
+    Returns how many notes moved."""
+    moved = 0
+    for path in sorted(_family_paths(user_name) or ()):
+        if not _note_path(user_name, path).exists():
             continue
-        shares = load_shares(store_user)
-        changed = False
-        for entry in shares.values():
-            kept = []
-            for s in entry.get("shared_with") or []:
-                if s.get("target") == user_name:
-                    changed = True
-                    continue
-                accepted = s.get("accepted")
-                if isinstance(accepted, list) and user_name in accepted:
-                    s = {**s, "accepted": [n for n in accepted if n != user_name]}
-                    changed = True
-                kept.append(s)
-            entry["shared_with"] = kept
-
-            contrib = entry.get("contributors") or []
-            new_contrib = [c for c in contrib if c.get("target") != user_name]
-            if len(new_contrib) != len(contrib):
-                entry["contributors"] = new_contrib
-                changed = True
-
-            hidden = entry.get("hidden_from") or []
-            if user_name in hidden:
-                entry["hidden_from"] = [h for h in hidden if h != user_name]
-                changed = True
-        if changed:
-            _save_shares(store_user, shares)
-
-
-def respond_share(viewer: str, owner: str, path: str, accept: bool) -> bool:
-    with _shares_lock(owner):
-        shares = load_shares(owner)
-        entry = shares.get(path)
-        if not entry:
-            return False
-        kept = []
-        changed = False
-        for e in entry.get("shared_with", []):
-            try:
-                targets_viewer = viewer in resolve_target_users(e.get("target", ""))
-            except ValueError:
-                targets_viewer = False
-            if not targets_viewer:
-                kept.append(e)
-                continue
-            if accept:
-                acc = e.setdefault("accepted", [])
-                if viewer not in acc:
-                    acc.append(viewer)
-                    changed = True
-                kept.append(e)
-            else:
-                if e.get("target") == viewer:
-                    changed = True
-                    continue
-                acc = e.get("accepted")
-                if isinstance(acc, list) and viewer in acc:
-                    e["accepted"] = [n for n in acc if n != viewer]
-                    changed = True
-                kept.append(e)
-        entry["shared_with"] = kept
-        shares[path] = entry
-        _save_shares(owner, shares)
-        return changed
+        target = path
+        if _note_path(pool_for(), target).exists():
+            target = f"{path} - {user_name}"
+        if target != path:
+            move_item(user_name, path, target, "note")
+        transfer_ownership(user_name, target, "note", new_owner=pool_for())
+        moved += 1
+    return moved

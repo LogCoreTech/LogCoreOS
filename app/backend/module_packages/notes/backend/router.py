@@ -1,14 +1,17 @@
-"""Notes module — markdown notes with folders + asset-style sharing.
+"""Notes module — markdown notes with folders; each note is Mine or Family.
 
-Reads/writes route through notes_service access resolution so shared and pool
-(household/team) notes are reachable server-side; the frontend never decides
-access. contribute = edit note content; edit = full (move/delete/reshare)."""
+Reads/writes route through notes_service's access resolution, so family
+notes in other people's folders are reachable server-side; the frontend
+never decides access. A family note that isn't yours: Parents may change it,
+everyone else reads it. Only its author can change who sees it."""
+
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from routers.auth import require_module
-from services import auth_service, notes_service
+from services import family_scope, notes_service
 from services.rate_limiter import rate_limit
 
 _require_notes = require_module("notes")
@@ -23,6 +26,9 @@ _MAX_CONTENT = 512_000
 class NoteCreate(BaseModel):
     path: str = Field(..., min_length=1, max_length=500)
     content: str = Field(default="", max_length=_MAX_CONTENT)
+    # Mine ("private", default) or Family. `pool: true` is the older spelling
+    # of scope "family" and is still accepted.
+    scope: Literal["private", "family"] = "private"
     pool: bool = False
 
 
@@ -41,25 +47,9 @@ class MoveItem(BaseModel):
     type: str = Field(..., pattern="^(note|folder)$")
 
 
-class ShareEntry(BaseModel):
-    target: str = Field(..., min_length=1, max_length=80)
-    access: str = Field(default="read", pattern="^(read|contribute|edit)$")
-
-
-class AccessRequest(BaseModel):
+class ScopeRequest(BaseModel):
     path: str = Field(..., min_length=1, max_length=500)
-    shared_with: list[ShareEntry] | None = Field(default=None, max_length=50)
-    hidden_from: list[str] | None = Field(default=None, max_length=50)
-    contributors: list[ShareEntry] | None = Field(default=None, max_length=50)
-
-
-class ShareRespond(BaseModel):
-    notif_id: str
-    accept: bool
-
-
-class LeaveRequest(BaseModel):
-    path: str = Field(..., min_length=1, max_length=500)
+    scope: Literal["private", "family"]
 
 
 class ArchiveRequest(BaseModel):
@@ -105,18 +95,6 @@ def list_notes(
     )
 
 
-@router.get("/members")
-def list_members(current_user: dict = Depends(_require_notes), _rl: None = Depends(_read_limit)):
-    return [{"name": u["name"]} for u in auth_service.list_users()]
-
-
-@router.get("/roles")
-def list_roles(current_user: dict = Depends(_require_notes), _rl: None = Depends(_read_limit)):
-    from services.features_service import load_features
-
-    return sorted((load_features().get("roles") or {}).keys())
-
-
 @router.get("/file/{path:path}")
 def get_note(path: str, current_user: dict = Depends(_require_notes)):
     store_user = _resolve(current_user, path, "read")
@@ -126,7 +104,12 @@ def get_note(path: str, current_user: dict = Depends(_require_notes)):
         raise HTTPException(status_code=400, detail=str(e))
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
-    return note
+    pool = notes_service.is_pool(store_user)
+    return {
+        **note,
+        "scope": notes_service.note_scope(store_user, path),
+        "owner": "" if pool else store_user,
+    }
 
 
 @router.post("/file", status_code=201)
@@ -135,16 +118,19 @@ def create_note(
     current_user: dict = Depends(_require_notes),
     _rl: None = Depends(_write_limit),
 ):
+    # A new note always lands in its author's own notes; Family is a flag on
+    # it, not a different place.
     store_user = current_user["name"]
-    if req.pool:
-        if current_user.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Only admins create shared-pool notes")
-        store_user = notes_service.pool_for()
+    scope = "family" if req.pool else req.scope
+    family_scope.require_can_add(current_user, scope)
     try:
-        return notes_service.create_note(store_user, req.path, req.content)
+        note = notes_service.create_note(store_user, req.path, req.content)
+        if scope == "family":
+            notes_service.set_scope(store_user, req.path, "family")
     except ValueError as e:
         status = 409 if "already exists" in str(e) else 400
         raise HTTPException(status_code=status, detail=str(e))
+    return {**note, "scope": scope, "owner": store_user}
 
 
 @router.put("/file/{path:path}")
@@ -186,11 +172,9 @@ def create_folder(
     current_user: dict = Depends(_require_notes),
     _rl: None = Depends(_write_limit),
 ):
+    # Folders are plain containers in the author's own notes; what is Mine or
+    # Family is each note (the old `pool` flag is accepted and ignored).
     store_user = current_user["name"]
-    if req.pool:
-        if current_user.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Only admins create shared-pool folders")
-        store_user = notes_service.pool_for()
     try:
         return notes_service.create_folder(store_user, req.path)
     except ValueError as e:
@@ -320,103 +304,26 @@ def set_note_tags(
     return {"tags": tags}
 
 
-# ── Sharing ────────────────────────────────────────────────────────────────────
+# ── Mine or Family ─────────────────────────────────────────────────────────────
 
 
-def _require_owner_or_pool_admin(current_user: dict, store_user: str) -> None:
-    if notes_service.is_pool(store_user):
-        if current_user.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Only admins manage pool-note sharing")
-    elif store_user != current_user["name"]:
-        raise HTTPException(status_code=403, detail="Only the owner can change sharing")
-
-
-def _notify_share_requests(owner: str, path: str, users: list[str]) -> None:
-    try:
-        from services.suggestions_service import notify_user
-
-        for name in users:
-            notify_user(
-                name,
-                "📝 Note shared with you",
-                f"{owner} shared the note “{path.split('/')[-1]}” with you.",
-                source="notes",
-                action={
-                    "type": "notes_share",
-                    "owner": owner,
-                    "path": path,
-                },
-                url="/notes",
-            )
-    except Exception:
-        pass
-
-
-@router.put("/access")
-def update_access(
-    req: AccessRequest,
+@router.put("/scope")
+def set_scope(
+    req: ScopeRequest,
     current_user: dict = Depends(_require_notes),
     _rl: None = Depends(_write_limit),
 ):
+    """Make a note (or every note in a folder) Mine or Family. Only the
+    person whose note it is can do that, either way; notes in the family
+    folder are always the family's."""
     store_user = _resolve(current_user, req.path, "edit")
-    _require_owner_or_pool_admin(current_user, store_user)
-    try:
-        _entry, to_notify = notes_service.update_access(
-            store_user,
-            req.path,
-            shared_with=(
-                [e.model_dump() for e in req.shared_with] if req.shared_with is not None else None
-            ),
-            hidden_from=req.hidden_from,
-            contributors=(
-                [e.model_dump() for e in req.contributors] if req.contributors is not None else None
-            ),
+    if store_user != current_user["name"]:
+        raise HTTPException(
+            status_code=403, detail="Only the person whose note this is can change who sees it."
         )
+    family_scope.require_can_add(current_user, req.scope)
+    try:
+        changed = notes_service.set_scope(store_user, req.path, req.scope)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    _notify_share_requests(store_user, req.path, to_notify)
-    return {"ok": True}
-
-
-@router.post("/shares/respond")
-def respond_share(
-    req: ShareRespond,
-    current_user: dict = Depends(_require_notes),
-    _rl: None = Depends(_write_limit),
-):
-    from services import suggestions_service
-
-    notif = suggestions_service.resolve_notification(current_user["name"], req.notif_id)
-    if notif is None:
-        raise HTTPException(status_code=404, detail="Notification not found")
-    action = notif.get("action") or {}
-    if action.get("type") != "notes_share":
-        raise HTTPException(status_code=400, detail="Not a note share request")
-    notes_service.respond_share(
-        current_user["name"],
-        action.get("owner", ""),
-        action.get("path", ""),
-        req.accept,
-    )
-    return {"ok": True}
-
-
-@router.post("/leave")
-def leave_note(
-    req: LeaveRequest,
-    current_user: dict = Depends(_require_notes),
-    _rl: None = Depends(_write_limit),
-):
-    found = notes_service.find_note_store(
-        current_user["name"],
-        current_user.get("feature_role", "member"),
-        current_user.get("role") == "admin",
-        req.path,
-    )
-    if not found:
-        raise HTTPException(status_code=404, detail="Note not found")
-    store_user, _access = found
-    if store_user == current_user["name"] or notes_service.is_pool(store_user):
-        raise HTTPException(status_code=400, detail="You can only leave a note shared with you")
-    notes_service.respond_share(current_user["name"], store_user, req.path, accept=False)
-    return {"ok": True}
+    return {"ok": True, "changed": changed, "scope": req.scope}

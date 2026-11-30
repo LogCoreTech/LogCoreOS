@@ -214,3 +214,41 @@ def test_deleting_an_account_removes_its_document_rows(brain):
 
     assert documents.rows("Ann", ("note",)) == []
     assert len(documents.rows("Bo", ("note",))) == 1
+
+
+def test_import_turns_old_note_shares_into_mine_or_family_without_widening(brain):
+    from services import suggestions_service
+
+    testkit.legacy_user(brain, "Mom", role="admin")
+    testkit.legacy_user(brain, "Kid")
+    notes_root = brain / "USERS" / "Mom" / "Notes"
+    (notes_root / "Trips").mkdir(parents=True)
+    (notes_root / "Trips" / "Lake.md").write_text("towels")
+    (notes_root / "Wifi.md").write_text("on the fridge")
+    (notes_root / "Gift ideas.md").write_text("for Kid's birthday")
+    (notes_root / "Unshared.md").write_text("private")
+    write_json(
+        notes_root / "_shares.json",
+        {
+            "shares": {
+                "Wifi": {"shared_with": [{"target": "household", "access": "read"}]},
+                "Trips": {"shared_with": [{"target": "household", "access": "edit"}]},
+                "Gift ideas": {"shared_with": [{"target": "Kid", "access": "read"}]},
+                "Gone": {"shared_with": [{"target": "household", "access": "read"}]},
+                "Unshared": {"shared_with": []},
+            }
+        },
+    )
+
+    importer.run(brain)
+
+    assert notes_service.note_scope("Mom", "Wifi") == "family"
+    assert notes_service.note_scope("Mom", "Trips/Lake") == "family"
+    assert notes_service.note_scope("Mom", "Gift ideas") == "private"  # never wider than before
+    assert notes_service.note_scope("Mom", "Unshared") == "private"
+    titles_mom = [n["title"] for n in suggestions_service.get_notifications("Mom")]
+    titles_kid = [n["title"] for n in suggestions_service.get_notifications("Kid")]
+    assert "Some of your notes are private again" in titles_mom
+    assert "Some notes are no longer shared with you" in titles_kid
+    counts = importer.state()["families"]["documents"]["counts"]
+    assert counts["made_family"] == 2 and counts["unshared"] == 1

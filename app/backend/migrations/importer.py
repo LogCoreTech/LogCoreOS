@@ -389,6 +389,35 @@ def _import_agent(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _tell_about_unshared_notes(unshared: dict[str, list[str]], lost: dict[str, list[str]]) -> None:
+    from services.suggestions_service import add_notification
+
+    def _list(items: list[str]) -> str:
+        shown = ", ".join(items[:5])
+        return shown + (f" and {len(items) - 5} more" if len(items) > 5 else "")
+
+    for owner, paths in unshared.items():
+        add_notification(
+            owner,
+            "Some of your notes are private again",
+            "Notes are now either Mine or Family. These were shared with only some people, so "
+            f"they are private again: {_list(paths)}. Open one and choose Family to share it "
+            "with everyone.",
+            "system",
+            "in_app",
+        )
+    for person, items in lost.items():
+        add_notification(
+            person,
+            "Some notes are no longer shared with you",
+            "Notes are now either Mine or Family, and these were shared with only some people: "
+            f"{_list(items)}. Ask the person who wrote them to make them Family if you still "
+            "need them.",
+            "system",
+            "in_app",
+        )
+
+
 def _import_documents(brain: Path) -> dict[str, int]:
     """Index every note and journal entry, and carry over what the side files
     held: note/folder tags and archived paths, journal entry tags."""
@@ -396,6 +425,9 @@ def _import_documents(brain: Path) -> dict[str, int]:
     from services.store import documents
 
     counts = {"notes": 0, "journal_entries": 0, "tagged": 0, "archived": 0}
+    account_names = {u["name"] for u in legacy.list_users(brain)}
+    unshared: dict[str, list[str]] = {}  # owner -> their notes that are private again
+    lost: dict[str, list[str]] = {}  # person -> "owner: note" they no longer see
     for store in _stores(brain):
         documents_service.reconcile_store(store, brain)
         notes_root = brain / "USERS" / store / "Notes"
@@ -418,6 +450,34 @@ def _import_documents(brain: Path) -> dict[str, int]:
             if (notes_root / f"{path}.md").is_file() or (notes_root / path).is_dir():
                 documents.set_archived(_kind(path), store, path, True)
                 counts["archived"] += 1
+        # Old per-person sharing becomes Mine or Family, and never shows a
+        # note to more people than could see it before: shared with the whole
+        # household -> family; shared with named people or a role -> private
+        # again, and everyone involved is told.
+        shares = read_json(notes_root / "_shares.json", default={}).get("shares", {})
+        for path, entry in (shares if isinstance(shares, dict) else {}).items():
+            is_note = (notes_root / f"{path}.md").is_file()
+            if not is_note and not (notes_root / path).is_dir():
+                continue
+            targets = [
+                t.get("target")
+                for t in (entry.get("shared_with") or [])
+                if isinstance(t, dict) and t.get("target")
+            ]
+            if store == "_household" or not targets:
+                continue
+            if "household" in targets:
+                if is_note:
+                    documents.set_scope("note", store, path, "family")
+                else:
+                    documents.set_scope_tree(store, path, "family", ("note",))
+                counts["made_family"] = counts.get("made_family", 0) + 1
+                continue
+            counts["unshared"] = counts.get("unshared", 0) + 1
+            unshared.setdefault(store, []).append(path)
+            for target in targets:
+                if target in account_names and target != store:
+                    lost.setdefault(target, []).append(f"{store}: {path}")
         journal_dates = {r["path"] for r in journal}
         jtags = read_json(brain / "USERS" / store / "Journal" / "_tags.json", default={}).get(
             "tags", {}
@@ -427,6 +487,7 @@ def _import_documents(brain: Path) -> dict[str, int]:
             if clean and date in journal_dates:
                 documents.set_tags("journal", store, date, clean)
                 counts["tagged"] += 1
+    _tell_about_unshared_notes(unshared, lost)
     return counts
 
 

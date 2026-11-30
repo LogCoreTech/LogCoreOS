@@ -32,9 +32,9 @@ def users(brain):
     yield {"alice": alice, "bob": bob}
 
 
-def _share(owner, path, target, access):
-    notes_service.update_access(owner, path, shared_with=[{"target": target, "access": access}])
-    notes_service.respond_share(target, owner, path, accept=True)
+def _share(owner, path, target=None, access=None):
+    """Make a note a family note (what sharing is now)."""
+    notes_service.set_scope(owner, path, "family")
 
 
 def test_search_brain_finds_content_inside_a_shared_note(users):
