@@ -53,14 +53,14 @@ export default function Household() {
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <SettingsPageHeader title="Household" backTo="/settings/admin" backLabel="Admin Settings" />
+      <SettingsPageHeader title="Family" backTo="/settings/admin" backLabel="Admin Settings" />
 
       <div className="card p-5 space-y-4">
         <div>
-          <h2 className="font-semibold">Pool Priorities</h2>
+          <h2 className="font-semibold">Family priorities</h2>
           <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
-            Category order used to score and rank tasks in the Household shared pool. Drag to
-            reorder. Applies to all members.
+            Category order used to rank the family&apos;s shared tasks. Drag to reorder. Applies
+            to everyone.
           </p>
         </div>
 
@@ -69,13 +69,13 @@ export default function Household() {
             {[1, 2, 3].map(i => <div key={i} className="h-8 bg-charcoal-100 dark:bg-charcoal-800 rounded animate-pulse" />)}
           </div>
         ) : (
-          <PriorityList label="Household" pool={household} setter={setHousehold} newVal={newVal} setNewVal={setNewVal} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} />
+          <PriorityList label="Family" pool={household} setter={setHousehold} newVal={newVal} setNewVal={setNewVal} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} />
         )}
 
         {msg && <p className={`text-sm ${msg.ok ? 'text-green-600 dark:text-green-400' : 'text-red-500'}`}>{msg.text}</p>}
 
         <button onClick={save} disabled={saving || loading} className="btn-primary text-sm disabled:opacity-50">
-          {saving ? 'Saving…' : 'Save Pool Priorities'}
+          {saving ? 'Saving…' : 'Save family priorities'}
         </button>
       </div>
 

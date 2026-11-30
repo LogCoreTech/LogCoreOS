@@ -4,7 +4,7 @@ import { finance as financeApi } from '../../module_packages/finance/frontend/ap
 import { fmtMoney } from '../finance/money'
 import ConfirmDialog from '../ConfirmDialog'
 
-// Rendered for the household pool (Admin → Household).
+// Rendered for the family book(s) (Admin → Family).
 export default function PoolBankConnections({ pool, accountLabel }) {
   const [rows, setRows] = useState(null) // null = loading
 

@@ -10,7 +10,7 @@ export default function AdminMenu() {
         <MenuRow icon="👥" label="Users & Roles" subtitle="Accounts, family roles, and access" to="/settings/admin/users" />
         <MenuRow icon="🤖" label="AI" subtitle="Provider, usage & limits, web search" to="/settings/admin/ai" />
         <MenuRow icon="⚙️" label="General" subtitle="Two-factor policy, session length, updates" to="/settings/admin/general" />
-        <MenuRow icon="🏠" label="Household" subtitle="Household priorities, bank connections" to="/settings/admin/household" />
+        <MenuRow icon="🏠" label="Family" subtitle="Family priorities, the family book's bank connections" to="/settings/admin/family" />
         <MenuRow icon="🌐" label="Hosting" subtitle="Domain, Home Assistant" to="/settings/admin/hosting" />
         <MenuRow icon="🧩" label="Mod Store" subtitle="Install first-party modules" to="/settings/admin/mod-store" />
         <MenuRow icon="🔑" label="MCP access" subtitle="Let AI apps act as a person, with only the tools you pick" to="/settings/admin/mcp" />

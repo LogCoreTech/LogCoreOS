@@ -24,13 +24,13 @@
     {
       "id": "sharing",
       "icon": "🤝",
-      "title": "Sharing & Permissions",
-      "blurb": "Finance, Contacts, and Notes all share the same model: you decide who sees what, and at which level.",
+      "title": "Mine or Family",
+      "blurb": "Tasks, events, goals, notes, contacts and homes are each either Mine (only you see them) or Family (everyone in the family does). Money has its own simple rules.",
       "howto": [
-        "Pick an access level: Read (view), Contribute (limited add/edit), or Edit (full, including re-sharing).",
-        "Sharing something personal sends the other person a request — they Accept or Decline from their notification bell.",
-        "Shared pool items (Household) don't need a handshake since the pool is already visible to the group.",
-        "\"Hidden from\" excludes specific people (or a whole role) and always beats a share."
+        "When you add or edit something, pick Mine or Family. For a note or folder, use its menu: \"Share with family\" or \"Make it mine only\".",
+        "The person who added a family item, and any Parent, can change or remove it. Kids can tick off family tasks assigned to them. Guests can look at family tasks and the family calendar.",
+        "Only the person who added something can make it private again.",
+        "Money: the family book is for parents. Everyone else's books are their own. A parent can set up a book for a kid; the kid can only add what they spent."
       ],
       "tips": [
         "Contribute access is configurable — for example, an employee who can only submit expenses, with no view of balances.",
@@ -115,11 +115,11 @@
       "blurb": "Admin-only controls for the whole instance: users, roles, and MCP access. Reached from Settings → Admin Settings, not a separate menu item.",
       "howto": [
         "Open Settings → Admin Settings → Users & Roles to add users, set role (admin/member), and per-user module access — tap a user for their own page.",
-        "Give each person a family role from Users & Roles: a Parent can use everything, a Kid everything except money, contacts, homes and smart-home control, a Guest only tasks, calendar and family items. Then switch single modules on or off for that one account if you need to.",
+        "Give each person a family role from Users & Roles: a Parent can use everything, a Kid everything except contacts, homes and smart-home control (and in Finance only their own book, to add what they spent), a Guest only tasks, calendar and family items. Then switch single modules on or off for that person on top.",
         "Configure the AI provider and web search from Admin Settings → AI — AI Usage & Limits (instance totals + per-user daily/weekly/monthly caps) is on the same page.",
-        "Configure hosting and Home Assistant from Admin Settings → Hosting; bank connections live on the Household page.",
-        "Grant \"Can manage\" on the Household pool from a user's own page in Users & Roles.",
-        "Deleting a user who owns items already shared with someone else opens a review page — choose per item whether it transfers to another user, transfers to the household pool, or is deleted, before the account can be removed."
+        "Configure hosting and Home Assistant from Admin Settings → Hosting; the family's category order and the family book's bank connections are on the Family page.",
+        "There is no separate \"can manage\" grant any more: Parents run family items, and each person's family role decides the rest.",
+        "Deleting a user opens a review page for the money books they keep: hand each one to someone else, move it to the family, or delete it. Their family items stay with the family; their private items go with the account."
       ],
       "tips": [
         "The first registered user becomes admin; everyone else is added by an admin from Users & Roles — there is no open sign-up."
@@ -174,8 +174,8 @@
       "a": "Each task is scored from your life-priority order (set in Profile), its priority level, and urgency (overdue and due-today rank highest). The Dashboard shows the top 3 that result."
     },
     {
-      "q": "What do Read, Contribute, and Edit mean when I share something?",
-      "a": "Read = view only. Contribute = a limited set of adds/edits you choose (for example, submit expenses only). Edit = full control including re-sharing. Sharing personal items sends a request the other person accepts or declines."
+      "q": "How does sharing work now?",
+      "a": "Everything is either Mine (only you) or Family (everyone in the family). There is no sharing with one particular person. Parents can change family items; others can read them, and someone a family task is assigned to can tick it off. In Finance, a kid sees only their own book and can only add what they spent."
     },
     {
       "q": "How do I get notifications on my phone?",
@@ -191,7 +191,7 @@
     },
     {
       "q": "Is my data private? Can other people on this instance see it?",
-      "a": "No. Everything you create lives in your own space and is private to you. Someone else can only see an item if you deliberately share it with them, and you can revoke that anytime. Even admins, who manage the instance, don't get a window into your personal tasks, notes, journal, money, or contacts unless you share them. See the Security & Privacy help section for the details."
+      "a": "Yes, unless you choose Family. Everything you add starts as Mine and only you see it. Family items are seen by everyone in the family. Admins don't get a window into your private tasks, notes, journal or contacts. One exception, on purpose: parents can see their kids' money books. See the Security & Privacy help section for the details."
     },
     {
       "q": "I keep getting \"too many attempts\" when I try to log in.",

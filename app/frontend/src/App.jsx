@@ -21,7 +21,7 @@ import AdminUserDetail from './pages/settings/admin/UserDetail'
 import AdminUserDeletionReview from './pages/settings/admin/UserDeletionReview'
 import AdminAi from './pages/settings/admin/Ai'
 import AdminGeneral from './pages/settings/admin/General'
-import AdminHousehold from './pages/settings/admin/Household'
+import AdminFamily from './pages/settings/admin/Family'
 import AdminHosting from './pages/settings/admin/Hosting'
 import AdminModStore from './pages/settings/admin/ModStore'
 import AdminAuditLog from './pages/settings/admin/AuditLog'
@@ -112,7 +112,8 @@ export default function App() {
                 <Route path="/settings/admin/users/:userId/delete" element={<AdminOnly><AdminUserDeletionReview /></AdminOnly>} />
                 <Route path="/settings/admin/ai" element={<AdminOnly><AdminAi /></AdminOnly>} />
                 <Route path="/settings/admin/general" element={<AdminOnly><AdminGeneral /></AdminOnly>} />
-                <Route path="/settings/admin/household" element={<AdminOnly><AdminHousehold /></AdminOnly>} />
+                <Route path="/settings/admin/family" element={<AdminOnly><AdminFamily /></AdminOnly>} />
+                <Route path="/settings/admin/household" element={<Navigate to="/settings/admin/family" replace />} />
                 <Route path="/settings/admin/hosting" element={<AdminOnly><AdminHosting /></AdminOnly>} />
                 <Route path="/settings/admin/mod-store" element={<AdminOnly><AdminModStore /></AdminOnly>} />
                 <Route path="/settings/admin/audit-log" element={<AdminOnly><AdminAuditLog /></AdminOnly>} />
