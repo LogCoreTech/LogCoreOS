@@ -4,7 +4,7 @@ import pytest
 
 from module_packages.finance.backend import reports as finance_reports
 from services import finance_service as svc
-from services.file_service import finance_books_path, finance_tx_path
+from services.store import finance_docs
 
 
 @pytest.fixture()
@@ -100,8 +100,10 @@ def test_category_and_account_validation(brain, book, checking):
 def test_transactions_shard_by_year(brain, book, checking):
     svc.add_transaction("Alice", book, _tx(checking["id"], -500, date="2025-12-31"), "Alice")
     svc.add_transaction("Alice", book, _tx(checking["id"], -700, date="2026-01-01"), "Alice")
-    assert finance_tx_path("Alice", book["id"], 2025).exists()
-    assert finance_tx_path("Alice", book["id"], 2026).exists()
+    assert finance_docs.names("Alice", book["id"], "transactions_") == [
+        "transactions_2025",
+        "transactions_2026",
+    ]
     items, total = svc.list_transactions("Alice", book["id"])
     assert total == 2
     assert [t["date"] for t in items] == ["2026-01-01", "2025-12-31"]  # newest first
@@ -247,12 +249,12 @@ def test_archived_account_rejects_new_transactions(brain, book, checking):
         svc.add_transaction("Alice", fresh, _tx(checking["id"], -100), "Alice")
 
 
-def test_delete_book_removes_shard_dir(brain, book, checking):
+def test_delete_book_takes_its_money_records(brain, book, checking):
     svc.add_transaction("Alice", book, _tx(checking["id"], -100), "Alice")
     assert svc.has_transactions("Alice", book["id"])
     assert svc.delete_book("Alice", book["id"])
     assert svc.list_books("Alice") == []
-    assert not finance_tx_path("Alice", book["id"], 2026).parent.exists()
+    assert finance_docs.names("Alice", book["id"]) == []
 
 
 # ---------------------------------------------------------------------------

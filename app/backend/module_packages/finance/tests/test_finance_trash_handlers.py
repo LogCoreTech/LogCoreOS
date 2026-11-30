@@ -4,7 +4,7 @@ and module_registry.py's trash_dispatch()/owned_trash_types). Finance owns
 the most record types of any module (10, across 3 core services) — this
 file exercises describe()/restore() for each one directly, plus the full
 delete-then-restore round trip through the real service functions for the
-highest-risk cases (book's whole-directory move, transaction+receipts,
+highest-risk cases (a book with all its money records, transaction+receipts,
 a standalone receipt file)."""
 
 import sys
@@ -19,6 +19,7 @@ from module_packages.finance.manifest import MODULE
 from services import auth_service
 from services import finance_planning_service as planning
 from services import finance_service, mod_store_service, trash_service
+from services.store import finance_docs
 
 USER = "TestUser"
 
@@ -67,7 +68,7 @@ def test_describe_covers_every_record_type():
     )
 
 
-def test_delete_book_moves_whole_directory_and_restore_brings_it_back(user_brain):
+def test_delete_book_takes_its_records_and_restore_brings_them_back(user_brain):
     book = _book()
     account = finance_service.add_account(USER, book["id"], {"name": "Checking"})
     finance_service.add_transaction(
@@ -80,13 +81,16 @@ def test_delete_book_moves_whole_directory_and_restore_brings_it_back(user_brain
     finance_service.delete_book(USER, book["id"], deleted_by=USER)
     assert finance_service.get_book(USER, book["id"]) is None
 
+    assert finance_docs.names(USER, book["id"]) == []
+
     entry = next(e for e in _trash_entries() if e["original_id"] == book["id"])
-    assert entry["file_ref"] is not None
+    # The book's records ride in the trash entry itself (stage 6b), not a moved folder.
+    assert "transactions_2026" in entry["original_location"]["docs"]
 
     restored = trash_handlers.restore(USER, entry)
     assert restored["id"] == book["id"]
     assert finance_service.get_book(USER, book["id"]) is not None
-    # The transaction shard came back with the directory, not just the book record.
+    # The transactions came back with the book, not just the book record.
     txs, total = finance_service.list_transactions(USER, book["id"])
     assert total == 1
 

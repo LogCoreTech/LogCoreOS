@@ -1,8 +1,10 @@
 """Finance module core: books, accounts, categories, transactions, balances.
 
-Storage (under user_path(store_user), see services/file_service.py):
-  {user_path}/Finance/books.json                                — book registry
-  {user_path}/Finance/books/{book_id}/transactions_{YYYY}.json  — per-year shards
+Storage (services/store/finance_docs.py, PostgreSQL):
+  user_kv finance_books per store                — book registry
+  finance_docs (store, book, "transactions_YYYY") — per-year shards, plus
+  rules / budgets / recurring / planned per book. Receipts stay files in
+  finance_book_dir().
 
 A "store" is either a real user's own Brain or a pool pseudo-user
 (_household).
@@ -21,15 +23,8 @@ import threading
 import uuid
 from datetime import date, datetime, timezone
 
-from services.file_service import (
-    finance_book_dir,
-    finance_books_path,
-    finance_prefs_path,
-    finance_rules_path,
-    finance_tx_path,
-    read_json,
-    write_json,
-)
+from services.file_service import finance_book_dir
+from services.store import finance_docs, user_kv
 
 POOL_HOUSEHOLD = "_household"
 
@@ -117,11 +112,11 @@ def _books_lock(store_user: str) -> threading.Lock:
 
 
 def _load(store_user: str) -> dict:
-    return read_json(finance_books_path(store_user), default={"books": []})
+    return user_kv.get(store_user, finance_docs.BOOKS_KEY, {"books": []})
 
 
 def _save(store_user: str, data: dict) -> None:
-    write_json(finance_books_path(store_user), data)
+    user_kv.set(store_user, finance_docs.BOOKS_KEY, data)
 
 
 def list_books(store_user: str) -> list[dict]:
@@ -142,11 +137,11 @@ def get_book(store_user: str, book_id: str) -> dict | None:
 
 
 def get_last_book_id(user_name: str) -> str | None:
-    return read_json(finance_prefs_path(user_name), default={}).get("last_book_id")
+    return user_kv.get(user_name, finance_docs.PREFS_KEY, {}).get("last_book_id")
 
 
 def set_last_book_id(user_name: str, book_id: str | None) -> None:
-    write_json(finance_prefs_path(user_name), {"last_book_id": book_id})
+    user_kv.set(user_name, finance_docs.PREFS_KEY, {"last_book_id": book_id})
 
 
 # ---------------------------------------------------------------------------
@@ -457,15 +452,14 @@ def _apply_categories(store_user: str, book: dict, new_categories: list[dict]) -
     removed = old_names - new_names
     if removed:
         for year in _shard_years(store_user, book["id"]):
-            path = finance_tx_path(store_user, book["id"], year)
-            shard = read_json(path, default={"transactions": []})
+            shard = _read_shard(store_user, book["id"], year)
             changed = False
             for tx in shard.get("transactions", []):
                 if tx.get("category") in removed:
                     tx["category"] = ""
                     changed = True
             if changed:
-                write_json(path, shard)
+                _write_shard(store_user, book["id"], year, shard)
     return new_categories
 
 
@@ -514,7 +508,8 @@ def transfer_ownership(store_user: str, book_id: str, *, new_owner: str, by: str
         dest_data.setdefault("books", []).append(book)
         _save(new_owner, dest_data)
 
-    src_dir = finance_book_dir(store_user, book_id)
+    finance_docs.move_book(store_user, book_id, new_owner)
+    src_dir = finance_book_dir(store_user, book_id)  # receipts stay files
     dst_dir = finance_book_dir(new_owner, book_id)
     if src_dir.exists():
         dst_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -524,7 +519,9 @@ def transfer_ownership(store_user: str, book_id: str, *, new_owner: str, by: str
 
 
 def delete_book(store_user: str, book_id: str, deleted_by: str = "") -> bool:
-    with _books_lock(store_user):
+    from services import db
+
+    with _books_lock(store_user), db.transaction():
         data = _load(store_user)
         books = data.get("books", [])
         book = next((b for b in books if b["id"] == book_id), None)
@@ -547,6 +544,9 @@ def delete_book(store_user: str, book_id: str, deleted_by: str = "") -> bool:
             deleted_by=deleted_by,
             title=title,
             subtitle=subtitle,
+            # The book's transactions, rules and plans go into the trash entry
+            # (restored with it); receipts move with the folder.
+            original_location={"docs": finance_docs.take_book(store_user, book_id)},
             move_path=book_dir,
         )
 
@@ -714,24 +714,21 @@ def fresh_book(store_user: str, book_or_id: dict | str) -> dict:
 
 
 def _shard_years(store_user: str, book_id: str) -> list[int]:
-    book_dir = finance_book_dir(store_user, book_id)
-    if not book_dir.exists():
-        return []
     years = []
-    for f in book_dir.glob("transactions_*.json"):
+    for name in finance_docs.names(store_user, book_id, "transactions_"):
         try:
-            years.append(int(f.stem.split("_")[1]))
+            years.append(int(name.split("_", 1)[1]))
         except (IndexError, ValueError):
             continue
     return sorted(years)
 
 
 def _read_shard(store_user: str, book_id: str, year: int) -> dict:
-    return read_json(finance_tx_path(store_user, book_id, year), default={"transactions": []})
+    return finance_docs.get(store_user, book_id, f"transactions_{year}", {"transactions": []})
 
 
 def _write_shard(store_user: str, book_id: str, year: int, shard: dict) -> None:
-    write_json(finance_tx_path(store_user, book_id, year), shard)
+    finance_docs.put(store_user, book_id, f"transactions_{year}", shard)
 
 
 def has_transactions(store_user: str, book_id: str) -> bool:
@@ -1265,12 +1262,16 @@ def normalize_payee(payee: str) -> str:
     return " ".join((payee or "").lower().split())
 
 
-def _rules_file(store_user: str, book_id: str):
-    return finance_rules_path(store_user, book_id)
+def _read_rules(store_user: str, book_id: str) -> dict:
+    return finance_docs.get(store_user, book_id, "rules", {"rules": []})
+
+
+def _write_rules(store_user: str, book_id: str, data: dict) -> None:
+    finance_docs.put(store_user, book_id, "rules", data)
 
 
 def list_rules(store_user: str, book_id: str) -> list[dict]:
-    return read_json(_rules_file(store_user, book_id), default={"rules": []}).get("rules", [])
+    return _read_rules(store_user, book_id).get("rules", [])
 
 
 def learn_rule(store_user: str, book_id: str, payee: str, category: str) -> None:
@@ -1279,15 +1280,14 @@ def learn_rule(store_user: str, book_id: str, payee: str, category: str) -> None
     norm = normalize_payee(payee)
     if not norm or not category:
         return
-    path = _rules_file(store_user, book_id)
-    data = read_json(path, default={"rules": []})
+    data = _read_rules(store_user, book_id)
     rules = data.setdefault("rules", [])
     for rule in rules:
         if rule.get("payee_norm") == norm:
             rule["category"] = category
             rule["count"] = rule.get("count", 0) + 1
             rule["updated_at"] = _now()
-            write_json(path, data)
+            _write_rules(store_user, book_id, data)
             return
     rules.append(
         {
@@ -1301,7 +1301,7 @@ def learn_rule(store_user: str, book_id: str, payee: str, category: str) -> None
     if len(rules) > _MAX_RULES:
         rules.sort(key=lambda r: r.get("updated_at", ""))
         del rules[: len(rules) - _MAX_RULES]
-    write_json(path, data)
+    _write_rules(store_user, book_id, data)
 
 
 def apply_rules(store_user: str, book: dict, payee: str) -> str:
@@ -1317,8 +1317,7 @@ def apply_rules(store_user: str, book: dict, payee: str) -> str:
 
 
 def delete_rule(store_user: str, book_id: str, rule_id: str, deleted_by: str = "") -> bool:
-    path = _rules_file(store_user, book_id)
-    data = read_json(path, default={"rules": []})
+    data = _read_rules(store_user, book_id)
     rules = data.get("rules", [])
     rule = next((r for r in rules if r.get("id") == rule_id), None)
     if rule is None:
@@ -1341,7 +1340,7 @@ def delete_rule(store_user: str, book_id: str, rule_id: str, deleted_by: str = "
     )
 
     data["rules"] = [r for r in rules if r.get("id") != rule_id]
-    write_json(path, data)
+    _write_rules(store_user, book_id, data)
     return True
 
 

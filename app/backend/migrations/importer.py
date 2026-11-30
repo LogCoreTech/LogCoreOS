@@ -577,6 +577,46 @@ def _import_homes(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_finance(brain: Path) -> dict[str, int]:
+    """Each store's book list and preferences, and every book's documents
+    (yearly transactions, rules, budgets, repeating bills, planned items).
+    Receipts stay where they are."""
+    from services.store import finance_docs
+
+    counts = {"books": 0, "transactions": 0, "documents": 0}
+    per_book = {
+        "rules.json": "rules",
+        "budgets.json": "budgets",
+        "recurring.json": "recurring",
+        "planned.json": "planned",
+    }
+    for store in _stores(brain):
+        folder = brain / "USERS" / store / "Finance"
+        books = read_json(folder / "books.json", default=None)
+        if isinstance(books, dict) and books.get("books"):
+            user_kv.set(store, finance_docs.BOOKS_KEY, books)
+            counts["books"] += len(books["books"])
+        prefs = read_json(folder / "prefs.json", default=None)
+        if isinstance(prefs, dict) and prefs:
+            user_kv.set(store, finance_docs.PREFS_KEY, prefs)
+        books_dir = folder / "books"
+        if not books_dir.is_dir():
+            continue
+        for book_dir in sorted(p for p in books_dir.iterdir() if p.is_dir()):
+            for file in sorted(book_dir.glob("transactions_*.json")):
+                shard = read_json(file, default=None)
+                if isinstance(shard, dict):
+                    finance_docs.put(store, book_dir.name, file.stem, shard)
+                    counts["transactions"] += len(shard.get("transactions") or [])
+                    counts["documents"] += 1
+            for filename, name in per_book.items():
+                doc = read_json(book_dir / filename, default=None)
+                if isinstance(doc, dict):
+                    finance_docs.put(store, book_dir.name, name, doc)
+                    counts["documents"] += 1
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
@@ -591,6 +631,7 @@ FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("documents", _import_documents),
     ("contacts", _import_contacts),
     ("homes", _import_homes),
+    ("finance", _import_finance),
 ]
 
 

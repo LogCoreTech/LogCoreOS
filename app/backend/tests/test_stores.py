@@ -587,6 +587,35 @@ def test_import_turns_contact_shares_into_mine_or_family_without_widening(brain)
     assert counts["made_family"] == 1 and counts["unshared"] == 1
 
 
+def test_import_money_books_and_their_records(brain):
+    from services import finance_service
+    from services.store import finance_docs
+
+    testkit.legacy_user(brain, "Mom", role="admin")
+    folder = brain / "USERS" / "Mom" / "Finance"
+    write_json(folder / "books.json", {"books": [{"id": "b1", "name": "Home", "accounts": []}]})
+    write_json(folder / "prefs.json", {"last_book_id": "b1"})
+    write_json(
+        folder / "books" / "b1" / "transactions_2026.json",
+        {"transactions": [{"id": "t1", "date": "2026-01-02", "amount_cents": -500}]},
+    )
+    write_json(folder / "books" / "b1" / "budgets.json", {"budgets": []})
+    receipt = folder / "books" / "b1" / "receipts" / "t1.jpg"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_bytes(b"jpg")
+
+    importer.run(brain)
+
+    assert [b["name"] for b in finance_service.list_books("Mom")] == ["Home"]
+    assert {"budgets", "transactions_2026"} <= set(finance_docs.names("Mom", "b1"))
+    _txs, total = finance_service.list_transactions("Mom", "b1")
+    assert total == 1
+    assert receipt.exists()  # receipts stay files
+    counts = importer.state()["families"]["finance"]["counts"]
+    # The file-era migrations give a book its empty rules/recurring/planned files first.
+    assert counts["books"] == 1 and counts["transactions"] == 1 and counts["documents"] >= 2
+
+
 def test_the_first_import_archives_the_brain_and_logs_counts(brain):
     import tarfile
 

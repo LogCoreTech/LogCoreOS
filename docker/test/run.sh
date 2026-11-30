@@ -5,7 +5,7 @@
 #   docker/test/run.sh black --check .
 #   docker/test/run.sh isort --check-only .
 #   docker/test/run.sh pylint --disable=all --enable=E1120,E1121,E1123,E0602 .
-#   LOGCORE_LAYER_DIR=/path/to/layer docker/test/run.sh pytest /layer/modules
+#   LOGCORE_LAYER_DIR=/path/to/layer docker/test/run.sh python -m pytest -p conftest /layer/modules
 #                                              # also mount a private layer at /layer
 # Builds the image on first use (REBUILD=1 to force). Runs as your own uid and
 # writes no bytecode/cache files, so the repo stays clean. Needs no local Python.

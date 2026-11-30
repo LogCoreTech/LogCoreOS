@@ -95,27 +95,10 @@ def contact_photo_path(user_name: str, contact_id: str, ext: str) -> Path:
     return user_path(user_name) / "Contacts" / "photos" / f"{contact_id}.{ext}"
 
 
-def finance_books_path(user_name: str) -> Path:
-    return user_path(user_name) / "Finance" / "books.json"
-
-
-def finance_prefs_path(user_name: str) -> Path:
-    """Per-user UI preferences (currently just last-opened book)
-    — deliberately separate from books.json so a preference write can never
-    collide with a books-registry read-modify-write."""
-    return user_path(user_name) / "Finance" / "prefs.json"
-
-
 def finance_book_dir(user_name: str, book_id: str) -> Path:
+    """A book's folder: only its receipt files live here now (its records are
+    rows in services/store/finance_docs.py since the family rework)."""
     return user_path(user_name) / "Finance" / "books" / book_id
-
-
-def finance_tx_path(user_name: str, book_id: str, year: int) -> Path:
-    return finance_book_dir(user_name, book_id) / f"transactions_{year}.json"
-
-
-def finance_rules_path(user_name: str, book_id: str) -> Path:
-    return finance_book_dir(user_name, book_id) / "rules.json"
 
 
 def simplefin_path(user_name: str) -> Path:

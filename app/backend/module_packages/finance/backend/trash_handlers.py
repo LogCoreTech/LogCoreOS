@@ -71,6 +71,11 @@ def _restore_book(store_user: str, entry: dict) -> dict:
             dest.parent.mkdir(parents=True, exist_ok=True)
             src.rename(dest)
 
+    from services.store import finance_docs
+
+    finance_docs.restore_book(
+        store_user, book["id"], (entry.get("original_location") or {}).get("docs")
+    )
     data = finance_service._load(store_user)
     data.setdefault("books", []).append(book)
     finance_service._save(store_user, data)
@@ -146,16 +151,13 @@ def _restore_receipt(store_user: str, entry: dict) -> dict:
 
 
 def _restore_rule(store_user: str, entry: dict) -> dict:
-    from services.file_service import read_json, write_json
-
     rule = entry["payload"]
     book_id = entry["original_location"]["book_id"]
-    path = finance_service._rules_file(store_user, book_id)
-    data = read_json(path, default={"rules": []})
+    data = finance_service._read_rules(store_user, book_id)
     if any(r.get("id") == rule.get("id") for r in data.get("rules", [])):
         raise ValueError("A rule with this ID already exists — it may have already been restored.")
     data.setdefault("rules", []).append(rule)
-    write_json(path, data)
+    finance_service._write_rules(store_user, book_id, data)
     return rule
 
 

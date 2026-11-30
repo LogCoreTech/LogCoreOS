@@ -21,7 +21,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 from services import finance_service
-from services.file_service import finance_book_dir, read_json, write_json
+from services.store import finance_docs
 
 logger = logging.getLogger("logcore.finance")
 
@@ -44,10 +44,6 @@ def month_end(year: int, month: int) -> str:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _book_file(store_user: str, book_id: str, name: str):
-    return finance_book_dir(store_user, book_id) / name
 
 
 # ---------------------------------------------------------------------------
@@ -89,10 +85,7 @@ def _notify(recipients: list[str], title: str, body: str, book_id: str) -> None:
 
 
 def get_budgets(store_user: str, book_id: str) -> dict:
-    return read_json(
-        _book_file(store_user, book_id, "budgets.json"),
-        default={"budgets": [], "alert_state": {}},
-    )
+    return finance_docs.get(store_user, book_id, "budgets", {"budgets": [], "alert_state": {}})
 
 
 def set_budgets(store_user: str, book: dict, budgets: list[dict]) -> list[dict]:
@@ -113,7 +106,7 @@ def set_budgets(store_user: str, book: dict, budgets: list[dict]) -> list[dict]:
         cleaned.append({"category": category, "monthly_limit_cents": limit})
     data = get_budgets(store_user, book["id"])
     data["budgets"] = cleaned
-    write_json(_book_file(store_user, book["id"], "budgets.json"), data)
+    finance_docs.put(store_user, book["id"], "budgets", data)
     return cleaned
 
 
@@ -185,7 +178,7 @@ def check_budget_alerts(store_user: str, book: dict, month: str) -> None:
             )
         _notify(_alert_recipients(store_user), title, body, book["id"])
     if changed:
-        write_json(_book_file(store_user, book["id"], "budgets.json"), data)
+        finance_docs.put(store_user, book["id"], "budgets", data)
 
 
 def _fmt(cents: int) -> str:
@@ -199,13 +192,11 @@ def _fmt(cents: int) -> str:
 
 
 def list_recurring(store_user: str, book_id: str) -> list[dict]:
-    return read_json(_book_file(store_user, book_id, "recurring.json"), default={"items": []}).get(
-        "items", []
-    )
+    return finance_docs.get(store_user, book_id, "recurring", {"items": []}).get("items", [])
 
 
 def _save_recurring(store_user: str, book_id: str, items: list[dict]) -> None:
-    write_json(_book_file(store_user, book_id, "recurring.json"), {"items": items})
+    finance_docs.put(store_user, book_id, "recurring", {"items": items})
 
 
 def _validate_recurring(book: dict, data: dict, partial: bool = False) -> dict:
@@ -414,13 +405,11 @@ def check_missed_bills(store_user: str, book: dict) -> None:
 
 
 def list_planned(store_user: str, book_id: str) -> list[dict]:
-    return read_json(_book_file(store_user, book_id, "planned.json"), default={"items": []}).get(
-        "items", []
-    )
+    return finance_docs.get(store_user, book_id, "planned", {"items": []}).get("items", [])
 
 
 def _save_planned(store_user: str, book_id: str, items: list[dict]) -> None:
-    write_json(_book_file(store_user, book_id, "planned.json"), {"items": items})
+    finance_docs.put(store_user, book_id, "planned", {"items": items})
 
 
 def add_planned(store_user: str, book: dict, data: dict, created_by: str) -> dict:
