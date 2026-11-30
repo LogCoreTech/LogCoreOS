@@ -29,7 +29,6 @@ export default function Users() {
 
       <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
         <MenuRow icon="➕" label="Add User" subtitle="Create a new account" to="/settings/admin/users/new" />
-        <MenuRow icon="🎭" label="Role Definitions" subtitle="Custom feature roles & module access" to="/settings/admin/users/roles" />
       </div>
 
       <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">

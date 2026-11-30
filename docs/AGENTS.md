@@ -117,7 +117,7 @@ Key files per user:
 
 System files (not user-specific):
 - `brain/_system/auth.json` — user accounts, JWT revocations, runtime settings
-- `brain/_system/features.json` — feature flags + custom role definitions
+- `brain/_system/features.json` — marks a set-up instance (role maps lived here until 2026-11-30)
 - `brain/AGENTS.md`, `brain/SOUL.md`, `brain/USERS.md` — AI system-level context
 - `brain/hosting.json` — runtime hosting config (written by Admin → Hosting; not in git)
 
@@ -152,10 +152,10 @@ LogCoreOS is a home-and-family OS. There used to be two workspaces (`personal`/`
 
 **Shortcuts — mobile bottom bar AND desktop sidebar pinning** (desktop half added 2026-08-18, owner: "i want the ability to pin favorite modules to the side bar on desktop just how mobile has its shortcuts as well"): one shared list drives both surfaces now, not two separate mechanisms. Persisted in `auth.json` as `shortcuts: [...]` (up to 4 module IDs). `getShortcutsForUser(user)` in `constants.js` reads `user.shortcuts` — a pure function, no localStorage — and is the single source both surfaces read from. `pages/settings/Shortcuts.jsx` (its wrapper's `md:hidden` was removed 2026-08-18 — previously the entire settings page silently rendered blank on desktop, not just its intended mobile-only bottom-bar section) shows one panel, saved with `PATCH /auth/me`; `cleanShortcuts(user)` strips any IDs that are disabled on init/sync so slots are genuinely empty rather than hidden. **Desktop pinning**: `Layout.jsx`'s desktop `<aside>` renders a "Pinned" nav section (gated `!collapsed && shortcutModules.length > 0`, above the main module list, `border-b` divider) reusing the already-computed `shortcutModules` — no new data fetching, no new endpoint, no new stored field. Mobile keeps its own existing bottom-bar consumer of the same list, unchanged. Same underlying settings row now controls both — there's no separate "desktop pins" list to configure.
 
-### Feature Roles
-Feature roles (custom, e.g. `cleaner`, `nanny`) control which modules are visible per user. Separate from auth roles (`admin`, `member`, `guest`). Stored in `brain/_system/features.json`. `guest` is the default for new users. `member` is the internal fallback. Both are protected built-in roles.
+### Family Roles
+Three fixed roles since 2026-11-30 (`services/features_service.py`): `member` (shown as **Parent**, every module), `kid` (everything except `finance`, `contacts`, `homes`, `home_assistant`), `guest` (only `dashboard`, `tasks`, `calendar`, `household`). Stored per user as `feature_role`; an unknown or missing value means Parent. Separate from the account type (`role`: `admin` / `member` / `guest`). There are no custom roles and no role maps in `features.json` any more (the file only marks a set-up instance).
 
-`get_effective_disabled(feature_role, user_disabled_modules)` in `services/features_service.py` resolves the union of role-level disables, per-user disables, and modules that aren't installed.
+Per account, an admin can switch modules off (`disabled_modules`) or on over the role default (`enabled_modules`). `get_effective_disabled(feature_role, user_disabled_modules, user_name=..., enabled_modules=...)` resolves: role defaults, minus the account's enabled list, plus its disabled list, plus modules that aren't installed, plus private-layer modules limited to other people.
 
 ### Web Push
 Push notifications use the Web Push API with VAPID keypair stored in `brain/_system/vapid_keys.json` (auto-generated on first startup). Subscriptions are stored per-user in the Brain. `push_service.py` handles subscription management and delivery. `suggestions_service.notify_user()`/`_deliver()` call `send_push()` for every notification type whenever the recipient has at least one device subscription — **this is a fully implemented RFC 8291/8292 Web Push send, not a stub**; don't mistake "push isn't arriving on a device" for "push isn't built," diagnose delivery instead. ntfy was removed entirely 2026-09-06 (Web Push is now the sole push channel — see `docs/MEMORY.md`'s 2026-09-06 entry); a user with no push subscription on any device gets no push delivery, only in-app/chat. **`VAPID_SUBJECT`** (`config.py`) previously defaulted to the placeholder `"logcore@localhost"` and was never exposed in `docker/.env.example` — some push services (Apple's included) can reject a send whose VAPID `sub` claim isn't a real `mailto:`/`https:` URI. Fixed 2026-08-15: `.env.example` documents it, `_build_vapid_jwt` only prepends `mailto:` if the configured value isn't already a URI, and `POST /push/test` returns a distinguishable `400` (no subscription on file) vs `502` (subscription exists, send failed) instead of a collapsed generic error.
@@ -565,7 +565,7 @@ See `agent/README.md` for the full in-app agent architecture and tool registry.
 | **Brain** | The user's data directory (`brain/USERS/{name}/`) — Markdown + JSON files. No database. The filesystem IS the database. |
 | **space** | There is one data space per person: `brain/USERS/{name}/` (`user_path()`). The old personal/business workspaces were removed 2026-11-15 — see "One space" above. |
 | **module** | A named feature area (e.g. `tasks`, `chat`, `home_assistant`). Each maps to a frontend page and a backend router. Can be enabled/disabled per user. |
-| **feature role** | A custom role (e.g. `cleaner`, `nanny`) that controls which modules are visible. Separate from auth role (`admin` / `member` / `guest`). Stored in `brain/_system/features.json`. |
+| **feature role** | The family role (`member` = Parent, `kid`, `guest`) that sets which modules a person can use by default; per-account switches go on top. Separate from auth role (`admin` / `member` / `guest`). Stored in `brain/_system/features.json`. |
 | **pool** | A shared store for the household: `_household`, a pseudo-user directory in `brain/USERS/`. |
 | **pseudo-user** | A `brain/USERS/` directory that isn't a real user account — used for the shared pool (`_household`) and the `_template` directory. |
 | **JTI** | JWT ID — a unique identifier on each token. Revoked JTIs are blacklisted in `auth.json` so logout is immediate and stateless JWTs can be invalidated. |

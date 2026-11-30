@@ -181,7 +181,9 @@ export const admin = {
   updateModules:          (userId, disabledModules)          => patch(`/auth/users/${userId}/modules`, { disabled_modules: disabledModules }),
   updatePoolEdit:         (userId, poolEdit)                 => patch(`/auth/admin/users/${userId}/pool-edit`, { pool_edit: poolEdit }),
   updateUser:        (userId, data)              => patch(`/auth/users/${userId}`, data),
-  updateUserModules: (userId, disabledModules)   => patch(`/auth/users/${userId}/modules`, { disabled_modules: disabledModules }),
+  // Per-account changes on top of the family role: modules switched off, and
+  // modules switched on over the role's default.
+  updateUserModules: (userId, disabledModules, enabledModules = []) => patch(`/auth/users/${userId}/modules`, { disabled_modules: disabledModules, enabled_modules: enabledModules }),
   updateRole:        (userId, role)              => patch(`/auth/users/${userId}/role`, { role }),
   getAuditLog:       (limit = 100)                => get(`/auth/admin/audit-log?limit=${limit}`),
   // MCP keys (admin side) — an MCP key is never returned to the admin at all;
@@ -271,10 +273,6 @@ export const suggestions = {
 
 export const features = {
   get:         ()                     => get('/auth/admin/features'),
-  createRole:  (name, modules)        => post('/auth/admin/features/roles', { name, modules }),
-  updateRole:  (name, modules)        => patch(`/auth/admin/features/roles/${name}`, { modules }),
-  deleteRole:  (name)                 => del(`/auth/admin/features/roles/${name}`),
-  roleUsers:   (name)                 => get(`/auth/admin/features/roles/${name}/users`),
   setUserRole: (userId, feature_role) => patch(`/auth/admin/features/users/${userId}/role`, { feature_role }),
 }
 

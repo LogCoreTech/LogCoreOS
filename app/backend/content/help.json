@@ -115,7 +115,7 @@
       "blurb": "Admin-only controls for the whole instance: users, roles, and MCP access. Reached from Settings → Admin Settings, not a separate menu item.",
       "howto": [
         "Open Settings → Admin Settings → Users & Roles to add users, set role (admin/member), and per-user module access — tap a user for their own page.",
-        "Create feature roles (e.g. cleaner, crew) from Users & Roles → Role Definitions to control which modules groups of users can see.",
+        "Give each person a family role from Users & Roles: a Parent can use everything, a Kid everything except money, contacts, homes and smart-home control, a Guest only tasks, calendar and family items. Then switch single modules on or off for that one account if you need to.",
         "Configure the AI provider and web search from Admin Settings → AI — AI Usage & Limits (instance totals + per-user daily/weekly/monthly caps) is on the same page.",
         "Configure hosting and Home Assistant from Admin Settings → Hosting; bank connections live on the Household page.",
         "Grant \"Can manage\" on the Household pool from a user's own page in Users & Roles.",
@@ -167,7 +167,7 @@
     },
     {
       "q": "Why can't I see a module another user has?",
-      "a": "Modules can be turned on or off per user and per feature role by an admin."
+      "a": "Each person has a family role (Parent, Kid or Guest) that sets what they can use, and an admin can switch single modules on or off for one account."
     },
     {
       "q": "How does task priority scoring work?",

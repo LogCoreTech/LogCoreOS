@@ -87,6 +87,7 @@ def register(
         user.get("feature_role", "member"),
         user.get("disabled_modules", []),
         user_name=user.get("name"),
+        enabled_modules=user.get("enabled_modules"),
     )
     return {
         "id": user["id"],
@@ -111,6 +112,7 @@ def _login_response(user: dict) -> dict:
         user.get("feature_role", "member"),
         user.get("disabled_modules", []),
         user_name=user.get("name"),
+        enabled_modules=user.get("enabled_modules"),
     )
     return {
         "id": user["id"],

@@ -107,6 +107,7 @@ def render_block(
             owner_user.get("feature_role", "member"),
             owner_user.get("disabled_modules", []),
             user_name=owner_user.get("name"),
+            enabled_modules=owner_user.get("enabled_modules"),
         )
         if spec.module in owner_disabled:
             return BlockRenderResult(ok=False, locked_reason="module_disabled")

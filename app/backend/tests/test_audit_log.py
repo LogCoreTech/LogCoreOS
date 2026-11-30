@@ -78,7 +78,10 @@ def test_update_user_modules_writes_an_audit_entry(brain):
     entries = audit_log.list_entries()
     assert entries[0]["action"] == "user.modules_change"
     assert entries[0]["target"] == "Bob"
-    assert entries[0]["details"] == {"from": [], "to": ["finance"]}
+    assert entries[0]["details"] == {
+        "from": {"off": [], "on": []},
+        "to": {"off": ["finance"], "on": []},
+    }
 
 
 def test_mod_store_install_writes_an_audit_entry(brain):

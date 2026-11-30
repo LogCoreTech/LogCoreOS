@@ -1140,6 +1140,84 @@ def m038_remove_assets(brain: Path) -> None:
         stale_index.unlink()  # a rebuildable cache nothing reads any more
 
 
+def m039_fixed_family_roles(brain: Path) -> None:
+    """Custom feature roles are gone: three fixed roles (member = Parent, kid,
+    guest) plus per-account switches. Nobody's access changes here.
+
+    For each account this works out what it could use under the old role map
+    (features.json) and stores the difference from its new role's defaults as
+    `disabled_modules` (off) and `enabled_modules` (on). member and guest keep
+    their role; an account on a custom role moves to whichever fixed role is
+    closest to what it had. An account with no stored role was being treated
+    as a member, so that is now written down. The role maps are then dropped
+    from features.json (the file stays: its existence marks a set-up instance).
+
+    Not changed: items shared with `role:<custom name>` — nobody has that role
+    any more, so those shares stop applying until re-shared with people."""
+    from module_registry import discover_manifests
+    from services.features_service import ROLE_IDS, role_default_disabled
+
+    features_file = brain / "_system" / "features.json"
+    features = read_json(features_file, default={}) if features_file.exists() else {}
+    if features.get("roles_version", 0) >= 2:
+        return  # set up on (or already moved to) fixed roles
+    old_roles = features.get("roles") if isinstance(features.get("roles"), dict) else {}
+
+    manifests, _errors = discover_manifests()
+    universe = set(manifests)
+    for role_map in old_roles.values():
+        if isinstance(role_map, dict):
+            universe |= set(role_map)
+
+    def _old_role_disabled(role: str) -> set[str]:
+        role_map = old_roles.get(role)
+        if not isinstance(role_map, dict):
+            role_map = old_roles.get("member")
+        if not isinstance(role_map, dict):
+            # No stored map at all: the built-in defaults of the time.
+            return {"finance", "contacts"} if role == "guest" else set()
+        return {m for m, on in role_map.items() if not on}
+
+    auth_file = brain / "_system" / "auth.json"
+    if auth_file.exists():
+        data = read_json(auth_file, default={"users": []})
+        changed = False
+        for user in data.get("users", []):
+            stored = (user.get("feature_role") or "member").strip().lower()
+            old_role_off = _old_role_disabled(stored)
+            own_off = user.get("disabled_modules")
+            own_off = set(own_off) if isinstance(own_off, list) else set()
+            old_off = old_role_off | own_off
+
+            if stored in ROLE_IDS:
+                new_role = stored
+            else:  # a custom role: the closest fixed one, judged on the
+                # modules its old map actually spoke about
+                role_map = old_roles.get(stored)
+                scope = set(role_map) if isinstance(role_map, dict) else universe
+                new_role = min(
+                    ROLE_IDS,
+                    key=lambda r: len(role_default_disabled(r, scope) ^ (old_role_off & scope)),
+                )
+            new_default_off = role_default_disabled(new_role, universe)
+            updates = {
+                "feature_role": new_role,
+                "disabled_modules": sorted(old_off - new_default_off),
+                "enabled_modules": sorted(new_default_off - old_off),
+            }
+            for key, value in updates.items():
+                if user.get(key) != value:
+                    user[key] = value
+                    changed = True
+        if changed:
+            write_json(auth_file, data)
+
+    if features_file.exists():
+        features.pop("roles", None)
+        features["roles_version"] = 2
+        write_json(features_file, features)
+
+
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m001_task_type_field", m001_task_type_field),
     ("m002_task_notes_field", m002_task_notes_field),
@@ -1161,6 +1239,7 @@ MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m036_family_only_notice", m036_family_only_notice),
     ("m037_remove_automations", m037_remove_automations),
     ("m038_remove_assets", m038_remove_assets),
+    ("m039_fixed_family_roles", m039_fixed_family_roles),
 ]
 
 # ── Runner ─────────────────────────────────────────────────────────────────────

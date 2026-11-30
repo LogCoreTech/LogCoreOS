@@ -8,7 +8,8 @@ const BLANK_NEW_USER = { email: '', name: '', password: '', role: 'member', feat
 
 export default function NewUser() {
   const navigate = useNavigate()
-  const [roles, setRoles] = useState(['member', 'guest'])
+  const [roles, setRoles] = useState(['member', 'kid', 'guest'])
+  const [roleLabels, setRoleLabels] = useState({ member: 'Parent', kid: 'Kid', guest: 'Guest' })
   const [newUser, setNewUser] = useState(BLANK_NEW_USER)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
@@ -17,7 +18,10 @@ export default function NewUser() {
   const [selectedContact, setSelectedContact] = useState(null)
 
   useEffect(() => {
-    featuresApi.get().then(fd => setRoles(Object.keys(fd.roles || { member: {} }))).catch(() => {})
+    featuresApi.get().then(fd => {
+      setRoles(Object.keys(fd.roles || { member: {} }))
+      if (fd.labels) setRoleLabels(fd.labels)
+    }).catch(() => {})
     contactsApi.availableForLinking().then(setAvailableContacts).catch(() => {})
   }, [])
 
@@ -63,29 +67,29 @@ export default function NewUser() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Role</label>
+            <label className="block text-xs font-medium mb-1">Account type</label>
             <select
               value={newUser.role}
               onChange={e => setNewUser(u => ({ ...u, role: e.target.value }))}
               className="input text-sm"
             >
-              <option value="admin">admin</option>
-              <option value="member">member</option>
-              <option value="guest">guest</option>
+              <option value="admin">Admin (manages accounts and settings)</option>
+              <option value="member">Standard</option>
+              <option value="guest">Guest</option>
             </select>
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium mb-1">Feature Access Role</label>
+          <label className="block text-xs font-medium mb-1">Family Role</label>
           <select
             value={newUser.feature_role || 'guest'}
             onChange={e => setNewUser(u => ({ ...u, feature_role: e.target.value }))}
             className="input text-sm"
           >
-            {roles.map(r => <option key={r} value={r}>{r}</option>)}
+            {roles.map(r => <option key={r} value={r}>{roleLabels[r] || r}</option>)}
           </select>
-          <p className="text-xs text-charcoal-400 mt-1">Controls which app features this user can see.</p>
+          <p className="text-xs text-charcoal-400 mt-1">A Parent can use everything, a Kid everything except money, contacts, homes and smart-home control, a Guest only tasks, calendar and family items. You can fine-tune it after creating the account.</p>
         </div>
 
         <div>

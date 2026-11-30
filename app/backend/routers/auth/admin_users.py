@@ -65,9 +65,14 @@ def update_user_role_legacy(
 
 
 class ModuleAccessRequest(BaseModel):
-    disabled_modules: list[str]
+    """Per-account changes on top of the family role: modules switched off
+    for this person, and modules switched on even though their role's default
+    is off."""
 
-    @field_validator("disabled_modules")
+    disabled_modules: list[str]
+    enabled_modules: list[str] = []
+
+    @field_validator("disabled_modules", "enabled_modules")
     @classmethod
     def validate_module_ids(cls, v: list[str]) -> list[str]:
         # Computed fresh, not cached at import time — must reflect live
@@ -93,14 +98,30 @@ def update_user_modules(
     target = auth_service.get_user_by_id(user_id)
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
-    user = auth_service.update_user(user_id, {"disabled_modules": req.disabled_modules})
+    both = sorted(set(req.disabled_modules) & set(req.enabled_modules))
+    if both:
+        raise HTTPException(status_code=400, detail=f"A module can't be both on and off: {both}")
+    auth_service.update_user(
+        user_id,
+        {"disabled_modules": req.disabled_modules, "enabled_modules": req.enabled_modules},
+    )
     audit_log.record(
         current_user,
         "user.modules_change",
         target["name"],
-        {"from": target.get("disabled_modules", []), "to": req.disabled_modules},
+        {
+            "from": {
+                "off": target.get("disabled_modules", []),
+                "on": target.get("enabled_modules", []),
+            },
+            "to": {"off": req.disabled_modules, "on": req.enabled_modules},
+        },
     )
-    return {"ok": True, "disabled_modules": req.disabled_modules}
+    return {
+        "ok": True,
+        "disabled_modules": req.disabled_modules,
+        "enabled_modules": req.enabled_modules,
+    }
 
 
 _VALID_POOLS = {"household"}
@@ -220,12 +241,12 @@ def admin_create_user(
                 exc_info=True,
             )
 
-    updates: dict = {}
-    feature_role = (req.feature_role or "").strip().lower()
-    if feature_role and feature_role != "guest":
-        updates["feature_role"] = feature_role
-    if updates:
-        auth_service.update_user(user["id"], updates)
+    # Always stored: an account with no stored family role is treated as a
+    # Parent, so skipping the write for "guest" (as this did until 2026-11-30)
+    # quietly gave every new guest full access.
+    from services.features_service import normalize_role
+
+    auth_service.update_user(user["id"], {"feature_role": normalize_role(req.feature_role)})
     return {k: v for k, v in user.items() if k in {"id", "email", "name", "role", "created_at"}}
 
 
@@ -237,6 +258,7 @@ _ADMIN_USER_FIELDS = {
     "created_at",
     "feature_role",
     "disabled_modules",
+    "enabled_modules",
     "pool_edit",
     "timezone",
     "totp_enabled",

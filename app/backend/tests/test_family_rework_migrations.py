@@ -229,3 +229,98 @@ def test_m038_tidies_asset_references_and_keeps_asset_data(brain):
 
     m038_remove_assets(brain)  # running again changes nothing
     assert [b["id"] for b in read_json(dash)["dashboards"][0]["blocks"]] == ["a", "e", "g", "h"]
+
+
+def test_m039_keeps_everyones_access_the_same(brain):
+    """Old role maps -> fixed roles + per-account switches, with the same
+    effective access before and after for every account."""
+    from migrations.runner import m039_fixed_family_roles
+    from services import features_service
+
+    for module_id in ("finance", "contacts", "notes", "journal", "calendar", "household", "goals"):
+        mod_store_service.mark_installed(module_id, by="test")
+    all_ids = set(features_service.all_module_ids())
+
+    system = brain / "_system"
+    old_roles = {
+        "member": {m: True for m in all_ids} | {"journal": False},  # an admin switched one off
+        "guest": {m: True for m in all_ids} | {"finance": False, "contacts": False},
+        "cleaner": {
+            m: m in ("dashboard", "tasks", "calendar", "household", "notes") for m in all_ids
+        },
+        "teen": {m: m not in ("finance", "contacts") for m in all_ids},
+    }
+    write_json(system / "features.json", {"roles": old_roles})
+    users = [
+        {"id": "1", "name": "Mom", "feature_role": "member"},
+        {"id": "2", "name": "Dad"},  # no stored role: was treated as member
+        {"id": "3", "name": "Gran", "feature_role": "guest", "disabled_modules": ["goals"]},
+        {"id": "4", "name": "Cleaner", "feature_role": "cleaner"},
+        {"id": "5", "name": "Teen", "feature_role": "teen"},
+    ]
+    write_json(system / "auth.json", {"users": users})
+
+    def old_effective(user):
+        role_map = old_roles.get(user.get("feature_role") or "member") or old_roles["member"]
+        return {m for m, on in role_map.items() if not on} | set(user.get("disabled_modules") or [])
+
+    before = {u["name"]: old_effective(u) & all_ids for u in users}
+
+    m039_fixed_family_roles(brain)
+
+    after_users = {u["name"]: u for u in read_json(system / "auth.json")["users"]}
+    for name, user in after_users.items():
+        effective = set(
+            features_service.get_effective_disabled(
+                user["feature_role"],
+                user["disabled_modules"],
+                user_name=name,
+                enabled_modules=user["enabled_modules"],
+            )
+        )
+        assert effective & all_ids == before[name], name
+
+    assert after_users["Mom"]["feature_role"] == "member"
+    assert after_users["Dad"]["feature_role"] == "member"
+    assert after_users["Gran"]["feature_role"] == "guest"
+    assert after_users["Cleaner"]["feature_role"] == "guest"  # closest fixed role
+    assert after_users["Teen"]["feature_role"] == "kid"
+
+    features = read_json(system / "features.json")
+    assert "roles" not in features and features["roles_version"] == 2
+
+    snapshot = read_json(system / "auth.json")
+    m039_fixed_family_roles(brain)  # second run changes nothing
+    assert read_json(system / "auth.json") == snapshot
+
+
+def test_role_defaults_and_per_account_switches(brain):
+    from services import features_service
+
+    for module_id in ("finance", "contacts", "notes", "calendar", "household"):
+        mod_store_service.mark_installed(module_id, by="test")
+
+    parent = set(features_service.get_effective_disabled("member", [], user_name="A"))
+    kid = set(features_service.get_effective_disabled("kid", [], user_name="A"))
+    guest = set(features_service.get_effective_disabled("guest", [], user_name="A"))
+    assert not ({"finance", "contacts", "notes", "tasks"} & parent)
+    assert {"finance", "contacts"} <= kid and not ({"notes", "tasks", "calendar"} & kid)
+    assert {"finance", "contacts", "notes", "chat"} <= guest
+    assert not ({"tasks", "calendar", "household", "dashboard"} & guest)
+
+    # Switch one on for a kid, one off for a parent.
+    kid_plus = features_service.get_effective_disabled(
+        "kid", [], user_name="A", enabled_modules=["finance"]
+    )
+    assert "finance" not in kid_plus and "contacts" in kid_plus
+    assert "notes" in features_service.get_effective_disabled("member", ["notes"], user_name="A")
+
+    # Unknown / old custom role ids and "parent" all mean Parent.
+    assert features_service.normalize_role("cleaner") == "member"
+    assert features_service.normalize_role("Parent") == "member"
+    assert features_service.normalize_role(None) == "member"
+    assert features_service.load_features()["labels"] == {
+        "member": "Parent",
+        "kid": "Kid",
+        "guest": "Guest",
+    }

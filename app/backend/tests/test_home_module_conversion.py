@@ -83,13 +83,27 @@ def test_m017_renames_features_role_map_key(brain):
             "roles": {"member": {"home": True}, "cleaner": {"home": False}},
         },
     )
+    write_json(
+        brain / "_system" / "auth.json",
+        {"users": [{"id": "u1", "name": "Casey", "email": "c@x.com", "feature_role": "cleaner"}]},
+    )
 
     run_pending(brain)
 
-    data = read_json(brain / "_system" / "features.json")
-    assert data["roles"]["cleaner"]["home_assistant"] is False
-    assert "home" not in data["roles"]["cleaner"]
-    assert "home" not in data["roles"]["member"]
+    # The role maps themselves are gone since the fixed-roles migration (m039,
+    # later in the same chain) — the renamed opt-out survives on the account.
+    from services.features_service import get_effective_disabled
+
+    casey = read_json(brain / "_system" / "auth.json")["users"][0]
+    effective = get_effective_disabled(
+        casey["feature_role"],
+        casey["disabled_modules"],
+        user_name="Casey",
+        enabled_modules=casey["enabled_modules"],
+    )
+    assert "home_assistant" in effective
+    assert "home" not in casey["disabled_modules"]
+    assert "roles" not in read_json(brain / "_system" / "features.json")
 
 
 def test_m017_renames_per_user_disabled_modules_list(brain):
@@ -112,7 +126,7 @@ def test_m017_renames_per_user_disabled_modules_list(brain):
     run_pending(brain)
 
     data = read_json(brain / "_system" / "auth.json")
-    assert data["users"][0]["disabled_modules"] == ["home_assistant", "chat"]
+    assert sorted(data["users"][0]["disabled_modules"]) == ["chat", "home_assistant"]
 
 
 def test_m017_renames_per_user_disabled_modules_workspace_dict(brain):

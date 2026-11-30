@@ -19,7 +19,6 @@ import AdminUsers from './pages/settings/admin/Users'
 import AdminNewUser from './pages/settings/admin/NewUser'
 import AdminUserDetail from './pages/settings/admin/UserDetail'
 import AdminUserDeletionReview from './pages/settings/admin/UserDeletionReview'
-import AdminRoleDefinitions from './pages/settings/admin/RoleDefinitions'
 import AdminAi from './pages/settings/admin/Ai'
 import AdminGeneral from './pages/settings/admin/General'
 import AdminHousehold from './pages/settings/admin/Household'
@@ -115,7 +114,6 @@ export default function App() {
                 <Route path="/settings/admin" element={<AdminOnly><AdminMenu /></AdminOnly>} />
                 <Route path="/settings/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
                 <Route path="/settings/admin/users/new" element={<AdminOnly><AdminNewUser /></AdminOnly>} />
-                <Route path="/settings/admin/users/roles" element={<AdminOnly><AdminRoleDefinitions /></AdminOnly>} />
                 <Route path="/settings/admin/users/:userId" element={<AdminOnly><AdminUserDetail /></AdminOnly>} />
                 <Route path="/settings/admin/users/:userId/delete" element={<AdminOnly><AdminUserDeletionReview /></AdminOnly>} />
                 <Route path="/settings/admin/ai" element={<AdminOnly><AdminAi /></AdminOnly>} />

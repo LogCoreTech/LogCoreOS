@@ -24,7 +24,9 @@ export default function UserDetail() {
   const isSelf = userId === currentUser?.id
 
   const [target, setTarget] = useState(null)
-  const [roles, setRoles] = useState(['member', 'guest'])
+  // Family roles: { member: {moduleId: on?}, kid: {...}, guest: {...} } + labels
+  const [roleDefaults, setRoleDefaults] = useState({ member: {}, kid: {}, guest: {} })
+  const [roleLabels, setRoleLabels] = useState({ member: 'Parent', kid: 'Kid', guest: 'Guest' })
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState(null)
 
@@ -34,10 +36,12 @@ export default function UserDetail() {
   const [poolEdit, setPoolEdit] = useState([])
   const [poolSaving, setPoolSaving] = useState(false)
 
-  const [featureRole, setFeatureRole] = useState('guest')
+  const [featureRole, setFeatureRole] = useState('member')
   const [fRoleSaving, setFRoleSaving] = useState(false)
 
-  const [moduleOverrides, setModuleOverrides] = useState([])
+  // What this person can use, per module id (true = on). Saved as the
+  // difference from their role's defaults.
+  const [moduleAccess, setModuleAccess] = useState({})
   const [moduleSaving, setModuleSaving] = useState(false)
 
   // Bank connection
@@ -69,15 +73,27 @@ export default function UserDetail() {
     const list = d.users || d
     const found = list.find(u => u.id === userId)
     setTarget(found || null)
-    setRoles(Object.keys(fd.roles || { member: {} }))
+    const defaults = fd.roles || { member: {} }
+    setRoleDefaults(defaults)
+    if (fd.labels) setRoleLabels(fd.labels)
     if (found) {
       setRole(found.role)
       setPoolEdit(found.pool_edit || [])
-      setFeatureRole(found.feature_role || 'guest')
+      // An account with no stored family role is treated as a Parent.
+      const fRole = defaults[found.feature_role] ? found.feature_role : 'member'
+      setFeatureRole(fRole)
       // A flat list; users saved before the Business workspace was removed
       // hold {personal, business} — only the personal list applies now.
       const raw = found.disabled_modules
-      setModuleOverrides(Array.isArray(raw) ? raw : raw?.personal || [])
+      const off = Array.isArray(raw) ? raw : raw?.personal || []
+      const on = Array.isArray(found.enabled_modules) ? found.enabled_modules : []
+      const roleMap = defaults[fRole] || {}
+      const access = {}
+      for (const mod of ALL_MODULES) {
+        const byRole = roleMap[mod.id] !== false
+        access[mod.id] = on.includes(mod.id) || (byRole && !off.includes(mod.id))
+      }
+      setModuleAccess(access)
     }
     setBankRow((Array.isArray(sfRows) ? sfRows : []).find(r => r.user_id === userId) || null)
   }
@@ -94,7 +110,7 @@ export default function UserDetail() {
     try {
       const updated = await adminApi.updateUserRole(userId, role)
       setTarget(t => ({ ...t, role: updated.role }))
-      flash(true, `Role updated to ${updated.role}.`)
+      flash(true, 'Account type updated.')
     } catch (err) {
       flash(false, err.message || 'Failed to update role')
     } finally {
@@ -122,23 +138,29 @@ export default function UserDetail() {
     setFRoleSaving(true)
     try {
       await featuresApi.setUserRole(userId, featureRole)
-      setTarget(t => ({ ...t, feature_role: featureRole }))
-      flash(true, 'Feature role updated.')
+      await load()
+      flash(true, 'Family role updated.')
     } catch (err) {
-      flash(false, err.message || 'Failed to update feature role')
+      flash(false, err.message || 'Failed to update family role')
     } finally {
       setFRoleSaving(false)
     }
   }
 
   function toggleModule(modId) {
-    setModuleOverrides(prev => (prev.includes(modId) ? prev.filter(id => id !== modId) : [...prev, modId]))
+    setModuleAccess(prev => ({ ...prev, [modId]: !prev[modId] }))
   }
+
+  // The saved family role's default for one module (not the unsaved picker value).
+  const savedRoleMap = roleDefaults[roleDefaults[target?.feature_role] ? target.feature_role : 'member'] || {}
+  const roleAllows = modId => savedRoleMap[modId] !== false
 
   async function saveModules() {
     setModuleSaving(true)
     try {
-      await adminApi.updateUserModules(userId, moduleOverrides)
+      const off = ALL_MODULES.filter(m => roleAllows(m.id) && !moduleAccess[m.id]).map(m => m.id)
+      const on = ALL_MODULES.filter(m => !roleAllows(m.id) && moduleAccess[m.id]).map(m => m.id)
+      await adminApi.updateUserModules(userId, off, on)
       flash(true, 'Module access saved.')
     } catch (err) {
       flash(false, err.message || 'Failed to save module access')
@@ -282,9 +304,9 @@ export default function UserDetail() {
         <p className={`text-sm ${msg.ok ? 'text-green-600 dark:text-green-400' : 'text-red-500'}`}>{msg.text}</p>
       )}
 
-      {/* Role */}
+      {/* Account type (admin or not) — separate from the family role below */}
       <div className="card p-5">
-        <h2 className="font-semibold mb-3">Role</h2>
+        <h2 className="font-semibold mb-3">Account Type</h2>
         <div className="flex items-center gap-2">
           <select
             value={role}
@@ -292,9 +314,9 @@ export default function UserDetail() {
             onChange={e => setRole(e.target.value)}
             className="input text-sm flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <option value="admin">admin</option>
-            <option value="member">member</option>
-            <option value="guest">guest</option>
+            <option value="admin">Admin (manages accounts and settings)</option>
+            <option value="member">Standard</option>
+            <option value="guest">Guest</option>
           </select>
           <button
             onClick={saveRole}
@@ -304,7 +326,7 @@ export default function UserDetail() {
             {roleSaving ? '…' : 'Save'}
           </button>
         </div>
-        {isSelf && <p className="text-xs text-charcoal-400 mt-2">You cannot change your own role.</p>}
+        {isSelf && <p className="text-xs text-charcoal-400 mt-2">You cannot change your own account type.</p>}
       </div>
 
       {target.role !== 'admin' && (
@@ -326,34 +348,40 @@ export default function UserDetail() {
             </button>
           </div>
 
-          {/* Feature role */}
+          {/* Family role */}
           <div className="card p-5">
-            <h2 className="font-semibold mb-1">Feature Role</h2>
+            <h2 className="font-semibold mb-1">Family Role</h2>
             <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
-              Controls which modules this user can see. Edit role definitions from the Users &amp;
-              Roles list.
+              Sets what this person can use by default. A Parent gets everything, a Kid everything
+              except money, contacts, homes and smart-home control, and a Guest only the home
+              screen, tasks, calendar and family items. Fine-tune it for this account below.
             </p>
             <div className="flex items-center gap-2">
               <select value={featureRole} onChange={e => setFeatureRole(e.target.value)} className="input text-sm flex-1">
-                {roles.map(r => <option key={r} value={r}>{r}</option>)}
+                {Object.keys(roleDefaults).map(r => <option key={r} value={r}>{roleLabels[r] || r}</option>)}
               </select>
-              <button onClick={saveFeatureRole} disabled={featureRole === (target.feature_role || 'guest') || fRoleSaving} className="btn-primary text-sm px-3 py-1.5 disabled:opacity-30">
+              <button onClick={saveFeatureRole} disabled={featureRole === (roleDefaults[target.feature_role] ? target.feature_role : 'member') || fRoleSaving} className="btn-primary text-sm px-3 py-1.5 disabled:opacity-30">
                 {fRoleSaving ? '…' : 'Save'}
               </button>
             </div>
           </div>
 
-          {/* Module overrides */}
+          {/* Per-account access on top of the family role */}
           <div className="card p-5">
-            <h2 className="font-semibold mb-3">Module Restrictions</h2>
+            <h2 className="font-semibold mb-1">What They Can Use</h2>
+            <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
+              Starts from the {roleLabels[roleDefaults[target.feature_role] ? target.feature_role : 'member']} defaults. Changes here apply to this account only.
+            </p>
             <div className="space-y-1 mb-3">
               {ALL_MODULES.map(mod => {
-                const disabled = moduleOverrides.includes(mod.id)
+                const on = !!moduleAccess[mod.id]
+                const changed = on !== roleAllows(mod.id)
                 return (
                   <label key={mod.id} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800 cursor-pointer">
-                    <input type="checkbox" checked={!disabled} onChange={() => toggleModule(mod.id)} className="accent-orange-500 w-4 h-4" />
+                    <input type="checkbox" checked={on} onChange={() => toggleModule(mod.id)} className="accent-orange-500 w-4 h-4" />
                     <span className="text-sm leading-none">{mod.icon}</span>
-                    <span className="text-sm">{mod.label}</span>
+                    <span className="text-sm flex-1">{mod.label}</span>
+                    {changed && <span className="text-xs text-orange-600 dark:text-orange-400">{on ? 'added' : 'removed'}</span>}
                   </label>
                 )
               })}

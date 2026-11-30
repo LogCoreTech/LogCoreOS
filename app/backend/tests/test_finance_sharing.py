@@ -16,7 +16,7 @@ def users(brain, monkeypatch):
         {
             "name": "Worker",
             "role": "member",
-            "feature_role": "crew",
+            "feature_role": "kid",
         },
         {"name": "Spouse", "role": "member"},
     ]
@@ -107,7 +107,7 @@ def test_hidden_from_beats_shares_and_roles(brain, book, checking):
     _share(book["id"], [{"target": "household", "access": "read"}], hidden=["Spouse"])
     fin.respond_share("Spouse", "Owner", book["id"], accept=True)
     assert fin.find_book("Spouse", "member", False, book["id"]) is None
-    # role: hide keeps future crew out
+    # role: hide keeps future kids out
     with pytest.raises(ValueError):
         _share(book["id"], None, hidden=["role:doesnotexist"])
 
@@ -151,24 +151,19 @@ def test_account_override_beats_book_share(brain, book, checking):
 
 
 def test_caps_union_across_same_rung(brain, book, checking):
-    from services.features_service import load_features, save_features
-
-    features = load_features()
-    features["roles"]["crew"] = {m: True for m in ("dashboard", "finance")}
-    save_features(features)
     _share(
         book["id"],
         [
             {"target": "household", "access": "contribute", "caps": {"add": ["expense"]}},
             {
-                "target": "role:crew",
+                "target": "role:kid",
                 "access": "contribute",
                 "caps": {"add": ["income"], "see_balances": True},
             },
         ],
     )
     fin.respond_share("Worker", "Owner", book["id"], accept=True)
-    access, caps = _access("Worker", book["id"], role="crew")
+    access, caps = _access("Worker", book["id"], role="kid")
     assert access == "contribute"
     assert caps["add"] == ["expense", "income"]  # union
     assert caps["see_balances"] is True
@@ -210,13 +205,8 @@ def test_pool_contributors_no_handshake_and_admin_never_restricted(brain):
 
 def test_pool_hidden_from_role(brain):
     pool_book = fin.create_book("_household", name="House", created_by="Owner")
-    from services.features_service import load_features, save_features
-
-    features = load_features()
-    features["roles"]["crew"] = {m: True for m in ("dashboard", "finance")}
-    save_features(features)
-    fin.update_access("_household", pool_book["id"], hidden_from=["role:crew"])
-    assert _access("Worker", pool_book["id"], role="crew")[0] is None
+    fin.update_access("_household", pool_book["id"], hidden_from=["role:kid"])
+    assert _access("Worker", pool_book["id"], role="kid")[0] is None
     assert _access("Spouse", pool_book["id"])[0] == "read"
 
 

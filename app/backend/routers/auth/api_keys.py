@@ -144,6 +144,7 @@ def admin_list_api_keys(
                         full.get("feature_role", "member"),
                         full.get("disabled_modules", []),
                         user_name=full.get("name"),
+                        enabled_modules=full.get("enabled_modules"),
                     ),
                 }
             )

@@ -7,7 +7,7 @@ export default function AdminMenu() {
       <SettingsPageHeader title="Admin Settings" backTo="/settings" backLabel="Settings" />
 
       <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
-        <MenuRow icon="👥" label="Users & Roles" subtitle="Accounts, access, and feature roles" to="/settings/admin/users" />
+        <MenuRow icon="👥" label="Users & Roles" subtitle="Accounts, family roles, and access" to="/settings/admin/users" />
         <MenuRow icon="🤖" label="AI" subtitle="Provider, usage & limits, web search" to="/settings/admin/ai" />
         <MenuRow icon="⚙️" label="General" subtitle="Two-factor policy, session length, updates" to="/settings/admin/general" />
         <MenuRow icon="🏠" label="Household" subtitle="Household priorities, bank connections" to="/settings/admin/household" />

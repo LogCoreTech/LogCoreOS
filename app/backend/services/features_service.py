@@ -1,39 +1,43 @@
 """
-Feature flags and custom role management.
+Family roles and per-account module access.
 
-Stores in brain/_system/features.json:
-  {
-    "roles": {
-      "member": { "dashboard": true, "tasks": true, ... },   # built-in, cannot be deleted
-      "cleaner": { "dashboard": true, "tasks": true, "journal": false, ... },
-      ...
-    }
-  }
+Three fixed roles (2026-11-30, family rework — the custom role editor is gone):
 
-Resolution order for a user's effective disabled modules:
-  1. Look up user's feature_role (default: "member"); fall back to "member" if role missing
-  2. Disabled = modules where role map says false
-  3. Union with user's per-user disabled_modules (additive per-user overrides)
+  id        shown as   default access
+  member    Parent     every module
+  kid       Kid        everything except money, the address book, homes and smart-home control
+  guest     Guest      only the home screen, tasks, calendar and the family pool
+
+The stored id for a Parent is still "member" (it is the role every existing
+non-guest account already has, and `role:member` share targets point at it);
+it is renamed when accounts move to the database.
+
+On top of the role, each account can have modules switched off
+(`disabled_modules`) or on (`enabled_modules`) individually.
+
+Effective disabled modules for a user:
+  1. the role's defaults (unknown or missing role -> Parent/member)
+  2. minus the account's `enabled_modules`, plus its `disabled_modules`
+  3. plus modules that aren't installed, and private-layer modules limited to
+     other people
 """
 
-import os
 from pathlib import Path
 
 from services.file_service import read_json, write_json
 
-# Modules not yet converted into module_packages/ format — hardcoded here same
-# as always. As each one converts, it's removed from this list and supplied
-# dynamically by all_module_ids() instead, via its own manifest's install
-# state. See module_registry.py.
-#
-# Empty as of 2026-08-28's Goals conversion — "goals" was the last id here.
-# Every module in the app is now either a converted module_packages/ entry
-# or permanent cross-cutting infrastructure (dashboard_blocks/,
-# agent_service.py's orchestration engine, module_registry.py itself) that
-# was never meant to have its own id at all. Kept as a list (not deleted)
-# since it's still the mechanism a genuinely new not-yet-converted module
-# would use if one is ever added ahead of its own conversion.
+# Modules not yet converted into module_packages/ format. Empty since 2026-08-28;
+# kept as the hook a not-yet-converted module would use.
 _CORE_MODULE_IDS: list[str] = []
+
+ROLE_IDS = ("member", "kid", "guest")
+ROLE_LABELS = {"member": "Parent", "kid": "Kid", "guest": "Guest"}
+_ROLE_ALIASES = {"parent": "member"}
+
+# A Kid gets everything except these (money, people/PII, the house, device control).
+KID_OFF = frozenset({"finance", "contacts", "homes", "home_assistant"})
+# A Guest gets only these.
+GUEST_ON = frozenset({"dashboard", "tasks", "calendar", "household"})
 
 
 def all_module_ids() -> list[str]:
@@ -46,25 +50,30 @@ def all_module_ids() -> list[str]:
     return _CORE_MODULE_IDS + sorted(active_manifests())
 
 
-_PERSONAL_MEMBER = {m: True for m in _CORE_MODULE_IDS}
+def normalize_role(role: str | None) -> str:
+    """A stored role id -> one of ROLE_IDS. Anything unknown (a custom role
+    from before 2026-11-30, or nothing at all) is a Parent, which is what
+    such accounts effectively had."""
+    role = (role or "").strip().lower()
+    role = _ROLE_ALIASES.get(role, role)
+    return role if role in ROLE_IDS else "member"
 
 
-def _guest_map(base: dict) -> dict:
-    """Guests never get finance or contacts by default — money and people/PII
-    data are the most sensitive in the app, so they're opt-in per guest
-    (m007/m008 apply this to existing installs)."""
-    guest = base.copy()
-    guest["finance"] = False
-    guest["contacts"] = False
-    return guest
+def role_default_disabled(role: str | None, module_ids) -> set[str]:
+    """Which of `module_ids` a role switches off by default."""
+    role = normalize_role(role)
+    ids = set(module_ids)
+    if role == "kid":
+        return ids & KID_OFF
+    if role == "guest":
+        return ids - GUEST_ON
+    return set()
 
 
-_DEFAULT_FEATURES: dict = {
-    "roles": {
-        "member": _PERSONAL_MEMBER.copy(),
-        "guest": _guest_map(_PERSONAL_MEMBER),
-    },
-}
+def role_defaults() -> dict[str, dict[str, bool]]:
+    """{role id: {module id: on?}} for the modules installed right now."""
+    ids = all_module_ids()
+    return {role: {m: m not in role_default_disabled(role, ids) for m in ids} for role in ROLE_IDS}
 
 
 def _features_path() -> Path:
@@ -74,22 +83,10 @@ def _features_path() -> Path:
 
 
 def load_features() -> dict:
-    """Load features.json; merge with defaults so missing keys are always present."""
-    data = read_json(_features_path(), default={})
-    result: dict = {**_DEFAULT_FEATURES, **data}
-    # Ensure built-in roles always exist
-    roles = dict(result.get("roles") or {})
-    if "member" not in roles:
-        roles["member"] = _PERSONAL_MEMBER.copy()
-    if "guest" not in roles:
-        roles["guest"] = _guest_map(_PERSONAL_MEMBER)
-    # Fill in any missing module keys for each role
-    for role_name, role_map in roles.items():
-        for mod in all_module_ids():
-            if mod not in role_map:
-                role_map[mod] = True
-    result["roles"] = roles
-    return result
+    """The fixed roles with their default module access, plus display labels.
+    (features.json no longer stores role maps; the file only marks that the
+    instance has been set up.)"""
+    return {"roles": role_defaults(), "labels": dict(ROLE_LABELS)}
 
 
 def save_features(data: dict) -> None:
@@ -97,21 +94,27 @@ def save_features(data: dict) -> None:
 
 
 def init_features() -> None:
-    """Called by setup wizard on first-user registration. No-op if features.json already exists."""
+    """Called by the setup wizard on first-user registration. No-op if
+    features.json already exists. Several module migrations treat the file's
+    existence as "this instance was set up before", so it is still written."""
     path = _features_path()
     if path.exists():
         return
-    member_map = _PERSONAL_MEMBER.copy()
-    save_features({"roles": {"member": member_map, "guest": _guest_map(member_map)}})
+    save_features({"roles_version": 2})
 
 
 def get_effective_disabled(
-    feature_role: str, user_disabled_modules, user_name: str | None = None
+    feature_role: str,
+    user_disabled_modules,
+    user_name: str | None = None,
+    enabled_modules=None,
 ) -> list[str]:
     """Compute the effective list of disabled module IDs for a user.
 
-    user_disabled_modules is a flat list[str]. Users saved before the Business
-    workspace was removed hold {"personal": [...], "business": [...]} instead —
+    user_disabled_modules is a flat list[str] of modules switched off for this
+    account; `enabled_modules` is the list switched on for it even though the
+    role's default is off. Users saved before the Business workspace was
+    removed hold {"personal": [...], "business": [...]} instead of a list —
     only the personal list applies now.
 
     Also unions in every module_packages/ module that's discovered on disk but
@@ -127,11 +130,9 @@ def get_effective_disabled(
     gets that module disabled. Pass `user_name` so that applies (without it
     the restriction is applied to everyone, failing closed).
     """
-    features = load_features()
-    roles = features.get("roles", {})
-
-    role_map = roles.get(feature_role) or roles.get("member") or {}
-    role_disabled = {mod for mod, enabled in role_map.items() if not enabled}
+    role_disabled = role_default_disabled(feature_role, all_module_ids())
+    if isinstance(enabled_modules, list):
+        role_disabled -= set(enabled_modules)
 
     if isinstance(user_disabled_modules, dict):
         user_disabled = set(user_disabled_modules.get("personal", []))
