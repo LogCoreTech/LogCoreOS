@@ -662,8 +662,8 @@ export default function Notes() {
   const sidebar = (
     <div className="flex flex-col h-full">
       {/* Sidebar header */}
-      <div className="flex items-center gap-2 px-3 py-3 border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
-        <span className="font-semibold text-sm flex-1 flex items-center gap-1.5">Notes<HelpButton section="notes" /><TrashLink module="notes" /></span>
+      <div className="flex items-center gap-1.5 px-3 py-3 border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
+        <span className="font-semibold text-sm flex-1 min-w-0 flex items-center gap-1">Notes<HelpButton section="notes" /><TrashLink module="notes" /></span>
         <button
           onClick={() => (bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true))}
           className="text-xs px-2 py-1 rounded-md border border-charcoal-300 dark:border-charcoal-600 hover:bg-charcoal-100 dark:hover:bg-charcoal-700 transition-colors md:hidden"
