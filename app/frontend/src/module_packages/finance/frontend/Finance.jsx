@@ -49,24 +49,6 @@ export default function Finance() {
   const isContribute = active?._access === 'contribute'
   const caps = active?._caps || {}
   const canAddTx = canEdit || (isContribute && (caps.add || []).length > 0)
-  const isSharedToMe = active?._owner && active._owner !== 'household'
-
-  function leaveBook() {
-    setConfirmState({
-      title: 'Leave book',
-      message: `Leave "${active.name}"? The owner keeps the book; you lose access.`,
-      confirmLabel: 'Leave',
-      onConfirm: async () => {
-        setConfirmState(null)
-        try {
-          await financeApi.leaveBook(active.id)
-          setActiveId(null)
-          load(false)
-        } catch { /* surfaced by reload */ }
-      },
-    })
-  }
-
   async function load(keepActive = true) {
     setLoading(true)
     try {
@@ -137,17 +119,14 @@ export default function Finance() {
     <div className="w-full max-w-3xl mx-auto space-y-5 overflow-x-hidden">
       <PullToRefreshIndicator {...pull} />
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2 min-w-0">
           <h1 className="text-2xl font-bold">Finance</h1>
           <HelpButton section="finance" />
           <TrashLink module="finance" />
           {canMakeBooks && <button onClick={() => setShowNewBook(true)} className="btn-primary text-sm whitespace-nowrap md:hidden">＋ New book</button>}
         </span>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2 min-w-0">
           <button onClick={() => setShowBank(true)} className="btn-ghost text-sm whitespace-nowrap">🏦 Bank</button>
-          {active && isSharedToMe && (
-            <button onClick={leaveBook} className="btn-ghost text-sm text-red-500">Leave</button>
-          )}
           {active?.archived && canEdit && (
             <button onClick={unarchiveBook} className="btn-ghost text-sm">Unarchive</button>
           )}
