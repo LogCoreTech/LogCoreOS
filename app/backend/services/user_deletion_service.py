@@ -13,7 +13,7 @@ account + Brain folder. See docs/AGENTS.md "Admin — User Deletion".
 
 import logging
 
-from services import auth_service, contacts_service, finance_index, finance_service, notes_service
+from services import auth_service, contacts_service, finance_service, notes_service
 
 logger = logging.getLogger("logcore.user_deletion")
 
@@ -26,25 +26,19 @@ _POOL = "_household"
 
 
 def _finance_eligible(name: str) -> list[dict]:
-    out = []
-    for book in finance_service.list_books(name):
-        shared = bool(book.get("shared_with") or book.get("contributors"))
-        if not shared:
-            shared = any(
-                a.get("shared_with") or a.get("contributors") for a in book.get("accounts", [])
-            )
-        if not shared:
-            continue
-        out.append(
-            {
-                "module": "finance",
-                "item_id": book["id"],
-                "label": book.get("name", "(unnamed)"),
-                "shared_with": book.get("shared_with") or [],
-                "contributors": book.get("contributors") or [],
-            }
-        )
-    return out
+    """Every book the departing person keeps: money records need a decision
+    (hand to someone, move to the family book, or delete) rather than
+    disappearing with the account."""
+    return [
+        {
+            "module": "finance",
+            "item_id": book["id"],
+            "label": book.get("name", "(unnamed)"),
+            "shared_with": [],
+            "contributors": [],
+        }
+        for book in finance_service.list_books(name)
+    ]
 
 
 def _contacts_eligible(name: str) -> list[dict]:
@@ -205,11 +199,8 @@ def execute(target_user: dict, decisions: list[dict], executed_by: str) -> None:
 
     # Reference cleanup — strip the departing user from every OTHER store,
     # then rebuild the derived share-index caches (cheap full rescan).
-    finance_service.strip_user_references(name)
     # What they shared with the family stays with the family.
     notes_service.keep_family_notes(name)
-
-    finance_index.rebuild_share_index()
 
     # Batched notifications — one per recipient, not per item.
     from services import suggestions_service

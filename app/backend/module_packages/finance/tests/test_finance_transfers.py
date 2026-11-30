@@ -227,19 +227,17 @@ def test_rejects_mismatched_currency(owner, personal_book):
 
 
 def test_rejects_contribute_only_access_on_either_book(brain, owner, personal_book):
-    worker = auth_service.create_user("worker@example.com", "password123", "Worker", role="member")
-    fin.update_access(
-        "Owner",
-        personal_book["id"],
-        shared_with=[{"target": "Worker", "access": "contribute"}],
-    )
-    fin.respond_share("Worker", "Owner", personal_book["id"], accept=True)
-
-    savings = fin.create_book("Owner", name="Savings", created_by="Owner")
-    fin.add_account("Owner", savings["id"], {"name": "Vault", "type": "savings"})
-    fresh_savings = fin.get_book("Owner", savings["id"])
-    fin.update_access("Owner", savings["id"], shared_with=[{"target": "Worker", "access": "edit"}])
-    fin.respond_share("Worker", "Owner", savings["id"], accept=True)
+    """A Kid (contribute access in their own book) can't move money between
+    books; transfers need full access to both."""
+    kid_user = auth_service.create_user("kid@example.com", "password123", "Kid", role="member")
+    auth_service.update_user(kid_user["id"], {"feature_role": "kid"})
+    worker = auth_service.get_user_by_name("Kid")
+    personal_book = fin.create_book("Kid", name="Allowance", created_by="Owner")
+    fin.add_account("Kid", personal_book["id"], {"name": "Cash", "type": "cash"})
+    personal_book = fin.get_book("Kid", personal_book["id"])
+    savings = fin.create_book("Kid", name="Savings", created_by="Owner")
+    fin.add_account("Kid", savings["id"], {"name": "Vault", "type": "savings"})
+    fresh_savings = fin.get_book("Kid", savings["id"])
 
     with pytest.raises(HTTPException) as exc:
         create_transfer(

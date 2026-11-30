@@ -156,11 +156,10 @@ def test_finance_router_assembles_all_sub_routers(brain):
     for route in router.routes:
         tags.update(route.tags)
 
-    assert len(router.routes) == 63
+    assert len(router.routes) == 57  # the six book-sharing routes went with the family rework
     assert tags == {
         "finance",
         "finance-banking",
         "finance-planning",
-        "finance-sharing",
         "finance-transfers",
     }

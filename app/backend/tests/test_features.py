@@ -37,10 +37,12 @@ def test_load_features_lists_the_three_fixed_roles(brain):
 
 def test_role_defaults(brain):
     mod_store_service.mark_installed("finance", by="test")
+    mod_store_service.mark_installed("contacts", by="test")
     mod_store_service.mark_installed("notes", by="test")
     roles = features_service.load_features()["roles"]
     assert all(roles["member"].values())
-    assert roles["kid"]["finance"] is False and roles["kid"]["notes"] is True
+    assert roles["kid"]["finance"] is True and roles["kid"]["notes"] is True  # own book only
+    assert roles["kid"]["contacts"] is False
     assert roles["guest"]["tasks"] is True
     assert roles["guest"]["notes"] is False and roles["guest"]["finance"] is False
 

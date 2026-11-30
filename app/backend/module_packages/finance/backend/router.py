@@ -147,7 +147,9 @@ class BookCreate(BaseModel):
     icon: str = Field(default="", max_length=8)
     currency: str = Field(default="USD", min_length=3, max_length=3)
     categories: list[CategoryModel] | None = None
+    # The family book (Parents only), or a book a Parent sets up for a Kid.
     pool: bool = False
+    for_user: str | None = Field(default=None, max_length=60)
 
 
 class BookUpdate(BaseModel):
@@ -263,11 +265,23 @@ def create_book(
     current_user: dict = Depends(_require_finance),
     _rl: None = Depends(_write_limit),
 ):
+    from services import family_scope
+
+    parent = family_scope.is_parent(current_user)
     if req.pool:
-        if current_user.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Only admins can create pool books")
+        if not parent:
+            raise HTTPException(status_code=403, detail="Only parents can create family books")
         store_user = finance_service.pool_for()
+    elif req.for_user and req.for_user != current_user["name"]:
+        # A Parent sets up a book for a Kid.
+        if not (parent and finance_service._is_kid_account(req.for_user)):
+            raise HTTPException(
+                status_code=403, detail="Parents can create books for kids, not for other adults"
+            )
+        store_user = req.for_user
     else:
+        if not parent and finance_service._family_role(current_user.get("feature_role")) == "kid":
+            raise HTTPException(status_code=403, detail="A parent sets up a kid's book")
         store_user = current_user["name"]
     try:
         book = finance_service.create_book(
@@ -280,7 +294,14 @@ def create_book(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return finance_service.annotate(book, store_user, current_user["name"], "edit")
+    access, caps = finance_service._resolve_book_access(
+        current_user["name"],
+        current_user.get("feature_role", "member"),
+        current_user.get("role") == "admin",
+        store_user,
+        book,
+    )
+    return finance_service.annotate(book, store_user, current_user["name"], access, caps)
 
 
 @router.get("/books/{book_id}")

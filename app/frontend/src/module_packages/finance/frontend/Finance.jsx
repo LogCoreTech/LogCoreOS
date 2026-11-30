@@ -7,7 +7,9 @@ import useBulkSelect from '../../../lib/useBulkSelect'
 import { useToast } from '../../../lib/toast'
 import { useSearchParams } from 'react-router-dom'
 import { finance as financeApi } from './api'
+import { get } from '../../../lib/api'
 import { useAuth } from '../../../lib/auth'
+import { isParent } from '../../../lib/familyScope'
 import TransactionModal from './TransactionModal'
 import TransferEditModal from './TransferEditModal'
 import BookSettings from './BookSettings'
@@ -40,6 +42,8 @@ export default function Finance() {
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
 
   const isAdmin = user?.role === 'admin'
+  // Parents make books (their own, the family's, or a kid's); a kid only adds expenses.
+  const canMakeBooks = isParent(user)
   const active = books.find(b => b.id === activeId) || books[0] || null
   const canEdit = active?._access === 'edit'
   const isContribute = active?._access === 'contribute'
@@ -137,7 +141,7 @@ export default function Finance() {
           <h1 className="text-2xl font-bold">Finance</h1>
           <HelpButton section="finance" />
           <TrashLink module="finance" />
-          <button onClick={() => setShowNewBook(true)} className="btn-primary text-sm whitespace-nowrap md:hidden">＋ New book</button>
+          {canMakeBooks && <button onClick={() => setShowNewBook(true)} className="btn-primary text-sm whitespace-nowrap md:hidden">＋ New book</button>}
         </span>
         <div className="flex gap-2 shrink-0">
           <button onClick={() => setShowBank(true)} className="btn-ghost text-sm whitespace-nowrap">🏦 Bank</button>
@@ -157,7 +161,7 @@ export default function Finance() {
           >
             {showArchived ? 'Hide archived' : 'Show archived'}
           </button>
-          <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap hidden md:inline-block">＋ New book</button>
+          {canMakeBooks && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap hidden md:inline-block">＋ New book</button>}
         </div>
       </div>
 
@@ -240,7 +244,6 @@ export default function Finance() {
 
       {showNewBook && (
         <NewBookModal
-          isAdmin={isAdmin}
           onClose={() => setShowNewBook(false)}
           onCreated={book => { setShowNewBook(false); selectBook(book.id); load() }}
         />
@@ -340,7 +343,7 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
       <div className="card p-5">
         <div className="flex items-center justify-between mb-3 gap-2">
           <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
-            {book._owner === 'household' ? 'Household balance' : 'Balance'}
+            {book._owner === 'household' ? 'Family balance' : 'Balance'}
           </h2>
           <div className="flex items-center gap-2">
             {canEdit && <button onClick={onAddAccount} className="btn-ghost text-xs">＋ Account</button>}
@@ -643,29 +646,43 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
   )
 }
 
-function NewBookModal({ isAdmin, onClose, onCreated }) {
+function NewBookModal({ onClose, onCreated }) {
   const [name, setName] = useState('')
   const [icon, setIcon] = useState('💰')
-  const [pool, setPool] = useState(false)
+  // 'mine' | 'family' | a kid's account name
+  const [forWhom, setForWhom] = useState('mine')
+  const [kids, setKids] = useState([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const poolLabel = 'household'
   const cardRef = useRef(null)
   useEscapeToClose(onClose)
   useFocusTrap(cardRef)
   useScrollLock()
 
+  useEffect(() => {
+    get('/family/members').then(list => setKids((list || []).filter(m => m.role === 'kid'))).catch(() => {})
+  }, [])
+
   async function submit(e) {
     e.preventDefault()
     setError(''); setBusy(true)
     try {
-      const book = await financeApi.createBook({ name, icon, pool })
+      const body = { name, icon }
+      if (forWhom === 'family') body.pool = true
+      else if (forWhom !== 'mine') body.for_user = forWhom
+      const book = await financeApi.createBook(body)
       onCreated(book)
     } catch (err) {
       setError(err.message || 'Could not create book')
       setBusy(false)
     }
   }
+
+  const hint = forWhom === 'mine'
+    ? 'Private to you: nobody else sees it.'
+    : forWhom === 'family'
+      ? 'The family book: every parent can see and change it. Kids and guests can’t see it.'
+      : `${forWhom}’s own book: they can add their spending; parents can see it and add money.`
 
   return (
     <div className="modal-overlay">
@@ -683,17 +700,15 @@ function NewBookModal({ isAdmin, onClose, onCreated }) {
               <input className="input text-center" value={icon} onChange={e => setIcon(e.target.value)} maxLength={8} />
             </div>
           </div>
-          {isAdmin && (
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={pool} onChange={e => setPool(e.target.checked)} />
-              Shared {poolLabel} book (visible to every {poolLabel} member)
-            </label>
-          )}
-          <p className="text-[11px] text-charcoal-400 dark:text-charcoal-500">
-            {pool
-              ? `Lives in the ${poolLabel} pool — members can view it; admins manage it.`
-              : 'Private to you — nobody else can see it, not even admins.'}
-          </p>
+          <div>
+            <label className="block text-sm font-medium mb-1" htmlFor="new-book-for">Whose book?</label>
+            <select id="new-book-for" className="input" value={forWhom} onChange={e => setForWhom(e.target.value)}>
+              <option value="mine">Mine</option>
+              <option value="family">The family&apos;s</option>
+              {kids.map(k => <option key={k.name} value={k.name}>{k.name}&apos;s (kid)</option>)}
+            </select>
+          </div>
+          <p className="text-[11px] text-charcoal-400 dark:text-charcoal-500">{hint}</p>
           {error && <p className="text-sm text-red-500">{error}</p>}
           <div className="flex gap-2 pt-1">
             <button type="button" onClick={onClose} disabled={busy} className="btn-ghost flex-1">Cancel</button>

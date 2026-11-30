@@ -12,9 +12,9 @@ amount_cents < 0 is expense. Balances are always computed on read
 (opening_balance_cents + sum of shard amounts) — never stored.
 
 Access resolution: _resolve_book_access() is the single gate every router
-path and agent tool must go through. Phase A grants: own store = edit,
-pool = read (admin edit). Shares/contributors/caps extend this function
-in the sharing phase — signatures already carry viewer_role for that.
+path and agent tool must go through. The family book (pool) is for Parents;
+a person's own books are theirs; a Kid only adds expenses in their own book
+(KID_CAPS); Parents may also run a Kid's books.
 """
 
 import threading
@@ -211,6 +211,10 @@ def _require_account(book: dict, account_id: str) -> dict:
 # Missing caps on a contribute entry = the employee expense-submission case:
 # add expenses only, edit own entries, no balances, own entries only.
 DEFAULT_CAPS = {"add": ["expense"], "edit_own": True, "see_balances": False, "see_all_tx": False}
+# A Kid in their own book: add expenses, fix the entries they made, see their
+# own balance and entries; nothing else (owner, 2026-11-29: "Kids can only add
+# expenses on their own book").
+KID_CAPS = {"add": ["expense"], "edit_own": True, "see_balances": True, "see_all_tx": True}
 ACCESS_LEVELS = {"read", "contribute", "edit"}
 
 
@@ -229,49 +233,29 @@ def normalize_caps(caps) -> dict:
     }
 
 
-def _union_caps(caps_list: list[dict]) -> dict:
-    out = {"add": [], "edit_own": False, "see_balances": False, "see_all_tx": False}
-    for caps in caps_list:
-        out["add"] = sorted(set(out["add"]) | set(caps.get("add", [])))
-        for key in ("edit_own", "see_balances", "see_all_tx"):
-            out[key] = out[key] or caps.get(key, False)
-    return out
-
-
-def _entry_matches(entry: dict, viewer: str, viewer_role: str) -> bool:
-    target = entry.get("target") or ""
-    if target == viewer:
-        return True
-    if target == "household":
-        return True
-    if target.startswith("role:"):
-        return target[5:] == viewer_role
-    return False
-
-
-def _entry_accepted(entry: dict, viewer: str) -> bool:
-    accepted = entry.get("accepted")
-    if accepted is None:
-        return True  # legacy/open entry (pool contributors never carry accepted)
-    return viewer in accepted
-
-
-def _rung_result(entries: list[dict]) -> tuple[str, dict | None] | None:
-    """Resolve one specificity rung: edit > contribute (caps union) > read."""
-    if not entries:
-        return None
-    if any(e.get("access", "read") == "edit" for e in entries):
-        return ("edit", None)
-    contribs = [e for e in entries if e.get("access", "read") == "contribute"]
-    if contribs:
-        return ("contribute", _union_caps([normalize_caps(e.get("caps")) for e in contribs]))
-    return ("read", None)
-
-
 def _account_of(book: dict, account_id: str | None) -> dict | None:
     if not account_id:
         return None
     return next((a for a in book.get("accounts", []) if a["id"] == account_id), None)
+
+
+def _family_role(role: str | None) -> str:
+    from services.features_service import normalize_role
+
+    return normalize_role(role)
+
+
+def _is_kid_account(name: str) -> bool:
+    from services.auth_service import get_user_by_name
+
+    user = get_user_by_name(name)
+    return bool(user) and _family_role(user.get("feature_role")) == "kid"
+
+
+def _kid_accounts() -> list[str]:
+    from services.auth_service import all_users
+
+    return [u["name"] for u in all_users() if _family_role(u.get("feature_role")) == "kid"]
 
 
 def _resolve_book_access(
@@ -282,72 +266,24 @@ def _resolve_book_access(
     book: dict,
     account_id: str | None = None,
 ) -> tuple[str | None, dict | None]:
-    """THE single access gate. Returns (access, caps):
-    access ∈ {"edit", "contribute", "read", None}; caps only for contribute.
+    """THE single access gate (family rework, 2026-11-30). Returns
+    (access, caps): access ∈ {"edit", "contribute", None}; caps only for
+    contribute.
 
-    Specificity ladders (a by-name entry fully overrides group/role entries,
-    consistent with the Assets rule):
-      personal shares:  account by-name > account group > book by-name > book group
-      pool books:       admin > account by-name > book by-name >
-                        account group > book group > household read
-    hidden_from (names + role:<r>) beats shares for everyone except the owner
-    and pool admins. Personal share entries require the accept handshake;
-    pool contributor entries never do (pool books are household-visible).
-    """
-    hidden = book.get("hidden_from") or []
-    is_hidden = viewer in hidden or f"role:{viewer_role}" in hidden
-
+    - The family book(s) (household store): Parents (and admins) only.
+    - A person's own books: theirs to run, except a Kid, who may only add
+      expenses and change the entries they made (KID_CAPS).
+    - A Kid's books: their Parents may run them too (to set them up, add
+      allowance, check in). Anyone else's books are private."""
+    parent = is_admin or _family_role(viewer_role) == "member"
     if is_pool(store_user):
-        if is_admin:
-            return ("edit", None)
-        if is_hidden:
-            return (None, None)
-        account = _account_of(book, account_id)
-        acct_entries = [
-            e
-            for e in (account.get("contributors") or [] if account else [])
-            if _entry_matches(e, viewer, viewer_role)
-        ]
-        book_entries = [
-            e for e in (book.get("contributors") or []) if _entry_matches(e, viewer, viewer_role)
-        ]
-        for rung in (
-            [e for e in acct_entries if e.get("target") == viewer],
-            [e for e in book_entries if e.get("target") == viewer],
-            [e for e in acct_entries if e.get("target") != viewer],
-            [e for e in book_entries if e.get("target") != viewer],
-        ):
-            result = _rung_result(rung)
-            if result:
-                return result
-        return ("read", None)
-
+        return ("edit", None) if parent else (None, None)
     if store_user == viewer:
+        if not is_admin and _family_role(viewer_role) == "kid":
+            return ("contribute", dict(KID_CAPS))
         return ("edit", None)
-
-    if is_hidden:
-        return (None, None)
-
-    account = _account_of(book, account_id)
-    acct_entries = [
-        e
-        for e in (account.get("shared_with") or [] if account else [])
-        if _entry_matches(e, viewer, viewer_role) and _entry_accepted(e, viewer)
-    ]
-    book_entries = [
-        e
-        for e in (book.get("shared_with") or [])
-        if _entry_matches(e, viewer, viewer_role) and _entry_accepted(e, viewer)
-    ]
-    for rung in (
-        [e for e in acct_entries if e.get("target") == viewer],
-        [e for e in acct_entries if e.get("target") != viewer],
-        [e for e in book_entries if e.get("target") == viewer],
-        [e for e in book_entries if e.get("target") != viewer],
-    ):
-        result = _rung_result(rung)
-        if result:
-            return result
+    if parent and _is_kid_account(store_user):
+        return ("edit", None)
     return (None, None)
 
 
@@ -391,22 +327,25 @@ def annotate(
     return out
 
 
+def _stores_for(viewer: str, viewer_role: str, is_admin: bool) -> list[str]:
+    """Where `viewer` may find books: their own, and for a Parent the family's
+    and every Kid's."""
+    stores = [viewer]
+    if is_admin or _family_role(viewer_role) == "member":
+        stores.append(pool_for())
+        stores += [k for k in _kid_accounts() if k not in stores]
+    return stores
+
+
 def list_visible_books(
     viewer: str,
     viewer_role: str,
     is_admin: bool,
     include_archived: bool = False,
 ) -> list[dict]:
-    """Own + household-pool + shared-to-me books, annotated _owner/_access/_caps.
-
-    Cross-store scanning is routed through the share index so only owners who
-    actually share something with this viewer are read."""
-    from services.finance_index import sharers_for
-
+    """Every book the viewer can use, annotated _owner/_access/_caps."""
     results = []
-    stores = [viewer, pool_for()]
-    stores += [s for s in sharers_for(viewer, viewer_role) if s not in stores]
-    for store_user in stores:
+    for store_user in _stores_for(viewer, viewer_role, is_admin):
         for book in list_books(store_user):
             if book.get("archived") and not include_archived:
                 continue
@@ -423,24 +362,15 @@ def find_book(
     is_admin: bool,
     book_id: str,
 ) -> tuple[str, dict, str] | None:
-    """Locate a book the viewer can access. Returns (store_user, book, access).
+    """Locate a book the viewer can use. Returns (store_user, book, access).
 
     Callers that need contribute caps call resolve_caps() with the result."""
-    from services.finance_index import sharers_for
-
-    stores = [viewer, pool_for()]
-    stores += [s for s in sharers_for(viewer, viewer_role) if s not in stores]
-    for store_user in stores:
+    for store_user in _stores_for(viewer, viewer_role, is_admin):
         book = get_book(store_user, book_id)
         if book:
             access, _caps = _resolve_book_access(viewer, viewer_role, is_admin, store_user, book)
             return (store_user, book, access) if access else None
     return None
-
-
-# ---------------------------------------------------------------------------
-# Books
-# ---------------------------------------------------------------------------
 
 
 def create_book(
@@ -590,64 +520,7 @@ def transfer_ownership(store_user: str, book_id: str, *, new_owner: str, by: str
         dst_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src_dir), str(dst_dir))
 
-    from services.finance_index import reindex_owner
-
-    reindex_owner(store_user)
-    if not dest_is_pool:
-        reindex_owner(new_owner)
-
     return book
-
-
-def strip_user_references(user_name: str) -> None:
-    """Remove `user_name` from shared_with/contributors/hidden_from/accepted[]
-    (book- and account-level) across every OTHER store (real users + pools)."""
-    from services import auth_service
-
-    stores = [u["name"] for u in auth_service.list_users()]
-    stores += [POOL_HOUSEHOLD]
-    for store_user in stores:
-        if store_user == user_name:
-            continue
-        with _books_lock(store_user):
-            data = _load(store_user)
-            changed = False
-            for book in data.get("books", []):
-                if _strip_entries(book, user_name):
-                    changed = True
-                hidden = book.get("hidden_from") or []
-                if user_name in hidden:
-                    book["hidden_from"] = [h for h in hidden if h != user_name]
-                    changed = True
-                for account in book.get("accounts", []):
-                    if _strip_entries(account, user_name):
-                        changed = True
-            if changed:
-                _save(store_user, data)
-
-
-def _strip_entries(record: dict, user_name: str) -> bool:
-    """Remove user_name from one record's shared_with/contributors. Returns
-    whether anything changed."""
-    changed = False
-    kept = []
-    for s in record.get("shared_with") or []:
-        if s.get("target") == user_name:
-            changed = True
-            continue
-        accepted = s.get("accepted")
-        if isinstance(accepted, list) and user_name in accepted:
-            s = {**s, "accepted": [n for n in accepted if n != user_name]}
-            changed = True
-        kept.append(s)
-    record["shared_with"] = kept
-
-    contrib = record.get("contributors") or []
-    new_contrib = [c for c in contrib if c.get("target") != user_name]
-    if len(new_contrib) != len(contrib):
-        record["contributors"] = new_contrib
-        changed = True
-    return changed
 
 
 def delete_book(store_user: str, book_id: str, deleted_by: str = "") -> bool:
@@ -1475,184 +1348,3 @@ def delete_rule(store_user: str, book_id: str, rule_id: str, deleted_by: str = "
 # ---------------------------------------------------------------------------
 # Sharing mutations (Phase E) — entries live on the OWNER's book/account
 # ---------------------------------------------------------------------------
-
-
-def resolve_target_users(target: str) -> list[str]:
-    """Concrete user names for a share target. Raises ValueError on unknowns."""
-    from services import auth_service
-
-    users = auth_service.list_users()
-    names = [u["name"] for u in users]
-    if target == "household":
-        return names
-    if target.startswith("role:"):
-        role = target[5:]
-        from services.features_service import load_features
-
-        if role not in (load_features().get("roles") or {}):
-            raise ValueError(f"Unknown role: {role!r}")
-        return [u["name"] for u in users if u.get("feature_role", "member") == role]
-    if target in names:
-        return [target]
-    raise ValueError(f"Unknown share target: {target!r}")
-
-
-def _clean_share_entries(entries: list[dict], existing: list[dict], pool: bool) -> list[dict]:
-    """Validate share/contributor entries; preserve accepted[] across re-shares."""
-    old_accepted = {e.get("target"): e.get("accepted") for e in (existing or [])}
-    cleaned = []
-    seen = set()
-    for entry in entries or []:
-        target = (entry.get("target") or "").strip()
-        if not target or target in seen:
-            continue
-        seen.add(target)
-        resolve_target_users(target)  # validates
-        access = entry.get("access", "read")
-        if access not in ACCESS_LEVELS:
-            raise ValueError(f"Invalid access level: {access!r}")
-        out = {"target": target, "access": access}
-        if access == "contribute":
-            out["caps"] = normalize_caps(entry.get("caps"))
-        if not pool:
-            # Personal shares use the accept handshake; keep prior acceptances
-            prior = old_accepted.get(target)
-            out["accepted"] = prior if isinstance(prior, list) else []
-        cleaned.append(out)
-    return cleaned
-
-
-def _clean_hidden(hidden: list) -> list[str]:
-    out = []
-    for token in hidden or []:
-        token = (token or "").strip()
-        if not token:
-            continue
-        if token.startswith("role:"):
-            from services.features_service import load_features
-
-            if token[5:] not in (load_features().get("roles") or {}):
-                raise ValueError(f"Unknown role: {token[5:]!r}")
-        else:
-            resolve_target_users(token)  # must be a real user name
-        out.append(token)
-    return out
-
-
-def update_access(
-    store_user: str,
-    book_id: str,
-    shared_with: list[dict] | None = None,
-    hidden_from: list | None = None,
-    contributors: list[dict] | None = None,
-    account_id: str | None = None,
-) -> tuple[dict, list[str]]:
-    """Replace the audience on a book (or one account when account_id is set).
-
-    Pool books take `contributors` (no handshake) and never `shared_with`;
-    personal books the reverse. Returns (record, users_to_notify) where
-    users_to_notify are newly-targeted users who have not accepted yet."""
-    pool = is_pool(store_user)
-    if pool and shared_with is not None:
-        raise ValueError("Pool books are household-visible — use contributors, not shares")
-    if not pool and contributors is not None:
-        raise ValueError("Contributors are for pool books — use shared_with")
-
-    with _books_lock(store_user):
-        data = _load(store_user)
-        for i, book in enumerate(data.get("books", [])):
-            if book["id"] != book_id:
-                continue
-            target_record = book
-            if account_id:
-                target_record = next(
-                    (a for a in book.get("accounts", []) if a["id"] == account_id), None
-                )
-                if target_record is None:
-                    raise ValueError("Account not found")
-
-            to_notify: list[str] = []
-            if shared_with is not None:
-                cleaned = _clean_share_entries(
-                    shared_with, target_record.get("shared_with"), pool=False
-                )
-                target_record["shared_with"] = cleaned
-                for entry in cleaned:
-                    accepted = set(entry.get("accepted") or [])
-                    for name in resolve_target_users(entry["target"]):
-                        if name != store_user and name not in accepted:
-                            to_notify.append(name)
-            if contributors is not None:
-                target_record["contributors"] = _clean_share_entries(
-                    contributors, target_record.get("contributors"), pool=True
-                )
-            if hidden_from is not None and not account_id:
-                book["hidden_from"] = _clean_hidden(hidden_from)
-
-            book["updated_at"] = _now()
-            data["books"][i] = book
-            _save(store_user, data)
-
-            if not pool:
-                from services.finance_index import reindex_owner
-
-                reindex_owner(store_user)
-            return (target_record, sorted(set(to_notify)))
-        raise ValueError("Book not found")
-
-
-def _walk_share_entries(book: dict):
-    """Yield every shared_with entry list on a book (book-level + accounts)."""
-    yield book, book.setdefault("shared_with", [])
-    for account in book.get("accounts", []):
-        yield account, account.setdefault("shared_with", [])
-
-
-def respond_share(viewer: str, owner: str, book_id: str, accept: bool) -> bool:
-    """Accept adds the viewer to accepted[] on every entry targeting them
-    (book + account levels). Decline/leave removes a by-name entry entirely
-    and drops the viewer from group-entry acceptance (silent, like assets)."""
-    with _books_lock(owner):
-        data = _load(owner)
-        changed = False
-        for i, book in enumerate(data.get("books", [])):
-            if book["id"] != book_id:
-                continue
-            for _record, entries in _walk_share_entries(book):
-                kept = []
-                for entry in entries:
-                    targets_viewer = False
-                    try:
-                        targets_viewer = viewer in resolve_target_users(entry.get("target", ""))
-                    except ValueError:
-                        pass
-                    if not targets_viewer:
-                        kept.append(entry)
-                        continue
-                    if accept:
-                        accepted = entry.setdefault("accepted", [])
-                        if viewer not in accepted:
-                            accepted.append(viewer)
-                            changed = True
-                        kept.append(entry)
-                    else:
-                        if entry.get("target") == viewer:
-                            changed = True  # drop the by-name entry entirely
-                            continue
-                        accepted = entry.get("accepted")
-                        if isinstance(accepted, list) and viewer in accepted:
-                            entry["accepted"] = [n for n in accepted if n != viewer]
-                            changed = True
-                        kept.append(entry)
-                entries[:] = kept
-            book["updated_at"] = _now()
-            data["books"][i] = book
-            break
-        else:
-            return False
-        if changed:
-            _save(owner, data)
-            from services.finance_index import reindex_owner
-
-            reindex_owner(owner)
-        return changed

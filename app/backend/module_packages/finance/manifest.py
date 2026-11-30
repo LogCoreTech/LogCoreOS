@@ -205,14 +205,12 @@ def _get_router():
     from module_packages.finance.backend import router as _core
     from module_packages.finance.backend import router_banking as _banking
     from module_packages.finance.backend import router_planning as _planning
-    from module_packages.finance.backend import router_sharing as _sharing
     from module_packages.finance.backend import router_transfers as _transfers
 
     combined = APIRouter()
     combined.include_router(_core.router, tags=["finance"])
     combined.include_router(_banking.router, tags=["finance-banking"])
     combined.include_router(_planning.router, tags=["finance-planning"])
-    combined.include_router(_sharing.router, tags=["finance-sharing"])
     combined.include_router(_transfers.router, tags=["finance-transfers"])
     return combined
 

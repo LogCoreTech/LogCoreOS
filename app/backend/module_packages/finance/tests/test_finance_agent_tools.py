@@ -57,18 +57,17 @@ def test_add_finance_transaction_tool_logs_expense(users):
     assert result["amount_cents"] == -2500
 
 
-def test_add_finance_transaction_tool_blocks_read_only_access(users):
+def _make_kid(name):
+    user = auth_service.get_user_by_name(name)
+    auth_service.update_user(user["id"], {"feature_role": "kid"})
+    return auth_service.get_user_by_name(name)
+
+
+def test_add_finance_transaction_tool_blocks_someone_elses_book(users):
     book = finance_service.create_book("Alice", name="Private", created_by="Alice")
     account = finance_service.add_account(
         "Alice", book["id"], {"name": "Checking", "type": "checking"}
     )
-    finance_service.update_access(
-        "Alice",
-        book["id"],
-        shared_with=[{"target": "Bob", "access": "read"}],
-    )
-    finance_service.respond_share("Bob", "Alice", book["id"], True)
-
     result = agent_service._execute_tool(
         "add_finance_transaction",
         {"book_id": book["id"], "account_id": account["id"], "amount_cents": -1000},
@@ -77,17 +76,11 @@ def test_add_finance_transaction_tool_blocks_read_only_access(users):
     assert "error" in result
 
 
-def test_add_finance_transaction_tool_contribute_expense_only_cap(users):
-    book = finance_service.create_book("Alice", name="Capped", created_by="Alice")
-    account = finance_service.add_account(
-        "Alice", book["id"], {"name": "Checking", "type": "checking"}
-    )
-    finance_service.update_access(
-        "Alice",
-        book["id"],
-        shared_with=[{"target": "Bob", "access": "contribute", "caps": {"add": ["expense"]}}],
-    )
-    finance_service.respond_share("Bob", "Alice", book["id"], True)
+def test_add_finance_transaction_tool_kid_adds_expenses_only(users):
+    kid = _make_kid("Bob")
+    book = finance_service.create_book("Bob", name="Allowance", created_by="Alice")
+    account = finance_service.add_account("Bob", book["id"], {"name": "Cash", "type": "cash"})
+    users = {**users, "bob": kid}
 
     # Allowed: an expense.
     result = agent_service._execute_tool(

@@ -61,9 +61,13 @@ def test_create_and_list_books(users):
     assert any(b["name"] == "Household" for b in result)
 
 
-def test_create_pool_book_requires_admin(users):
+def test_create_family_book_requires_a_parent(users):
+    from services import auth_service
+
+    auth_service.update_user(users["bob"]["id"], {"feature_role": "kid"})
+    kid = auth_service.get_user_by_name("Bob")
     with pytest.raises(HTTPException) as exc:
-        create_book(BookCreate(name="Team Fund", pool=True), users["bob"])
+        create_book(BookCreate(name="Team Fund", pool=True), kid)
     assert exc.value.status_code == 403
 
 
@@ -151,28 +155,6 @@ def test_delete_pool_book_blocked_for_non_admin(users):
     assert exc.value.status_code == 403
 
 
-def test_contribute_without_see_balances_strips_balances(users):
-    book = create_book(BookCreate(name="Contribute Book", pool=False), users["alice"])
-    from services import finance_service
-
-    finance_service.update_access(
-        "Alice",
-        book["id"],
-        shared_with=[
-            {
-                "target": "Bob",
-                "access": "contribute",
-                "caps": {"add": ["expense"], "see_balances": False},
-            }
-        ],
-    )
-    finance_service.respond_share("Bob", "Alice", book["id"], True)
-
-    result = get_book(book["id"], users["bob"])
-
-    assert "balances" not in result
-
-
 def test_bulk_delete_transactions_success(users):
     book = create_book(BookCreate(name="Bulk Book", pool=False), users["alice"])
     account = add_account(
@@ -229,33 +211,21 @@ def test_bulk_delete_transactions_reports_partial_failure_not_bypassed_or_droppe
 
 
 def test_bulk_delete_transactions_denies_contribute_without_edit_own(users):
-    """A contribute-access viewer without the edit_own cap can add entries
-    but not delete them — same per-item access resolution as the single-item
-    delete endpoint's own _require_contribute_own_tx call, just never
-    letting this denial abort the rest of a same-request batch."""
-    book = create_book(BookCreate(name="Shared Book", pool=False), users["alice"])
-    account = add_account(
-        book["id"], AccountCreate(name="Checking", type="checking"), users["alice"]
-    )
+    """A kid can't bulk-delete an entry a parent made in the kid's own book."""
+    from services import auth_service
+
+    auth_service.update_user(users["bob"]["id"], {"feature_role": "kid"})
+    kid = auth_service.get_user_by_name("Bob")
+    book = create_book(BookCreate(name="Allowance", for_user="Bob"), users["alice"])
+    account = add_account(book["id"], AccountCreate(name="Cash", type="cash"), users["alice"])
     tx = add_transaction(
         book["id"],
         TransactionCreate(date="2026-08-28", amount_cents=-500, account_id=account["id"]),
         users["alice"],
     )
-    from services import finance_service
 
-    finance_service.update_access(
-        "Alice",
-        book["id"],
-        shared_with=[{"target": "Bob", "access": "contribute", "caps": {"edit_own": False}}],
-    )
-    finance_service.respond_share("Bob", "Alice", book["id"], True)
-
-    result = bulk_delete_transactions(book["id"], BulkDeleteRequest(ids=[tx["id"]]), users["bob"])
+    result = bulk_delete_transactions(book["id"], BulkDeleteRequest(ids=[tx["id"]]), kid)
 
     assert result["deleted"] == []
-    assert result["failed"][0]["error"] == "Your access doesn't allow editing entries."
-    # Confirmed not silently allowed either — still exists (alice, who does
-    # have edit access, can still delete it; a 404 here would mean bob's
-    # denied bulk-delete call somehow went through anyway).
+    assert result["failed"][0]["error"] == "You can only change entries you created."
     delete_transaction(book["id"], tx["id"], users["alice"])

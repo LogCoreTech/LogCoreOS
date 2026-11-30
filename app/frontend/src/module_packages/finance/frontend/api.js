@@ -90,13 +90,6 @@ export const finance = {
   createTransfer: (data)                       => post('/finance/transfers', data),
   updateTransfer: (transferPairId, data)       => patch(`/finance/transfers/${transferPairId}`, data),
   removeTransfer: (transferPairId, params)     => del(`/finance/transfers/${transferPairId}?${new URLSearchParams(params)}`),
-  // Sharing (book audience + per-account overrides + handshake)
-  updateBookAccess:    (bookId, data)            => put(`/finance/books/${bookId}/access`, data),
-  updateAccountAccess: (bookId, accountId, data) => put(`/finance/books/${bookId}/accounts/${accountId}/access`, data),
-  respondShare:        (notifId, accept)         => post('/finance/shares/respond', { notif_id: notifId, accept }),
-  leaveBook:           (bookId)                  => post(`/finance/books/${bookId}/leave`, {}),
-  members:             ()                        => get('/finance/members'),
-  roles:               ()                        => get('/finance/roles'),
   // SimpleFIN bank sync (connections are admin-managed; members request + map)
   sfStatus:      ()        => get('/finance/simplefin/status'),
   sfAccounts:    ()        => get('/finance/simplefin/accounts'),

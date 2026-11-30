@@ -29,13 +29,11 @@ def users(brain):
     }
 
 
-def _shared_book(owner: str, name: str, target: str) -> dict:
-    """A finance book `owner` owns and has shared with `target`: the one
-    "owned + shared" item left that still needs a decision when an account is
-    deleted (notes and contacts are Mine or Family now and need none)."""
-    book = finance_svc.create_book(owner, name=name, created_by=owner)
-    finance_svc.update_access(owner, book["id"], shared_with=[{"target": target, "access": "read"}])
-    return book
+def _shared_book(owner: str, name: str, target: str | None = None) -> dict:
+    """A finance book `owner` keeps: the one kind of record that needs a
+    decision when an account is deleted (notes and contacts are Mine or
+    Family and need none). `target` is unused (books are no longer shared)."""
+    return finance_svc.create_book(owner, name=name, created_by=owner)
 
 
 # ---------------------------------------------------------------------------
@@ -43,11 +41,8 @@ def _shared_book(owner: str, name: str, target: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def test_finance_transfer_moves_directory_and_preserves_shares(users):
+def test_finance_transfer_moves_the_book_and_its_entries(users):
     book = finance_svc.create_book("Alice", name="Family", created_by="Alice")
-    finance_svc.update_access(
-        "Alice", book["id"], shared_with=[{"target": "Carol", "access": "read"}]
-    )
     account = finance_svc.add_account(
         "Alice", book["id"], {"name": "Checking", "opening_balance_cents": 100_00}
     )
@@ -58,27 +53,17 @@ def test_finance_transfer_moves_directory_and_preserves_shares(users):
         created_by="Alice",
     )
 
-    moved = finance_svc.transfer_ownership("Alice", book["id"], new_owner="Bob", by="Alice")
-    assert moved["shared_with"][0]["target"] == "Carol"
+    finance_svc.transfer_ownership("Alice", book["id"], new_owner="Bob", by="Alice")
     assert finance_svc.get_book("Alice", book["id"]) is None
     assert finance_svc.get_book("Bob", book["id"]) is not None
     _txs, total = finance_svc.list_transactions("Bob", book["id"])
     assert total == 1
 
 
-def test_finance_transfer_to_pool_converts_shares(users):
+def test_finance_transfer_to_the_family_book(users):
     book = finance_svc.create_book("Alice", name="Family", created_by="Alice")
-    finance_svc.update_access(
-        "Alice", book["id"], shared_with=[{"target": "Carol", "access": "read"}]
-    )
-    moved = finance_svc.transfer_ownership("Alice", book["id"], new_owner="_household", by="Alice")
-    assert moved["shared_with"] == []
-    assert any(c["target"] == "Carol" for c in moved["contributors"])
-
-
-# ---------------------------------------------------------------------------
-# Per-module transfer_ownership — Contacts
-# ---------------------------------------------------------------------------
+    finance_svc.transfer_ownership("Alice", book["id"], new_owner="_household", by="Alice")
+    assert finance_svc.find_book("Bob", "member", False, book["id"])[2] == "edit"
 
 
 def test_contacts_transfer_moves_interactions(users):
@@ -166,15 +151,15 @@ def test_deleting_an_account_keeps_the_notes_it_shared(users):
 # ---------------------------------------------------------------------------
 
 
-def test_preview_lists_only_shared_owned_items(users):
+def test_preview_lists_every_book_the_person_keeps(users):
     alice = users["alice"]
-    shared = _shared_book("Alice", "Shared", "Carol")
-    private = finance_svc.create_book("Alice", name="Private", created_by="Alice")
+    one = _shared_book("Alice", "Shared")
+    two = finance_svc.create_book("Alice", name="Private", created_by="Alice")
+    finance_svc.create_book("Bob", name="Not hers", created_by="Bob")
 
     preview = uds.build_preview(alice)
     ids = {i["item_id"] for i in preview["eligible_items"]}
-    assert shared["id"] in ids
-    assert private["id"] not in ids
+    assert ids == {one["id"], two["id"]}
 
 
 def test_validate_decisions_requires_full_resolution(users):
@@ -223,7 +208,6 @@ def test_execute_transfer_full_flow_batches_one_notification(users):
 
     moved = finance_svc.get_book("Bob", c1["id"])
     assert moved is not None and finance_svc.get_book("Bob", c2["id"]) is not None
-    assert moved["shared_with"][0]["target"] == "Carol"
 
     from services import suggestions_service
 
@@ -250,16 +234,6 @@ def test_execute_deletes_item_when_decision_is_delete(users):
     uds.execute(alice, decisions, executed_by="Admin")
     assert auth_service.get_user_by_id(alice["id"]) is None
     assert finance_svc.get_book("Alice", shared["id"]) is None
-
-
-def test_execute_strips_departing_user_references_everywhere(users):
-    alice = users["alice"]
-    shared = _shared_book("Bob", "Bob thing", "Alice")
-
-    uds.execute(alice, [], executed_by="Admin")
-
-    book = finance_svc.get_book("Bob", shared["id"])
-    assert all(s.get("target") != "Alice" for s in book["shared_with"])
 
 
 def test_execute_failure_midway_leaves_account_intact(users, monkeypatch):

@@ -35,7 +35,9 @@ ROLE_LABELS = {"member": "Parent", "kid": "Kid", "guest": "Guest"}
 _ROLE_ALIASES = {"parent": "member"}
 
 # A Kid gets everything except these (money, people/PII, the house, device control).
-KID_OFF = frozenset({"finance", "contacts", "homes", "home_assistant"})
+# Kids get Finance, but only their own book and only to add expenses there
+# (finance_service.KID_CAPS); the family book is for Parents.
+KID_OFF = frozenset({"contacts", "homes", "home_assistant"})
 # A Guest gets only these.
 GUEST_ON = frozenset({"dashboard", "tasks", "calendar", "family"})
 

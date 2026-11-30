@@ -92,12 +92,6 @@ def _announce_whats_new() -> None:
 def _warm_share_index() -> None:
     """Rebuild the share-routing caches from the Brain on boot."""
     try:
-        from services.finance_index import rebuild_share_index as rebuild_finance_index
-
-        rebuild_finance_index()
-    except Exception:
-        logger.exception("finance share index rebuild failed (will lazy-build on first use)")
-    try:
         from services.dashboard_index import rebuild_index as rebuild_dashboard_index
 
         rebuild_dashboard_index()

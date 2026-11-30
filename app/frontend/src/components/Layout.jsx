@@ -57,6 +57,7 @@ function NotifBell() {
     if (action?.type === 'open_settings') return '/settings'
     if (action?.type === 'open_mcp_access') return `/settings/account?mcp=${action.key_id || ''}`
     if (action?.type === 'open_admin_mcp') return '/settings/admin/mcp'
+    if (action?.type === 'finance_share') return '/finance'  // old book-share requests: books are no longer shared one by one
     if (action?.type === 'contacts_share') return '/contacts'  // old share requests: contacts are Mine or Family now
     if (action?.type === 'notes_share') return '/notes'  // old share requests: notes are Mine or Family now
     return null

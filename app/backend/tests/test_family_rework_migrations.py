@@ -306,7 +306,7 @@ def test_role_defaults_and_per_account_switches(brain):
     kid = set(features_service.get_effective_disabled("kid", [], user_name="A"))
     guest = set(features_service.get_effective_disabled("guest", [], user_name="A"))
     assert not ({"finance", "contacts", "notes", "tasks"} & parent)
-    assert {"finance", "contacts"} <= kid and not ({"notes", "tasks", "calendar"} & kid)
+    assert "contacts" in kid and not ({"finance", "notes", "tasks", "calendar"} & kid)
     assert {"finance", "contacts", "notes", "chat"} <= guest
     assert not ({"tasks", "calendar", "household", "dashboard"} & guest)
 

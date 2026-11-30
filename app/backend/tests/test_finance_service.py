@@ -50,21 +50,14 @@ def test_other_users_books_invisible(brain):
     assert other["id"] not in [b["id"] for b in visible]
 
 
-def test_pool_books_read_for_members_edit_for_admins(brain):
+def test_family_books_are_for_parents(brain):
     pool_book = svc.create_book("_household", name="House fund", created_by="Admin")
-    found_member = svc.find_book("Alice", "member", False, pool_book["id"])
-    assert found_member is not None
-    store, _b, access = found_member
-    assert store == "_household"
-    assert access == "read"
-
-    _s, _b, admin_access = svc.find_book("Admin", "member", True, pool_book["id"])
+    store, _b, access = svc.find_book("Alice", "member", False, pool_book["id"])
+    assert store == "_household" and access == "edit"
+    assert svc.find_book("Teen", "kid", False, pool_book["id"]) is None
+    assert svc.find_book("Gran", "guest", False, pool_book["id"]) is None
+    _s, _b, admin_access = svc.find_book("Admin", "kid", True, pool_book["id"])
     assert admin_access == "edit"
-
-    annotated = svc.list_visible_books("Alice", "member", False)
-    entry = next(b for b in annotated if b["id"] == pool_book["id"])
-    assert entry["_owner"] == "household"
-    assert entry["_access"] == "read"
 
 
 def test_book_validation(brain):
@@ -414,17 +407,11 @@ def test_last_book_id_can_be_cleared(brain, book):
 
 
 def test_update_access_survives_concurrent_simplefin_sync(brain, monkeypatch):
-    """The actual demonstrated bug: job_simplefin_sync runs automatically every
-    12h and writes synced_balance_cents via set_account_sync_state() — landing in
-    the same books.json an admin's update_access() call revokes a share on. Both
-    functions did an unlocked load-mutate-save; a widened race window (via a
-    slowed _save) reproduces a lost update without the fix and must not with it."""
+    """Two different writes to the same book at once (a rename and a bank
+    sync) must both land; neither may silently revert the other."""
     import threading
     import time
 
-    from services import auth_service
-
-    auth_service.create_user("bob@example.com", "password1", "Bob")
     book = svc.create_book("Alice", name="Family budget", created_by="Alice")
     account = svc.add_account("Alice", book["id"], {"name": "Checking"})
 
@@ -436,13 +423,13 @@ def test_update_access_survives_concurrent_simplefin_sync(brain, monkeypatch):
 
     monkeypatch.setattr(svc, "_save", slow_save)
 
-    def revoke():
-        svc.update_access("Alice", book["id"], hidden_from=["Bob"])
+    def rename():
+        svc.update_book("Alice", book["id"], {"name": "Renamed"})
 
     def sync():
         svc.set_account_sync_state("Alice", book["id"], account["id"], 12345)
 
-    threads = [threading.Thread(target=revoke), threading.Thread(target=sync)]
+    threads = [threading.Thread(target=rename), threading.Thread(target=sync)]
     for t in threads:
         t.start()
     for t in threads:
@@ -451,6 +438,5 @@ def test_update_access_survives_concurrent_simplefin_sync(brain, monkeypatch):
     data = svc._load("Alice")
     reloaded_book = next(b for b in data["books"] if b["id"] == book["id"])
     reloaded_account = next(a for a in reloaded_book["accounts"] if a["id"] == account["id"])
-    # Both concurrent writes must have landed — neither silently reverted the other.
-    assert reloaded_book["hidden_from"] == ["Bob"]
+    assert reloaded_book["name"] == "Renamed"
     assert reloaded_account["synced_balance_cents"] == 12345
