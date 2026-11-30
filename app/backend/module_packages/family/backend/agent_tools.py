@@ -14,6 +14,35 @@ from services.store.tasks import TASKS
 
 TOOL_SCHEMAS = [
     {
+        "name": "library_search",
+        "description": (
+            "Search the library: reference pages about this family and its life (the family's "
+            "shared pages, plus the person's own). Use it before answering questions about the "
+            "family, its people, places, routines or past decisions. Returns paths, titles and a "
+            "matching snippet; read a page with library_read."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "Words to look for"}},
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "library_read",
+        "description": "Read one library page by the path library_search returned.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "family": {
+                    "type": "boolean",
+                    "description": "true = the family's page, false = the person's own; leave out to try both",
+                },
+            },
+            "required": ["path"],
+        },
+    },
+    {
         "name": "complete_shared_task",
         "description": "Mark a family task as done. Works for the person it is assigned to, the person who added it, or a parent.",
         "input_schema": {
@@ -141,6 +170,20 @@ def execute(name: str, inputs: dict, user: dict):
     """Family tasks for the AI, under the same rules as the app
     (services/family_scope.py): everyone reads, anyone but a Guest adds, the
     owner or a Parent changes and removes, the assignee may tick it off."""
+    if name == "library_search":
+        from services import library_service
+
+        return library_service.search(user, inputs.get("query", ""))
+
+    if name == "library_read":
+        from services import library_service
+
+        try:
+            page = library_service.read(user, inputs.get("path", ""), inputs.get("family"))
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return page or {"error": f"No library page {inputs.get('path')!r}"}
+
     if name == "complete_shared_task":
         row = _family_row(inputs["task_id"])
         if row is None:

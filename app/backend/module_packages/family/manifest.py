@@ -90,6 +90,8 @@ MODULE = ModuleManifest(
     get_router=_get_router,
     owned_brain_paths=[],
     owned_agent_tools=[
+        "library_search",
+        "library_read",
         "complete_shared_task",
         "list_household_members",
         "list_shared_tasks",
@@ -97,7 +99,12 @@ MODULE = ModuleManifest(
         "update_shared_task",
         "delete_shared_task",
     ],
-    read_only_agent_tools=["list_household_members", "list_shared_tasks"],
+    read_only_agent_tools=[
+        "library_search",
+        "library_read",
+        "list_household_members",
+        "list_shared_tasks",
+    ],
     owned_block_types=["family_tasks", "family_goals"],
     owned_search_providers=[
         SearchProviderSpec(key="tasks", label="Family Tasks", resolve=_search_family_tasks),

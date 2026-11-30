@@ -110,6 +110,42 @@ def index_journal(store: str, date: str, content: str, file: Path | None = None)
     )
 
 
+LIBRARY_FOLDER = "Library"
+MEMORY_FILES = ("Long_Term_Memory.md", "Short_Term_Memory.md")
+
+
+def index_library(store: str, path: str, content: str, file: Path | None = None) -> str:
+    """A library page: reference writing the AI can search (USERS/<store>/Library/)."""
+    fields, body = parse_front_matter(content)
+    stat = file.stat() if file is not None and file.exists() else None
+    status = fields.get("status") if isinstance(fields.get("status"), str) else None
+    return documents.index_file(
+        "library",
+        store,
+        path,
+        title=title_of(path, body, fields),
+        body=body,
+        size=stat.st_size if stat else len(content.encode()),
+        mtime=stat.st_mtime if stat else None,
+        meta=fields,
+        status=status,
+    )
+
+
+def index_memory(store: str, path: str, content: str, file: Path | None = None) -> str:
+    """The AI's own memory files at the top of a person's folder."""
+    stat = file.stat() if file is not None and file.exists() else None
+    return documents.index_file(
+        "memory",
+        store,
+        path,
+        title=path.replace("_", " "),
+        body=content,
+        size=stat.st_size if stat else len(content.encode()),
+        mtime=stat.st_mtime if stat else None,
+    )
+
+
 def _read(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
@@ -162,6 +198,19 @@ def reconcile_store(store: str, brain: Path | None = None) -> dict[str, int]:
             if f.is_file() and f.suffix == ".md" and _DATE_RE.match(f.stem)
         }
     _sync("journal", entries, index_journal)
+
+    library_root = root / LIBRARY_FOLDER
+    pages: dict[str, Path] = {}
+    if library_root.is_dir():
+        for file in library_root.rglob("*.md"):
+            rel = file.relative_to(library_root)
+            if any(part.startswith(".") for part in rel.parts):
+                continue
+            pages[rel.with_suffix("").as_posix()] = file
+    _sync("library", pages, index_library)
+
+    memory = {name[:-3]: root / name for name in MEMORY_FILES if (root / name).is_file()}
+    _sync("memory", memory, index_memory)
     return counts
 
 

@@ -40,6 +40,7 @@ def index_file(
     meta: dict[str, Any] | None = None,
     journal_date: str | None = None,
     owner: str | None = None,
+    status: str | None = None,
 ) -> str:
     """Create or refresh the row for one file. Tags, scope, archived and the
     id of an existing row are kept. Returns the document's id."""
@@ -47,15 +48,16 @@ def index_file(
     row = db.fetch_one(
         """
         INSERT INTO documents
-            (id, kind, store, path, owner, scope, title, meta, size, mtime, journal_date, tsv)
+            (id, kind, store, path, owner, scope, title, meta, size, mtime, journal_date, status,
+             tsv)
         VALUES
             (%(id)s, %(kind)s, %(store)s, %(path)s, %(owner)s, %(scope)s, %(title)s, %(meta)s,
-             %(size)s, %(mtime)s, %(journal_date)s,
+             %(size)s, %(mtime)s, %(journal_date)s, %(status)s,
              to_tsvector('simple', %(title)s || ' ' || %(body)s))
         ON CONFLICT (kind, store, path) DO UPDATE SET
             title = EXCLUDED.title, meta = EXCLUDED.meta, size = EXCLUDED.size,
             mtime = EXCLUDED.mtime, journal_date = EXCLUDED.journal_date,
-            tsv = EXCLUDED.tsv, indexed_at = now()
+            status = EXCLUDED.status, tsv = EXCLUDED.tsv, indexed_at = now()
         RETURNING id
         """,
         {
@@ -70,6 +72,7 @@ def index_file(
             "size": size,
             "mtime": mtime,
             "journal_date": journal_date,
+            "status": status,
             # The search index needs text only, and a bounded amount of it.
             "body": body[:200_000],
         },
