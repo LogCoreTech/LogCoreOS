@@ -56,16 +56,6 @@ def test_seed_goal(brain):
     assert goals[0]["due_date"] is not None  # a good example sets one, even though not required
 
 
-def test_seed_asset(brain):
-    from services.assets_service import list_assets
-
-    svc.seed_asset(USER)
-    assets = list_assets(USER)
-    assert len(assets) == 1
-    assert assets[0]["name"].startswith("Example: ")
-    assert assets[0]["template_id"] is None  # blank, no template
-
-
 def test_seed_contact(brain):
     from services.contacts_service import list_contacts
 

@@ -67,7 +67,6 @@ export const finance = {
   bulkDeleteTransactions: (bookId, ids) => post(`/finance/books/${bookId}/transactions/bulk-delete`, { ids }),
   monthlyReport:     (bookId, month)    => get(`/finance/books/${bookId}/reports/monthly?month=${month}`),
   netWorth:          ()                 => get('/finance/networth'),
-  assetTransactions: (assetId)          => get(`/finance/assets/${assetId}/transactions`),
   // Receipts on transactions
   uploadReceipt: (bookId, txId, file)      => uploadFile(`/finance/books/${bookId}/transactions/${txId}/receipts`, file),
   receiptBlob:   (bookId, txId, receiptId) => fetchBlob(`/finance/books/${bookId}/transactions/${txId}/receipts/${receiptId}`),

@@ -393,41 +393,6 @@ def test_bulk_add_defaults_asset_id_none(brain, book, checking):
     assert recs[0]["asset_id"] is None
 
 
-def test_list_transactions_for_asset_scoped_to_visible_books(brain, book, checking):
-    svc.add_transaction(
-        "Alice",
-        book["id"],
-        _tx(checking["id"], -5_00, asset_id="asset-1"),
-        created_by="Alice",
-    )
-    svc.add_transaction("Alice", book["id"], _tx(checking["id"], -3_00), created_by="Alice")
-    mine = svc.list_transactions_for_asset("Alice", "member", False, "asset-1")
-    assert len(mine) == 1
-    assert mine[0]["book_id"] == book["id"]
-    assert mine[0]["book_name"] == "Family budget"
-    # Another user must never see transactions from a book not visible to them
-    assert svc.list_transactions_for_asset("Bob", "member", False, "asset-1") == []
-
-
-def test_list_transactions_for_asset_includes_pool_books(brain):
-    pool_book = svc.create_book("_household", name="House fund", created_by="Admin")
-    acct = svc.add_account("_household", pool_book["id"], {"name": "Cash", "type": "cash"})
-    svc.add_transaction(
-        "_household",
-        pool_book["id"],
-        _tx(acct["id"], -7_00, asset_id="asset-9"),
-        created_by="Admin",
-    )
-    seen = svc.list_transactions_for_asset("Alice", "member", False, "asset-9")
-    assert len(seen) == 1
-    assert seen[0]["book_name"] == "House fund"
-
-
-# ---------------------------------------------------------------------------
-# Last-opened-book prefs (2026-08-15)
-# ---------------------------------------------------------------------------
-
-
 def test_last_book_id_defaults_to_none(brain):
     assert svc.get_last_book_id("Alice") is None
 

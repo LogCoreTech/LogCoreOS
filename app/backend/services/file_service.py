@@ -77,22 +77,6 @@ def goal_progress_history_path(user_name: str) -> Path:
     return user_path(user_name) / "Goals" / "goal_progress_history.json"
 
 
-def assets_path(user_name: str) -> Path:
-    return user_path(user_name) / "Assets" / "assets.json"
-
-
-def assets_files_path(user_name: str) -> Path:
-    return user_path(user_name) / "Assets" / "files"
-
-
-def asset_templates_path() -> Path:
-    return brain_path() / "_system" / "asset_templates.json"
-
-
-def personal_templates_path(user_name: str) -> Path:
-    return user_path(user_name) / "Assets" / "templates.json"
-
-
 def contacts_path(user_name: str) -> Path:
     return user_path(user_name) / "Contacts" / "contacts.json"
 

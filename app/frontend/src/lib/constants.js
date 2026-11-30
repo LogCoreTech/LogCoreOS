@@ -54,7 +54,6 @@ export const QUICK_CREATE_ACTIONS = [
   { module: 'tasks',    label: 'New Task' },
   { module: 'notes',    label: 'New Note' },
   { module: 'calendar', label: 'New Event' },
-  { module: 'assets',   label: 'New Asset' },
   { module: 'contacts', label: 'New Contact' },
   { module: 'finance',  label: 'New Transaction' },
 ]

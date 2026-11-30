@@ -12,7 +12,7 @@ import useScrollLock from '../lib/useScrollLock'
 const PRIORITIES = ['High', 'Medium', 'Low']
 const TYPES = ['todo', 'recurring', 'appointment']
 
-export default function TaskModal({ task, categories: propCategories, defaultType, saveApi, users, assets, defaultAssetId, defaultGoalId, defaultTitle, defaultTags, defaultRecurrence, onClose, onSave, onDelete }) {
+export default function TaskModal({ task, categories: propCategories, defaultType, saveApi, users, defaultGoalId, defaultTitle, defaultTags, defaultRecurrence, onClose, onSave, onDelete }) {
   const editing = !!task
   // Assigned household tasks live in another store — open them view-only.
   // Tasks page tags them with `_source`; Calendar tags them with `_household`.
@@ -35,7 +35,7 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
     due_time:    task?.due_time    || '',
     notes:       task?.notes       || '',
     assigned_to: task?.assigned_to || '',
-    asset_id:    task?.asset_id    || defaultAssetId || '',
+    asset_id:    task?.asset_id    || '',
     goal_id:     task?.goal_id     || defaultGoalId || '',
     tags:        task?.tags        || defaultTags || [],
   })
@@ -399,19 +399,6 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
               <select value={form.assigned_to} onChange={e => set('assigned_to', e.target.value)} className="input">
                 <option value="">Unassigned</option>
                 {users.map(u => <option key={u.name} value={u.name}>{u.name}</option>)}
-              </select>
-            </div>
-          )}
-
-          {/* Linked asset — only shown when an assets list is provided (assets module on) */}
-          {assets && assets.length > 0 && (
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Linked asset <span className="text-charcoal-400 font-normal">(optional)</span>
-              </label>
-              <select value={form.asset_id} onChange={e => set('asset_id', e.target.value)} className="input">
-                <option value="">None</option>
-                {assets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
           )}

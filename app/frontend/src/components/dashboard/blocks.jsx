@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { ALL_MODULES, catColor } from '../../lib/constants'
 import { deepLinkUrl } from '../../lib/deepLinks'
 import { contacts as contactsApi } from '../../module_packages/contacts/frontend/api'
-import { assets as assetsApi } from '../../module_packages/assets/frontend/api'
 import { tasks as tasksApi } from '../../module_packages/tasks/frontend/api'
 import { ACTION_MODULE_BY_KIND, buttonColorClasses } from './actionKinds'
 
@@ -19,9 +18,6 @@ async function runStatusAction(recordKind, preset, recordId) {
   if (recordKind === 'task') {
     const status = preset === 'mark_done' ? 'done' : preset === 'mark_skipped' ? 'skipped' : 'pending'
     await tasksApi.update(recordId, { status })
-  } else if (recordKind === 'asset') {
-    if (preset === 'unarchive') await assetsApi.unarchive(recordId)
-    else await assetsApi.archive(recordId)
   }
 }
 
@@ -259,18 +255,10 @@ export function StatusButtonBlock({ data, onAction }) {
       if (data.record_type === 'task') {
         await tasksApi.update(data.record_id, { status: data.target_status })
       } else if (data.record_type === 'contact') {
-        // Contacts have no "fields" wrapper like Assets do — PATCH /contacts/{id}
-        // is a flat body, so this must be {gender: 'male'}, never
+        // PATCH /contacts/{id} is a flat body, so this must be {gender: 'male'}, never
         // {fields: {gender: 'male'}}, or the API silently accepts it and
         // changes nothing (pydantic ignores unknown keys).
         if (data.field_key) await contactsApi.update(data.record_id, { [data.field_key]: data.field_value })
-      } else if (data.record_type === 'asset') {
-        if (data.action === 'unarchive') await assetsApi.unarchive(data.record_id)
-        else if (data.action === 'set_field' && data.field_key) {
-          await assetsApi.update(data.record_id, { fields: { [data.field_key]: data.field_value } })
-        } else {
-          await assetsApi.archive(data.record_id)
-        }
       }
       setState('done')
       onAction?.()

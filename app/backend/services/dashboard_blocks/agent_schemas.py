@@ -39,7 +39,6 @@ AGENT_CONFIG_SCHEMAS: dict[str, list[dict]] = {
     "top3_tasks": [_TASK_SORT_MODE_FIELD],
     "due_today": [_TASK_SORT_MODE_FIELD],
     "finance_activity": [
-        {"key": "asset_id", "label": "Asset id", "kind": "asset", "optional": True},
         {"key": "contact_id", "label": "Contact id", "kind": "contact", "optional": True},
         {"key": "book_id", "label": "Finance book id", "kind": "financeBook", "optional": True},
     ],
@@ -47,55 +46,6 @@ AGENT_CONFIG_SCHEMAS: dict[str, list[dict]] = {
     "linked_deals": [{"key": "contact_id", "label": "Contact id", "kind": "contact"}],
     "custom_fields": [
         {"key": "contact_id", "label": "Contact id", "kind": "contact", "optional": True},
-        {"key": "asset_id", "label": "Asset id", "kind": "asset", "optional": True},
-    ],
-    "linked_assets": [
-        {
-            "key": "contact_id",
-            "label": "Contact id (shows the assets linked to them)",
-            "kind": "contact",
-        }
-    ],
-    "collection": [
-        {
-            "key": "template_id",
-            "label": "Asset template id to show records from",
-            "kind": "assetTemplate",
-        },
-        {
-            "key": "link_contact_id",
-            "label": "Only show records linked to this contact id",
-            "kind": "contact",
-            "optional": True,
-        },
-        {
-            "key": "display_fields",
-            "label": "Which of the template's own field keys to show",
-            "kind": "templateFields",
-            "dependsOn": "template_id",
-        },
-        {
-            "key": "status_field",
-            "label": "One of the template's own select-type field keys — adds a one-click status control",
-            "kind": "templateSelectField",
-            "dependsOn": "template_id",
-            "optional": True,
-        },
-        {
-            "key": "view",
-            "label": "Layout",
-            "kind": "select",
-            "options": [
-                {"value": "list", "label": "List"},
-                {"value": "kanban", "label": "Kanban (grouped by status)"},
-                {"value": "count", "label": "Count only"},
-            ],
-        },
-    ],
-    "documents": [{"key": "asset_id", "label": "Asset id", "kind": "asset"}],
-    "linked_tasks": [{"key": "asset_id", "label": "Asset id", "kind": "asset"}],
-    "linked_contact": [
-        {"key": "asset_id", "label": "Asset id (shows its linked contact)", "kind": "asset"}
     ],
     "note_embed": [{"key": "path", "label": "Note path", "kind": "note"}],
     "journal_entry": [{"key": "date", "label": "Date (YYYY-MM-DD)", "kind": "date"}],
@@ -149,7 +99,6 @@ AGENT_CONFIG_SCHEMAS: dict[str, list[dict]] = {
             "options": [
                 {"value": "task", "label": "Task"},
                 {"value": "contact", "label": "Contact"},
-                {"value": "asset", "label": "Asset"},
             ],
         },
         {
@@ -180,30 +129,6 @@ AGENT_CONFIG_SCHEMAS: dict[str, list[dict]] = {
             "label": "Which contact field to update (gender or marital_status)",
             "kind": "contactField",
             "showIf": {"key": "record_type", "equals": "contact"},
-        },
-        {
-            "key": "asset_id",
-            "label": "Asset id",
-            "kind": "asset",
-            "showIf": {"key": "record_type", "equals": "asset"},
-        },
-        {
-            "key": "asset_action",
-            "label": "Action",
-            "kind": "select",
-            "options": [
-                {"value": "archive", "label": "Archive"},
-                {"value": "unarchive", "label": "Unarchive"},
-                {"value": "set_field", "label": "Set a field value"},
-            ],
-            "showIf": {"key": "record_type", "equals": "asset"},
-        },
-        {
-            "key": "select_field",
-            "label": "Which of the asset's own select-type template fields to set",
-            "kind": "assetSelectField",
-            "dependsOn": "asset_id",
-            "showIf": {"key": "asset_action", "equals": "set_field"},
         },
         {"key": "label", "label": "Button label (optional)", "kind": "text", "optional": True},
     ],

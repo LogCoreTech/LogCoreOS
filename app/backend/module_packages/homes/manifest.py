@@ -139,7 +139,7 @@ MODULE = ModuleManifest(
         "blurb": "One page per house — rented or owned — pulling together every task, note, event, and expense you've tagged as belonging to it.",
         "howto": [
             "Create a home and pick Rent or Own — each has its own relevant fields (lease dates and rent for a rental, purchase details and mortgage payment for one you own).",
-            "Every home gets its own tag the moment you create it, shown on its Overview tab — apply that tag to a task, note, event, transaction, asset, or contact anywhere else in the app and it shows up here automatically.",
+            "Every home gets its own tag the moment you create it, shown on its Overview tab — apply that tag to a task, note, event, transaction, or contact anywhere else in the app and it shows up here automatically.",
             "Link a landlord or lender straight to an existing Contact so their info stays in one place.",
             "If you share a household, an admin (or anyone granted pool management) can create a home that everyone shares instead of one just for themselves.",
             "Deleting a home moves it to Trash like everything else — restorable for 30 days. Tagged items elsewhere are never touched by deleting the home itself.",

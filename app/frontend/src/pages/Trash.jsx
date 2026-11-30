@@ -16,7 +16,6 @@ const MODULE_LABELS = {
   goals: 'Goals',
   journal: 'Journal',
   notes: 'Notes',
-  assets: 'Assets',
   contacts: 'Contacts',
   finance: 'Finance',
   dashboard: 'Dashboards',

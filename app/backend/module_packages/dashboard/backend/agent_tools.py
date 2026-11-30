@@ -168,7 +168,7 @@ TOOL_SCHEMAS = [
                 "icon": {"type": "string", "description": "Optional emoji"},
                 "subject_type": {
                     "type": "string",
-                    "enum": ["contact", "asset"],
+                    "enum": ["contact"],
                     "description": "Optional — if set, every dashboard from this template picks one contact/asset as its subject",
                 },
                 "blocks": {
@@ -196,7 +196,7 @@ TOOL_SCHEMAS = [
                 "template_id": {"type": "string"},
                 "label": {"type": "string"},
                 "icon": {"type": "string"},
-                "subject_type": {"type": "string", "enum": ["contact", "asset"]},
+                "subject_type": {"type": "string", "enum": ["contact"]},
                 "blocks": {
                     "type": "array",
                     "items": {"type": "object"},

@@ -675,19 +675,3 @@ def net_worth(
         current_user.get("feature_role", "member"),
         current_user.get("role") == "admin",
     )
-
-
-@router.get("/assets/{asset_id}/transactions")
-def asset_transactions(
-    asset_id: str,
-    current_user: dict = Depends(_require_finance),
-    _rl: None = Depends(_read_limit),
-):
-    """Transactions tagged with this asset, across every book the viewer can see."""
-    _validate_id(asset_id, "asset ID")
-    return finance_service.list_transactions_for_asset(
-        current_user["name"],
-        current_user.get("feature_role", "member"),
-        current_user.get("role") == "admin",
-        asset_id,
-    )

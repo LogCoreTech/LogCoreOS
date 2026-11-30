@@ -3,17 +3,13 @@ import { dashboards as dashboardsApi } from '../../module_packages/dashboard/fro
 import { BLOCK_REGISTRY, getConfigFields } from './blockRegistry'
 import { ACTION_PRESETS_BY_KIND, BUTTON_COLORS } from './actionKinds'
 import ContactPicker from '../contacts/ContactPicker'
-import AssetPickerField from '../AssetPickerField'
 import HomePickerField from '../HomePickerField'
 import TaskPicker from '../TaskPicker'
 import EventPicker from '../EventPicker'
 import NotePicker from '../NotePicker'
 import FinanceBookPicker from '../finance/FinanceBookPicker'
 import ModuleAndRecordPicker from './ModuleAndRecordPicker'
-import AssetSelectFieldPicker from './AssetSelectFieldPicker'
 import ContactFieldPicker from './ContactFieldPicker'
-import TemplatePicker from './TemplatePicker'
-import TemplateFieldsPicker from './TemplateFieldsPicker'
 import useEscapeToClose from '../../lib/useEscapeToClose'
 import useFocusTrap from '../../lib/useFocusTrap'
 import useScrollLock from '../../lib/useScrollLock'
@@ -68,8 +64,6 @@ function renderField(f, config, setConfig, templateMode = false, subjectType = n
           placeholder="Search contacts…"
         />
       )
-    case 'asset':
-      return <AssetPickerField label={label} value={val} onChange={set} />
     case 'home':
       return <HomePickerField label={label} value={val} onChange={set} />
     case 'task':
@@ -88,37 +82,8 @@ function renderField(f, config, setConfig, templateMode = false, subjectType = n
           onChange={(module, recordId, section) => setConfig({ ...config, module, record_id: recordId, section })}
         />
       )
-    case 'assetSelectField':
-      return (
-        <AssetSelectFieldPicker
-          label={label}
-          assetId={config[f.dependsOn]}
-          value={val}
-          onChange={set}
-        />
-      )
     case 'contactField':
       return <ContactFieldPicker label={label} value={val} onChange={set} />
-    case 'assetTemplate':
-      return <TemplatePicker label={label} value={val} onChange={set} />
-    case 'templateFields':
-      return (
-        <TemplateFieldsPicker
-          label={label}
-          templateId={config[f.dependsOn]}
-          value={val}
-          onChange={set}
-        />
-      )
-    case 'templateSelectField':
-      return (
-        <AssetSelectFieldPicker
-          label={label}
-          templateId={config[f.dependsOn]}
-          value={val}
-          onChange={set}
-        />
-      )
     case 'date':
       return (
         <div>

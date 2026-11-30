@@ -27,7 +27,6 @@ export default {
       defaultLayout: { w: 12, h: 9 },
       shape: 'list',
       configSchema: [
-        { key: 'asset_id', label: 'Asset', kind: 'asset', optional: true },
         { key: 'contact_id', label: 'Contact', kind: 'contact', optional: true },
         { key: 'book_id', label: 'Finance Book', kind: 'financeBook', optional: true },
       ],

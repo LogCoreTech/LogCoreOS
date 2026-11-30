@@ -24,16 +24,6 @@ export default {
   loadPage: () => import('./frontend/Contacts.jsx'),
   blocks: [
     {
-      type: 'linked_assets',
-      loadComponent: () => import('./frontend/LinkedAssetsBlock.jsx'),
-      icon: '🔗',
-      label: "Contact's Linked Assets",
-      defaultLayout: { w: 9, h: 9 },
-      shape: 'list',
-      recordKind: 'asset',
-      configSchema: [{ key: 'contact_id', label: 'Contact (shows the assets linked to them)', kind: 'contact' }],
-    },
-    {
       type: 'contacts_list',
       loadComponent: () => import('./frontend/ContactsListBlock.jsx'),
       icon: '👥',

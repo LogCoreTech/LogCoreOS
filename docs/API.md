@@ -1015,56 +1015,6 @@ Delete a shared event. **Pool managers only** (admin or `household` grant). Retu
 
 ---
 
-## Assets
-
-Router mounted at `/api/v1/assets` (module id `assets` — converted into `module_packages/assets/` 2026-08-27; the 11th converted module, first of the three largest remaining, NOT locked — a normal optional module like Notes, unlike Tasks/Chat/Dashboards in between). Requires the `assets` module . Assets form a tree via `parent_id`; every object is built from an admin-curated **template** (ordered typed fields). `services/assets_service.py`/`assets_index.py` both stay core — `module_packages/dashboard/backend/router.py` imports `assets_service` directly for its own Dashboard Hero subject resolver, the strongest "stays core" evidence of any conversion so far.
-
-### Templates
-
-| Method | Path | Access | Notes |
-|--------|------|--------|-------|
-| `GET` | `/assets/templates` | module users | templates the viewer can build from: role-permitted global + own personal + accepted-shared (each tagged `_scope`: global/own/shared). A default global 📁 **Folder** template (key `folder`, no custom fields) is seeded once by migration `m006` |
-| `POST` | `/assets/templates` | module users | `{key, label, icon, fields:[...], owner:"me"\|"global"}`; `global` = admin only; key slug immutable, unique within owner |
-| `POST` | `/assets/templates/example?owner=me\|global` | module users (global=admin) | insert an editable example template |
-| `PATCH` | `/assets/templates/{id}` | owner / admin (global) | replace label/icon/fields (+ `restrict_roles` for global) |
-| `DELETE` | `/assets/templates/{id}` | owner / admin (global) | `409` if any asset still uses it |
-| `PUT` | `/assets/templates/{id}/access` | owner / admin (global) | personal: `{shared_with:[{target}]}` (request handshake); global: `{restrict_roles:[...]}` |
-| `POST` | `/assets/templates/{id}/leave` | recipient | remove self from a shared personal template (global can't be left) |
-| `GET` | `/assets/roles` | module users | feature-role names for the share-by-role picker |
-| `POST` | `/assets/shares/respond` | recipient | `{notif_id, accept}` — accept/decline a share request (asset or template) delivered as an actionable notification |
-
-### Assets
-
-| Method | Path | Access | Notes |
-|--------|------|--------|-------|
-| `GET` | `/assets` | module users | own + household pool + shared-to-me (annotated `_owner`/`_access`; contribute-level entries also carry `_caps`); `?template=`, `?include_archived=true`. Share resolution is index-routed (`assets_share_index.json`) |
-| `GET` | `/assets/members` | module users | member display **names only** for share/hide selectors |
-| `GET` | `/assets/by-contact/{contact_id}` | module users | viewer-visible assets referencing this contact in a **`contact`-type template field** (field type stores a CRM contact id; renders a ContactPicker in the editor and a jump link in AssetView). Feeds the contact References section |
-| `POST` | `/assets` | module users | `{template_id\|template, name, parent_id?, fields?, custom_field_defs?, notes?, owner:"me"\|"pool"}`; **`template_id`/`template` are both optional (2026-08-17)** — omit both for a blank asset (`template`/`template_id` come back `null`); `pool` needs admin/`pool_edit`. `parent_id` set → child created in the **parent's store** (requires edit access) inheriting its `shared_with`+`hidden_from` (the "group" mechanic). Asset responses embed the resolved template as `_template` (`{}` for a blank asset — never `null`; `null` specifically means a stale template reference that used to exist and was deleted). When the record is created outside the caller's own store, the response carries `_owner` (`household`/owner name) + `_access: "edit"` like list/find responses |
-| — | — | — | **`fields` on a blank asset** (no `template_id`/`template` at all) is freeform by default (2026-08-17) — any `{label: value}` pairs are accepted directly (label trimmed/capped to 60 chars, value to 2000, capped at 40 fields), UNLESS the key matches an entry in **`custom_field_defs`** (2026-08-18), in which case it gets the same typed `_validate_value()` check a templated field would (`text\|number\|date\|boolean\|select\|contact`, same shape/validation as a real Template's own `fields: [{key,label,type,options?}]`, via `_validate_field_defs()`). An undefined key still falls back to freeform. A real template with an empty `fields` array (e.g. the seeded Folder template) is NOT treated as blank — it still rejects unknown keys as `400 Unknown field`, and `custom_field_defs` has no effect on it. |
-| `PUT` | `/assets/{id}/access` | owner (pool: admin/grant) | share entries are **requests**: `{shared_with:[{target,access,caps?}], hidden_from?, contributors?, cascade=true}`; each new target (user/household/role) is notified and the asset stays hidden until they accept. `access` is `read` \| `contribute` \| `edit` — **contribute** carries a `caps` object `{fields:[keys], add:[comments\|files\|children]}` naming exactly which template fields the person may change and what they may add (missing caps default to comment-only). **Resolution is specificity-based: an entry targeting the viewer by name fully overrides any group/role entry** (so one member of an edit-shared group can be restricted to contribute); union only happens between same-level contribute entries. `hidden_from` accepts user names **and dynamic `role:<feature_role>` entries** (hides from everyone holding that role, future assignees included). `contributors` (pool assets only, admin/pool-manager): `[{target: household\|name, caps}]` — capability grants without the accept handshake, since pool assets are already household-visible; `shared_with` on pool assets stays rejected. A **by-name contributor entry also downgrades a non-admin `pool_edit` manager** to those caps on that asset (group entries never downgrade managers; admins are never restricted) |
-| `POST` | `/assets/{id}/comments` | edit-level, or contribute with `comments` cap | `{text}` (≤2000 chars) → appended to the asset's attributed comment log (cap 100, oldest trimmed). `400` while `comments_hidden` is on. Notifies every edit-level user (owner, accepted edit shares; pool: admins + `pool_edit` grantees) except the author and anyone who muted the asset/an ancestor — in-app notification with an `open_asset` action (NotifBell "View →" jumps to `/assets?asset=<id>`) plus web push with the same deep link |
-| `DELETE` | `/assets/{id}/comments/{comment_id}` | **admin only** | comments are an audit-style log — authors/owners cannot delete; owners hide the section instead. `204` |
-| `PUT` | `/assets/{id}/comments/visibility` | edit-level users | `{hidden: bool}` — turn comments off (or back on) for ALL users on this asset (set from the edit page); data kept, posting blocked while off. Per-user collapsing of the section is frontend-only state (resets on reopen) |
-| `GET` | `/assets/{id}/mute` | any viewer | viewer's own comment-notification state: `{muted, self, via, via_name}` — `via` names the node whose mute covers this asset (self or an ancestor) |
-| `PUT` | `/assets/{id}/mute` | any viewer | `{muted: bool}` — per-user opt in/out of comment notifications for this asset **and its whole subtree** (stored per user in `USERS/{name}/Assets/comment_mutes.json`; delivery walks ancestors). Returns the new state |
-| `POST` | `/assets/{id}/leave` | share recipient | remove self from an asset shared with you |
-| `GET`/`PATCH` | `/assets/{id}` | per access | PATCH allowed for owner/edit-share/pool manager; records history. Re-parent (move) is same-owner only |
-| `POST` | `/assets/{id}/archive` · `/unarchive` | owner / pool manager | **per-node**; `?cascade=true` (un)archives the whole subtree. Archiving only a parent leaves its children active (they float to top level) |
-| `DELETE` | `/assets/{id}` | owner (personal) / **admin** (pool) | `409` if it has children; removes attachment files |
-| `POST` | `/assets/bulk-delete` | per-item, same as single delete | `{ids: [...]}` — deepest (leaf) items are deleted first so a same-request parent+child selection succeeds instead of hitting the has-children `409`; one item's failure doesn't abort the rest. Returns `{deleted: [...], failed: [{id, error}]}` |
-| `POST` | `/assets/{id}/convert` | **admin** | `{target:"pool"}` — move subtree + files to `_household`; strips shares |
-| `POST` | `/assets/{id}/attach-template` | edit access | `{template_id}` (2026-08-18) — "Save as template" second half: retroactively attaches a real Template to a currently-blank asset (frontend creates the Template first via a plain `POST /assets/templates` call from the asset's own `custom_field_defs`, then calls this). `400` if the asset already has a template. Self-service, unlike `/convert` above — this never touches sharing/pool membership, just which template the caller's own asset points at. Clears `custom_field_defs` and re-validates existing field values against the template's real defs (should pass unchanged, checked anyway) |
-| `POST` | `/assets/{id}/files` | owner/edit-share | multipart `file`; jpeg/png/webp/avif/pdf; 10 MB; ≤20 per asset |
-| `GET` | `/assets/{id}/files/{file_id}` | any access | binary response |
-| `DELETE` | `/assets/{id}/files/{file_id}` | owner/edit-share | `204` |
-
-### Task linking
-
-`POST /tasks` and `PATCH /tasks/{id}` accept an optional `asset_id` field linking the task to an asset, and (2026-08-28, mirrors `asset_id` exactly) an optional `goal_id` field linking the task to a Goal — see the Goals section below.
-
----
-
 ## Finance
 
 Router mounted at `/api/v1/finance` (module id `finance` — converted into `module_packages/finance/` 2026-08-28; the 13th and FINAL module in the entire Mod Store rollout. Split across SIX separate router files — `router.py`/`router_banking.py`/`router_planning.py`/`router_invoicing.py`/`router_sharing.py`/`router_transfers.py`, 78 endpoints total — composed into one parent router by `manifest.py`'s `_get_router()` since `ModuleManifest.get_router()` only supports returning one; each sub-router keeps its own original tag, so the OpenAPI grouping below is byte-identical to before this conversion). Requires the `finance` module (disabled for the `guest` feature role by default). All amounts are **signed integer cents**: positive = income, negative = expense.

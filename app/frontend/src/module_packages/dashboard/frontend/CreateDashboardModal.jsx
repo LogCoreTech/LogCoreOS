@@ -2,7 +2,6 @@ import { useEffect, useState, useRef } from 'react'
 import { dashboardTemplates as templatesApi, dashboards as dashboardsApi } from './api'
 import EmojiPicker from '../../../components/EmojiPicker'
 import ContactPicker from '../../../components/contacts/ContactPicker'
-import AssetPickerField from '../../../components/AssetPickerField'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
@@ -133,13 +132,6 @@ export default function CreateDashboardModal({ pool = false, onCreated, onClose 
                 value={{ contactId: subjectId }}
                 onChange={(_name, id) => setSubjectId(id)}
                 placeholder="Search contacts…"
-              />
-            )}
-            {needsSubject && template.subject_type === 'asset' && (
-              <AssetPickerField
-                label="Which asset is this dashboard for?"
-                value={subjectId}
-                onChange={setSubjectId}
               />
             )}
 

@@ -6,14 +6,13 @@ import ContactPicker from '../../../components/contacts/ContactPicker'
 import TaskModal from '../../../components/TaskModal'
 import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
 
-const TABS = ['overview', 'tasks', 'notes', 'money', 'events', 'assets', 'contacts']
+const TABS = ['overview', 'tasks', 'notes', 'money', 'events', 'contacts']
 const TAB_LABELS = {
   overview: 'Overview',
   tasks: 'Tasks',
   notes: 'Notes',
   money: 'Money',
   events: 'Events',
-  assets: 'Assets',
   contacts: 'Contacts',
 }
 
@@ -198,7 +197,6 @@ export default function HomeDetail({
     notes: visibleItems.filter(i => itemKind(i) === 'notes'),
     money: visibleItems.filter(i => itemKind(i) === 'finance'),
     events: visibleItems.filter(i => itemKind(i) === 'events'),
-    assets: visibleItems.filter(i => itemKind(i) === 'assets'),
     contacts: visibleItems.filter(i => itemKind(i) === 'contacts'),
   }
 

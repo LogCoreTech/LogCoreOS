@@ -32,7 +32,6 @@ function formatDueTime(due_time) {
 export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDelete, onSave }) {
   const navigate = useNavigate()
   const [goalTitle, setGoalTitle] = useState(null)
-  const [assetTitle, setAssetTitle] = useState(null)
   const [loading, setLoading] = useState(false)
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
   const cardRef = useRef(null)
@@ -52,14 +51,8 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
         .then(d => setGoalTitle(d.goal.title))
         .catch(() => {})
     }
-    if (task.asset_id) {
-      import('../module_packages/assets/frontend/api')
-        .then(({ assets }) => assets.get(task.asset_id))
-        .then(a => setAssetTitle(a.name))
-        .catch(() => {})
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task.goal_id, task.asset_id])
+  }, [task.goal_id])
 
   async function toggleComplete() {
     setLoading(true)
@@ -177,7 +170,7 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
             <p className="text-xs text-charcoal-400">Assigned to {task.assigned_to}</p>
           )}
 
-          {(goalTitle || assetTitle) && (
+          {goalTitle && (
             <div className="flex flex-wrap gap-2">
               {goalTitle && (
                 <button
@@ -186,15 +179,6 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
                   className="text-xs px-2 py-1 rounded-full bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300 hover:border-orange-400 border border-transparent"
                 >
                   🎯 {goalTitle}
-                </button>
-              )}
-              {assetTitle && (
-                <button
-                  type="button"
-                  onClick={() => navigate(deepLinkUrl('assets', task.asset_id))}
-                  className="text-xs px-2 py-1 rounded-full bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300 hover:border-orange-400 border border-transparent"
-                >
-                  📦 {assetTitle}
                 </button>
               )}
             </div>

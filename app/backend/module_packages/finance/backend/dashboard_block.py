@@ -14,18 +14,8 @@ from services.dashboard_blocks.registry import (
 
 
 def resolve_finance_activity(ctx: BlockRenderCtx) -> BlockRenderResult:
-    asset_id = ctx.config.get("asset_id")
     contact_id = ctx.config.get("contact_id")
     book_id = ctx.config.get("book_id")
-
-    if asset_id:
-        try:
-            txs = finance_service.list_transactions_for_asset(
-                ctx.viewer, ctx.viewer_role, ctx.is_admin, asset_id
-            )
-        except Exception:
-            return BlockRenderResult(ok=False, locked_reason="no_access")
-        return BlockRenderResult(ok=True, data={"transactions": txs[:10]})
 
     if book_id:
         found = finance_service.find_book(ctx.viewer, ctx.viewer_role, ctx.is_admin, book_id)
@@ -77,7 +67,6 @@ register(
         category="record_linked",
         resolver=resolve_finance_activity,
         record_ref_fields={
-            "asset_id": "assets",
             "contact_id": "contacts",
             "book_id": "finance_books",
         },

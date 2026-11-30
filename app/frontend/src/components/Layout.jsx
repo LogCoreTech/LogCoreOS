@@ -5,7 +5,6 @@ import { ALL_MODULES, getShortcutsForUser } from '../lib/constants'
 import { suggestions as sugApi, presence as presenceApi } from '../lib/api'
 import { finance as financeApi } from '../module_packages/finance/frontend/api'
 import { contacts as contactsApi } from '../module_packages/contacts/frontend/api'
-import { assets as assetsApi } from '../module_packages/assets/frontend/api'
 import { dashboards as dashboardsApi, dashboardTemplates as dashboardTemplatesApi } from '../module_packages/dashboard/frontend/api'
 import { notes as notesApi } from '../module_packages/notes/frontend/api'
 import { deepLinkUrl } from '../lib/deepLinks'
@@ -53,7 +52,6 @@ function NotifBell() {
 
   // Navigation actions rendered as a View → button.
   function navTarget(action) {
-    if (action?.type === 'open_asset') return deepLinkUrl('assets', action.asset_id)
     if (action?.type === 'open_admin_banking') return `/settings/admin/users/${action.user_id || ''}`
     if (action?.type === 'open_finance_book') return deepLinkUrl('finance', action.book_id)
     if (action?.type === 'open_contact') return deepLinkUrl('contacts', action.contact_id)
@@ -109,10 +107,11 @@ function NotifBell() {
       else if (n.action?.type === 'notes_share') await notesApi.respondShare(n.id, accept)
       // dashboard_share/dashboard_template_share take (owner, id, accept) —
       // a different shape than the notif-id-keyed respondShare every other
-      // module above uses — so they can't fall through to the assets default.
+      // module above uses.
       else if (n.action?.type === 'dashboard_share') await dashboardsApi.respondShare(n.action.owner, n.action.dashboard_id, accept)
       else if (n.action?.type === 'dashboard_template_share') await dashboardTemplatesApi.respondShare(n.action.owner, n.action.template_id, accept)
-      else await assetsApi.respondShare(n.id, accept)
+      // Any other action type (e.g. one left by a removed module) has nothing
+      // to answer it — it just stays resolved locally.
     } catch { /* keep resolved locally */ }
     load()
   }

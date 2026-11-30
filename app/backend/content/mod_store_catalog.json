@@ -65,14 +65,6 @@
       "status": "available"
     },
     {
-      "id": "assets",
-      "name": "Assets",
-      "description": "Track anything you own as flexible, nestable objects built from templates.",
-      "category": "general",
-      "icon": "🗂️",
-      "status": "available"
-    },
-    {
       "id": "contacts",
       "name": "Contacts",
       "description": "Your address book — contacts, interactions, and your own Profile.",

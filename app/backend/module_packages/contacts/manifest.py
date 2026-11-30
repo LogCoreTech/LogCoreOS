@@ -334,7 +334,7 @@ MODULE = ModuleManifest(
         "log_interaction",
     ],
     read_only_agent_tools=["list_contacts", "get_contact"],
-    owned_block_types=["contacts_list", "linked_assets"],
+    owned_block_types=["contacts_list"],
     owned_trash_types=["contact"],
     owned_metric_providers=[
         MetricProviderSpec(
@@ -390,7 +390,7 @@ MODULE = ModuleManifest(
             "Log interactions (calls, emails, meetings, notes) to keep a timeline for each contact.",
             "Set a follow-up date on an interaction to get reminded.",
             "Link two contacts as affiliated (family, a company and its people, etc.) — the link shows on both contacts' cards.",
-            'Share contacts like assets and finance — "contribute" lets someone log interactions without editing the core record.',
+            'Share contacts like finance books — "contribute" lets someone log interactions without editing the core record.',
             "Delete a contact from its edit screen — your own contacts anytime, a shared household contact only if you're an admin.",
             "Convert a personal contact into a shared household contact from its edit screen — or convert several at once from the → Household button in the Contacts page toolbar, which only shows up when you have contacts eligible to convert.",
             "Add Core Values as individual pills, one at a time, instead of typing them all into one field.",

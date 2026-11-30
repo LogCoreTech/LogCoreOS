@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
 
-from services import assets_service as assets_svc
 from services import auth_service, contacts_service
 from services import dashboard_templates_service as tmpl_svc
 from services import dashboards_service as svc
@@ -309,7 +308,9 @@ def test_template_crud_and_reference_guard(users):
 
 
 def test_create_from_template_requires_subject_when_declared(users):
-    t = tmpl_svc.create_template({"label": "Needs Subject", "subject_type": "asset"}, owner="Alice")
+    t = tmpl_svc.create_template(
+        {"label": "Needs Subject", "subject_type": "contact"}, owner="Alice"
+    )
     with pytest.raises(ValueError):
         svc.create_dashboard("Alice", "Alice", "Missing Subject", template_id=t["id"])
 
@@ -419,7 +420,7 @@ def test_subject_substitution_renders_each_instances_own_contact(users):
         {
             "label": "Contact Overview",
             "subject_type": "contact",
-            "blocks": [{"type": "linked_assets", "config": {"contact_id": "$subject"}}],
+            "blocks": [{"type": "custom_fields", "config": {"contact_id": "$subject"}}],
         },
         owner="Alice",
     )
@@ -434,8 +435,8 @@ def test_subject_substitution_renders_each_instances_own_contact(users):
 
     r1 = render_block(d1, d1["blocks"][0], "Alice", "member", False, "edit")
     r2 = render_block(d2, d2["blocks"][0], "Alice", "member", False, "edit")
-    assert r1.ok is True and r1.data["contact_name"] == "Acme Co"
-    assert r2.ok is True and r2.data["contact_name"] == "Globex Inc"
+    assert r1.ok is True and r1.data["name"] == "Acme Co"
+    assert r2.ok is True and r2.data["name"] == "Globex Inc"
 
 
 def test_subject_substitution_locked_when_no_subject_set_yet(users):
@@ -443,7 +444,7 @@ def test_subject_substitution_locked_when_no_subject_set_yet(users):
         {
             "label": "No Subject Yet",
             "subject_type": "contact",
-            "blocks": [{"type": "linked_assets", "config": {"contact_id": "$subject"}}],
+            "blocks": [{"type": "custom_fields", "config": {"contact_id": "$subject"}}],
         },
         owner="Alice",
     )
@@ -490,33 +491,6 @@ def _ctx(viewer="Alice", config=None, is_admin=False, owner="Alice"):
         dashboard_owner=owner,
     )
 
-
-def test_asset_links_contact_helper(users):
-    t = assets_svc.create_template(
-        {"key": "listing1", "label": "Listing", "fields": [{"key": "client", "type": "contact"}]},
-        owner="Alice",
-    )
-    linked = assets_svc.create_asset(
-        "Alice",
-        {"template_id": t["id"], "name": "House", "fields": {"client": "c-1"}},
-        created_by="Alice",
-    )
-    unlinked = assets_svc.create_asset(
-        "Alice", {"template_id": t["id"], "name": "Other", "fields": {}}, created_by="Alice"
-    )
-    assert assets_svc.asset_links_contact(linked, t, "c-1") is True
-    assert assets_svc.asset_links_contact(linked, t, "c-2") is False
-    assert assets_svc.asset_links_contact(unlinked, t, "c-1") is False
-    assert (
-        assets_svc.asset_links_contact(linked, {"fields": []}, "c-1") is False
-    )  # no contact-type fields at all
-
-
-# Collection block's own tests moved to
-# module_packages/assets/tests/test_assets_dashboard_block.py when assets/
-# converted (2026-08-27) — resolve_collection() itself moved out of the old
-# dashboard_blocks/_collections.py into module_packages/assets/backend/
-# dashboard_block.py, gaining module="assets" gating for the first time.
 
 # Contacts List block's own tests moved to
 # module_packages/contacts/tests/test_contacts_dashboard_block.py when

@@ -1022,6 +1022,124 @@ def m037_remove_automations(brain: Path) -> None:
             path.unlink()
 
 
+_ASSET_BLOCK_TYPES = {
+    "documents",
+    "linked_tasks",
+    "linked_contact",
+    "my_assets_summary",
+    "collection",
+    "linked_assets",
+}
+_ASSET_TOOLS = {
+    "list_asset_templates",
+    "list_assets",
+    "create_asset",
+    "update_asset",
+    "archive_asset",
+    "search_assets",
+    "move_asset",
+    "delete_asset",
+    "create_asset_template",
+    "update_asset_template",
+}
+
+
+def m038_remove_assets(brain: Path) -> None:
+    """The Assets module is gone (a more specialized Homes module covers the
+    house; anything else can be a private-layer module). Tidy what pointed at
+    it. Each person's Assets/ folder (records, templates, attached files) and
+    the instance's asset templates stay on disk, untouched and export-only;
+    `asset_id` left on old tasks and transactions is harmless, unread data.
+
+    On top of the usual references this also fixes dashboards: action buttons
+    and custom-field blocks that targeted an asset are dropped, a Finance
+    Activity block loses its asset filter, and a dashboard or template whose
+    subject was an asset becomes a plain one. Pending "shared an asset with
+    you" requests are closed, since nothing can answer them any more."""
+    _retire_modules(
+        brain,
+        module_ids={"assets"},
+        block_types=_ASSET_BLOCK_TYPES,
+        tool_names=_ASSET_TOOLS,
+        label="Assets removal",
+    )
+
+    auth_file = brain / "_system" / "auth.json"
+    names = [
+        u["name"]
+        for u in read_json(auth_file, default={"users": []}).get("users", [])
+        if u.get("name")
+    ]
+    users_dir = brain / "USERS"
+
+    def _fix_blocks(blocks: list) -> tuple[list, bool]:
+        kept, changed = [], False
+        for b in blocks or []:
+            config = b.get("config") or {}
+            if b.get("type") == "status_button" and config.get("record_type") == "asset":
+                changed = True
+                continue
+            if b.get("type") == "custom_fields" and not config.get("contact_id"):
+                changed = True
+                continue
+            if "asset_id" in config:
+                config.pop("asset_id", None)
+                changed = True
+            kept.append(b)
+        return kept, changed
+
+    def _fix(path: Path, list_key: str) -> None:
+        try:
+            data = read_json(path, default=None)
+            if not data:
+                return
+            changed = False
+            for item in data.get(list_key, []):
+                blocks, touched = _fix_blocks(item.get("blocks"))
+                if touched:
+                    item["blocks"] = blocks
+                    changed = True
+                if item.get("subject_type") == "asset":
+                    item["subject_type"] = None
+                    if "subject_id" in item:
+                        item["subject_id"] = None
+                    changed = True
+            if changed:
+                write_json(path, data)
+        except Exception:
+            logger.exception("Assets removal: failed to clean %s — skipping", path)
+
+    for store in names + ["_household"]:
+        _fix(users_dir / store / "Dashboards" / "dashboards.json", "dashboards")
+        _fix(users_dir / store / "Dashboards" / "templates.json", "templates")
+    _fix(brain / "_system" / "dashboard_templates.json", "templates")
+
+    for name in names:
+        path = users_dir / name / "notifications.json"
+        try:
+            data = read_json(path, default=None)
+            if not data:
+                continue
+            items = data.get("notifications", []) if isinstance(data, dict) else data
+            changed = False
+            for n in items:
+                if n.get("source") != "assets":
+                    continue
+                if n.pop("action", None) is not None:
+                    changed = True
+                if n.get("status") == "pending":
+                    n["status"] = "resolved"
+                    changed = True
+            if changed:
+                write_json(path, data)
+        except Exception:
+            logger.exception("Assets removal: failed to clean %s — skipping", path)
+
+    stale_index = brain / "_system" / "assets_share_index.json"
+    if stale_index.exists():
+        stale_index.unlink()  # a rebuildable cache nothing reads any more
+
+
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m001_task_type_field", m001_task_type_field),
     ("m002_task_notes_field", m002_task_notes_field),
@@ -1042,6 +1160,7 @@ MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m035_family_only_cleanup", m035_family_only_cleanup),
     ("m036_family_only_notice", m036_family_only_notice),
     ("m037_remove_automations", m037_remove_automations),
+    ("m038_remove_assets", m038_remove_assets),
 ]
 
 # ── Runner ─────────────────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ const KIND_LABELS = { expense: '− Expense', income: '+ Income', transfer: '⇄
 // Transfers are create-only here — editing/deleting an existing transfer leg
 // routes to TransferEditModal instead (both legs move together), so `tx` is
 // never a transfer leg by the time it reaches this component.
-export default function TransactionModal({ book, tx, allowedKinds, assets, allBooks, onClose, onSaved, onSavedKeepOpen, onDeleted }) {
+export default function TransactionModal({ book, tx, allowedKinds, allBooks, onClose, onSaved, onSavedKeepOpen, onDeleted }) {
   const editing = !!tx
   const kinds = allowedKinds?.length ? allowedKinds : ['expense', 'income']
   const accounts = (book?.accounts || []).filter(a => !a.archived || (tx && tx.account_id === a.id))
@@ -27,7 +27,7 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
   const [category, setCategory] = useState(tx?.category ?? '')
   const [payee, setPayee] = useState(tx?.payee || '')
   const [payeeContactId, setPayeeContactId] = useState(tx?.payee_contact_id || null)
-  const [assetId, setAssetId] = useState(tx?.asset_id || '')
+  const assetId = tx?.asset_id || '' // legacy link from the removed Assets module, kept as-is
   const [notes, setNotes] = useState(tx?.notes || '')
   const [tags, setTags] = useState(tx?.tags || [])
   const [tagSuggestions, setTagSuggestions] = useState([])
@@ -328,22 +328,6 @@ export default function TransactionModal({ book, tx, allowedKinds, assets, allBo
               value={{ name: payee, contactId: payeeContactId }}
               onChange={(name, contactId) => { setPayee(name); setPayeeContactId(contactId) }}
             />
-          )}
-
-          {/* Linked asset — only shown when an assets list is provided (assets module on) */}
-          {kind !== 'transfer' && assets && assets.length > 0 && (
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Linked asset <span className="text-charcoal-400">(optional)</span>
-              </label>
-              <select className="input" value={assetId} onChange={e => setAssetId(e.target.value)}>
-                <option value="">None</option>
-                {assetId && !assets.some(a => a.id === assetId) && (
-                  <option value={assetId}>(linked asset)</option>
-                )}
-                {assets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </div>
           )}
 
           <div>

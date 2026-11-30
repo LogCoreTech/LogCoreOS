@@ -1,15 +1,12 @@
-"""Contact blocks — Contacts List, Linked Assets (cross-pointer).
+"""Contact blocks — Contacts List.
 Reuses contacts_service.find_contact — the SAME gate the Contacts router uses.
 
 The fourth contact-adjacent block, Custom Fields, does NOT live here — it
-genuinely reads from either contacts_service OR assets_service depending on
-which config field is set (record_ref_fields declares both), the same
-"spans more than one module, owned by none" shape as _actions.py's
-nav_button/status_button. It stays in core dashboard_blocks/_custom_fields.py,
+is registered alongside the other cross-module action blocks. It stays in core dashboard_blocks/_custom_fields.py,
 ungated by module=, rather than becoming exclusively Contacts-owned by
 virtue of which package file it happens to live in."""
 
-from services import assets_service, contacts_service
+from services import contacts_service
 from services.dashboard_blocks.registry import (
     BlockRenderCtx,
     BlockRenderResult,
@@ -21,8 +18,7 @@ from services.dashboard_blocks.registry import (
 def resolve_contacts_list(ctx: BlockRenderCtx) -> BlockRenderResult:
     """A plain list of the viewer's own visible contacts (own + pool + shared
     to them) — there was no general "list of contacts" block before this;
-    linked_assets is scoped to one specific contact/asset's own
-    related records, not a standalone list. Alphabetical + capped, same shape
+    Alphabetical + capped, same shape
     as the Contacts page's own default (2026-08-14) and other capped
     dashboard lists (get_top3, resolve_streaks)."""
     contacts = contacts_service.list_visible_contacts(ctx.viewer, ctx.viewer_role, ctx.is_admin)
@@ -37,39 +33,12 @@ def resolve_contacts_list(ctx: BlockRenderCtx) -> BlockRenderResult:
     )
 
 
-def resolve_linked_assets(ctx: BlockRenderCtx) -> BlockRenderResult:
-    """Contact -> reverse lookup of Assets referencing it via a `contact` field."""
-    contact_id = ctx.config.get("contact_id")
-    if not contact_id:
-        return BlockRenderResult(ok=False, locked_reason="not_found")
-    found = contacts_service.find_contact(ctx.viewer, ctx.viewer_role, ctx.is_admin, contact_id)
-    if found is None:
-        return BlockRenderResult(ok=False, locked_reason="no_access")
-    assets = assets_service.list_assets_for_contact(
-        ctx.viewer, contact_id, ctx.is_admin, viewer_role=ctx.viewer_role
-    )
-    found_contact = found[1]
-    return BlockRenderResult(
-        ok=True, data={"assets": assets, "contact_name": found_contact.get("name")}
-    )
-
-
 register(
     BlockSpec(
         type="contacts_list",
         label="Contacts List",
         category="live_aggregate",
         resolver=resolve_contacts_list,
-        module="contacts",
-    )
-)
-register(
-    BlockSpec(
-        type="linked_assets",
-        label="Linked Assets",
-        category="record_linked",
-        resolver=resolve_linked_assets,
-        record_ref_fields={"contact_id": "contacts"},
         module="contacts",
     )
 )

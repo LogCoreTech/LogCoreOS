@@ -14,7 +14,6 @@ against a unified write endpoint.
 """
 
 from services import (
-    assets_service,
     contacts_service,
     dashboards_service,
     events_service,
@@ -46,11 +45,6 @@ def _resolve_record_title(ctx: BlockRenderCtx, module: str, record_id: str) -> s
                 ctx.viewer, ctx.viewer_role, ctx.is_admin, record_id
             )
             return found[1].get("name") if found else None
-        if module == "assets":
-            found = assets_service.find_asset(
-                ctx.viewer, record_id, ctx.is_admin, viewer_role=ctx.viewer_role
-            )
-            return found["asset"].get("name") if found else None
         if module == "calendar":
             target = scoped_target(ctx)
             event = events_service.get_event(target, record_id) if target else None
@@ -143,31 +137,6 @@ def resolve_status_button(ctx: BlockRenderCtx) -> BlockRenderResult:
             },
         )
 
-    if record_type == "asset":
-        asset_id = ctx.config.get("asset_id")
-        if not asset_id:
-            return BlockRenderResult(ok=False, locked_reason="not_found")
-        found = assets_service.find_asset(
-            ctx.viewer, asset_id, ctx.is_admin, viewer_role=ctx.viewer_role
-        )
-        if found is None:
-            return BlockRenderResult(ok=False, locked_reason="no_access")
-        asset = found["asset"]
-        select_field = ctx.config.get("select_field") or {}
-        return BlockRenderResult(
-            ok=True,
-            data={
-                "record_type": "asset",
-                "record_id": asset_id,
-                "title": asset.get("name"),
-                "archived": bool(asset.get("archived")),
-                "action": ctx.config.get("asset_action"),
-                "field_key": select_field.get("field_key"),
-                "field_value": select_field.get("value"),
-                "label": ctx.config.get("label"),
-            },
-        )
-
     return BlockRenderResult(ok=False, locked_reason="not_found")
 
 
@@ -186,6 +155,6 @@ register(
         label="Status/Archive Action",
         category="action",
         resolver=resolve_status_button,
-        record_ref_fields={"task_id": "tasks", "contact_id": "contacts", "asset_id": "assets"},
+        record_ref_fields={"task_id": "tasks", "contact_id": "contacts"},
     )
 )

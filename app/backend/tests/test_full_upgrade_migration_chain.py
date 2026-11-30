@@ -29,7 +29,6 @@ _OPTIONAL = {
     "calendar",
     "household",
     "notes",
-    "assets",
     "contacts",
     "finance",
     "goals",

@@ -2,7 +2,6 @@ import { useState, useRef } from 'react'
 import { dashboards as dashboardsApi } from './api'
 import EmojiPicker from '../../../components/EmojiPicker'
 import ContactPicker from '../../../components/contacts/ContactPicker'
-import AssetPickerField from '../../../components/AssetPickerField'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
@@ -133,9 +132,6 @@ export default function DashboardSettingsModal({ dashboard, isOwner, onClose, on
                         onChange={(_name, id) => setSubjectId(id)}
                         placeholder="Search contacts…"
                       />
-                    )}
-                    {dashboard.subject_type === 'asset' && (
-                      <AssetPickerField label="Asset" value={subjectId} onChange={setSubjectId} />
                     )}
                     <div className="flex gap-2">
                       <button className="btn-ghost text-sm flex-1" onClick={() => { setChangingSubject(false); setSubjectId(dashboard.subject_id || null) }}>Cancel</button>

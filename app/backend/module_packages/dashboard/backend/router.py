@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field
 
 from routers.auth import require_module
 from services import (
-    assets_service,
     auth_service,
     contacts_service,
     dashboard_index,
@@ -45,7 +44,7 @@ class TemplateBlockIn(BaseModel):
 class TemplateCreate(BaseModel):
     label: str = Field("", max_length=80)
     icon: str = Field("", max_length=8)
-    subject_type: str | None = Field(default=None, pattern="^(contact|asset)$")
+    subject_type: str | None = Field(default=None, pattern="^(contact)$")
     blocks: list[TemplateBlockIn] = Field(default=[], max_length=50)
     owner: str = Field("me", pattern="^(me|global)$")  # global = admin only
 
@@ -53,7 +52,7 @@ class TemplateCreate(BaseModel):
 class TemplateUpdate(BaseModel):
     label: str | None = Field(None, max_length=80)
     icon: str | None = Field(None, max_length=8)
-    subject_type: str | None = Field(default=None, pattern="^(contact|asset)$")
+    subject_type: str | None = Field(default=None, pattern="^(contact)$")
     blocks: list[TemplateBlockIn] | None = Field(None, max_length=50)
     restrict_roles: list[str] | None = Field(None, max_length=30)
 
@@ -135,18 +134,6 @@ def _resolve_subject(current_user: dict, dashboard: dict) -> dict | None:
                 "contact_type": contact.get("type"),
                 "gender": contact.get("gender"),
                 "photo_ext": contact.get("photo_ext"),
-            }
-        if subject_type == "asset":
-            found = assets_service.find_asset(viewer, subject_id, is_admin, viewer_role=role)
-            if found is None:
-                return None
-            asset = found["asset"]
-            template = assets_service.resolve_template(asset)
-            return {
-                "type": "asset",
-                "id": subject_id,
-                "name": asset.get("name") or "",
-                "icon": (template or {}).get("icon"),
             }
     except Exception:
         return None

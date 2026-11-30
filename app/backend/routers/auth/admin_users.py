@@ -353,7 +353,7 @@ def admin_delete_user(
 
 
 class DeletionDecision(BaseModel):
-    module: Literal["assets", "finance", "contacts", "notes"]
+    module: Literal["finance", "contacts", "notes"]
     item_id: str
     action: Literal["transfer_user", "transfer_pool", "delete"]
     target_user_id: str | None = None

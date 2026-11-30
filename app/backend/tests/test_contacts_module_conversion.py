@@ -93,22 +93,21 @@ def test_contacts_ai_tools_hidden_when_module_disabled(brain):
 
 
 def test_contacts_blocks_gated_by_module_state(brain):
-    """Gap #2 — contacts_list/linked_assets (and linked_deals, since removed) all had no module=
-    gate at all before this conversion. custom_fields deliberately stays
-    ungated, confirmed here as the flip side of the other three."""
+    """Gap #2 — contacts_list had no module= gate at all before this
+    conversion. custom_fields is Contacts-only since the Assets module was
+    removed (2026-11-30), so it is gated the same way now."""
     from services.dashboard_blocks import registry
 
     registry._load_all_resolvers()
 
     cat_disabled = registry.catalog(is_admin=False, disabled_modules={"contacts"})
     disabled_types = {c["type"] for c in cat_disabled}
-    for t in ("contacts_list", "linked_assets"):
+    for t in ("contacts_list", "custom_fields"):
         assert t not in disabled_types
-    assert "custom_fields" in disabled_types
 
     cat_enabled = registry.catalog(is_admin=False, disabled_modules=set())
     enabled_types = {c["type"] for c in cat_enabled}
-    for t in ("contacts_list", "linked_assets", "custom_fields"):
+    for t in ("contacts_list", "custom_fields"):
         assert t in enabled_types
 
 

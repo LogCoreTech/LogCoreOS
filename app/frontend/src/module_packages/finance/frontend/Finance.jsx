@@ -7,7 +7,6 @@ import useBulkSelect from '../../../lib/useBulkSelect'
 import { useToast } from '../../../lib/toast'
 import { useSearchParams } from 'react-router-dom'
 import { finance as financeApi } from './api'
-import { assets as assetsApi } from '../../assets/frontend/api'
 import { useAuth } from '../../../lib/auth'
 import TransactionModal from './TransactionModal'
 import TransferEditModal from './TransferEditModal'
@@ -38,12 +37,7 @@ export default function Finance() {
   const [txModal, setTxModal] = useState(null) // null | {tx: null|obj}
   const [transferModal, setTransferModal] = useState(null) // null | {tx: obj}
   const [showArchived, setShowArchived] = useState(false)
-  const [assetList, setAssetList] = useState([]) // for the tx linked-asset picker; [] if assets module off
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
-
-  useEffect(() => {
-    assetsApi.list().then(r => setAssetList(Array.isArray(r) ? r : [])).catch(() => setAssetList([]))
-  }, [])
 
   const isAdmin = user?.role === 'admin'
   const active = books.find(b => b.id === activeId) || books[0] || null
@@ -272,7 +266,6 @@ export default function Finance() {
           book={active}
           tx={txModal.tx}
           allowedKinds={canEdit ? ['expense', 'income', 'transfer'] : (caps.add || [])}
-          assets={assetList}
           allBooks={books}
           onClose={() => setTxModal(null)}
           onSaved={() => { setTxModal(null); load() }}

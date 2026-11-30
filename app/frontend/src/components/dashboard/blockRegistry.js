@@ -27,7 +27,7 @@ export const BLOCK_REGISTRY = {
   // these "record widget" names were confusing without that context. Kept
   // short since both the catalog grid and the (edit-mode-only) block header
   // truncate long labels.
-  custom_fields: { Component: CustomFieldsBlock, icon: '🗂️', label: 'Custom Fields (Contact/Asset)', defaultLayout: { w: 9, h: 9 } },
+  custom_fields: { Component: CustomFieldsBlock, icon: '🗂️', label: 'Custom Fields (Contact)', defaultLayout: { w: 9, h: 9 } },
   ai_usage_me: { Component: AiUsageMeBlock, icon: '🤖', label: 'AI Usage — My Usage', defaultLayout: { w: 9, h: 6 } },
   ai_usage_overview: { Component: AiUsageOverviewBlock, icon: '🛡️', label: 'AI Usage — All Users', defaultLayout: { w: 12, h: 9 }, shape: 'list' },
   recent_ai_actions: { Component: RecentAiActionsBlock, icon: '🕘', label: 'Recent AI Actions', defaultLayout: { w: 12, h: 9 }, shape: 'list' },
@@ -88,7 +88,6 @@ const _CHROME_FIELDS = [
 export const CONFIG_FIELD_SCHEMAS = {
   custom_fields: [
     { key: 'contact_id', label: 'Contact', kind: 'contact', optional: true },
-    { key: 'asset_id', label: 'Asset', kind: 'asset', optional: true },
   ],
   text_block: [{ key: 'text', label: 'Text', kind: 'textarea' }],
   link_button: [
@@ -119,7 +118,6 @@ export const CONFIG_FIELD_SCHEMAS = {
       options: [
         { value: 'task', label: 'Task' },
         { value: 'contact', label: 'Contact' },
-        { value: 'asset', label: 'Asset' },
       ],
     },
     { key: 'task_id', label: 'Task', kind: 'task', showIf: { key: 'record_type', equals: 'task' } },
@@ -140,25 +138,6 @@ export const CONFIG_FIELD_SCHEMAS = {
       label: 'Field to update',
       kind: 'contactField',
       showIf: { key: 'record_type', equals: 'contact' },
-    },
-    { key: 'asset_id', label: 'Asset', kind: 'asset', showIf: { key: 'record_type', equals: 'asset' } },
-    {
-      key: 'asset_action',
-      label: 'Action',
-      kind: 'select',
-      options: [
-        { value: 'archive', label: 'Archive' },
-        { value: 'unarchive', label: 'Unarchive' },
-        { value: 'set_field', label: 'Set a field value' },
-      ],
-      showIf: { key: 'record_type', equals: 'asset' },
-    },
-    {
-      key: 'select_field',
-      label: 'Field to set',
-      kind: 'assetSelectField',
-      dependsOn: 'asset_id',
-      showIf: { key: 'asset_action', equals: 'set_field' },
     },
     { key: 'label', label: 'Button label (optional)', kind: 'text', optional: true },
   ],

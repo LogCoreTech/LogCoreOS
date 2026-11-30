@@ -9,13 +9,12 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
 
-from services import assets_service as assets_svc
 from services import auth_service
 from services import contacts_service as crm
 from services import finance_service as finance_svc
 from services import notes_service as notes_svc
 from services import user_deletion_service as uds
-from services.file_service import assets_files_path, user_path
+from services.file_service import user_path
 
 
 @pytest.fixture()
@@ -31,53 +30,12 @@ def users(brain):
     auth_service._revoked_jtis.clear()
 
 
-@pytest.fixture()
-def widget(users):
-    assets_svc.create_template({"key": "widget", "label": "Widget", "fields": []})
-
-
-# ---------------------------------------------------------------------------
-# Per-module transfer_ownership — Assets
-# ---------------------------------------------------------------------------
-
-
-def test_assets_transfer_preserves_shares_for_user_destination(users, widget):
-    root = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Root"}, created_by="Alice"
-    )
-    child = assets_svc.create_asset(
-        "Alice",
-        {"template": "widget", "name": "Child", "parent_id": root["id"]},
-        created_by="Alice",
-    )
-    assets_svc.update_access(
-        "Alice", root["id"], shared_with=[{"target": "Carol", "access": "read"}], by="Alice"
-    )
-    assets_svc.add_attachment(
-        "Alice", child["id"], "plat.pdf", "application/pdf", b"%PDF", by="Alice"
-    )
-
-    moved = assets_svc.transfer_ownership("Alice", root["id"], new_owner="Bob", by="Alice")
-
-    assert moved["parent_id"] is None
-    assert moved["shared_with"][0]["target"] == "Carol"
-    assert assets_svc.list_assets("Alice") == []
-    bob_ids = {a["id"] for a in assets_svc.list_assets("Bob")}
-    assert {root["id"], child["id"]} <= bob_ids
-    assert (assets_files_path("Bob") / child["id"]).exists()
-    assert not (assets_files_path("Alice") / child["id"]).exists()
-
-
-def test_assets_transfer_to_pool_converts_shared_with_to_contributors(users, widget):
-    root = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Root"}, created_by="Alice"
-    )
-    assets_svc.update_access(
-        "Alice", root["id"], shared_with=[{"target": "Carol", "access": "edit"}], by="Alice"
-    )
-    moved = assets_svc.transfer_ownership("Alice", root["id"], new_owner="_household", by="Alice")
-    assert moved["shared_with"] == []
-    assert any(c["target"] == "Carol" and c["access"] == "edit" for c in moved["contributors"])
+def _shared_contact(owner: str, name: str, target: str) -> dict:
+    """A contact `owner` owns and has shared with `target` — the simplest
+    "owned + shared" item, used by the orchestrator tests below."""
+    contact = crm.create_contact(owner, {"name": name}, created_by=owner)
+    crm.update_access(owner, contact["id"], shared_with=[{"target": target, "access": "read"}])
+    return contact
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +113,7 @@ def test_self_contact_excluded_from_eligible_even_when_shared(users):
     assert all(i["item_id"] != self_contact["id"] for i in eligible)
 
 
-def test_execute_releases_self_contact_instead_of_deleting_it(users, widget):
+def test_execute_releases_self_contact_instead_of_deleting_it(users):
     """The departing user's self-contact survives account deletion (it
     already lives in the household pool, untouched by deleting Alice's own
     Brain folder) — execute() just clears self_of so it becomes an ordinary,
@@ -215,17 +173,10 @@ def test_notes_transfer_to_pool_converts_shares(users):
 # ---------------------------------------------------------------------------
 
 
-def test_preview_lists_only_shared_owned_items(users, widget):
+def test_preview_lists_only_shared_owned_items(users):
     alice = users["alice"]
-    shared = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Shared"}, created_by="Alice"
-    )
-    assets_svc.update_access(
-        "Alice", shared["id"], shared_with=[{"target": "Carol", "access": "read"}], by="Alice"
-    )
-    private = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Private"}, created_by="Alice"
-    )
+    shared = _shared_contact("Alice", "Shared", "Carol")
+    private = crm.create_contact("Alice", {"name": "Private"}, created_by="Alice")
 
     preview = uds.build_preview(alice)
     ids = {i["item_id"] for i in preview["eligible_items"]}
@@ -233,29 +184,19 @@ def test_preview_lists_only_shared_owned_items(users, widget):
     assert private["id"] not in ids
 
 
-def test_validate_decisions_requires_full_resolution(users, widget):
+def test_validate_decisions_requires_full_resolution(users):
     alice = users["alice"]
-    shared = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Shared"}, created_by="Alice"
-    )
-    assets_svc.update_access(
-        "Alice", shared["id"], shared_with=[{"target": "Carol", "access": "read"}], by="Alice"
-    )
+    _shared_contact("Alice", "Shared", "Carol")
     with pytest.raises(ValueError, match="Missing a decision"):
         uds.validate_decisions(alice, [])
 
 
-def test_execute_rejects_missing_target_user_id(users, widget):
-    alice, bob = users["alice"], users["bob"]
-    shared = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Shared"}, created_by="Alice"
-    )
-    assets_svc.update_access(
-        "Alice", shared["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
-    )
+def test_execute_rejects_missing_target_user_id(users):
+    alice = users["alice"]
+    shared = _shared_contact("Alice", "Shared", "Bob")
     decisions = [
         {
-            "module": "assets",
+            "module": "contacts",
             "item_id": shared["id"],
             "action": "transfer_user",
             "target_user_id": None,
@@ -271,36 +212,24 @@ def test_execute_rejects_missing_target_user_id(users, widget):
 # ---------------------------------------------------------------------------
 
 
-def test_execute_transfer_full_flow_batches_one_notification(users, widget):
+def test_execute_transfer_full_flow_batches_one_notification(users):
     alice, bob = users["alice"], users["bob"]
-    a1 = assets_svc.create_asset("Alice", {"template": "widget", "name": "A1"}, created_by="Alice")
-    assets_svc.update_access(
-        "Alice", a1["id"], shared_with=[{"target": "Carol", "access": "read"}], by="Alice"
-    )
-    a2 = assets_svc.create_asset("Alice", {"template": "widget", "name": "A2"}, created_by="Alice")
-    assets_svc.update_access(
-        "Alice", a2["id"], shared_with=[{"target": "Carol", "access": "read"}], by="Alice"
-    )
+    c1 = _shared_contact("Alice", "C1", "Carol")
+    c2 = _shared_contact("Alice", "C2", "Carol")
 
     decisions = [
         {
-            "module": "assets",
-            "item_id": a1["id"],
+            "module": "contacts",
+            "item_id": c["id"],
             "action": "transfer_user",
             "target_user_id": bob["id"],
-        },
-        {
-            "module": "assets",
-            "item_id": a2["id"],
-            "action": "transfer_user",
-            "target_user_id": bob["id"],
-        },
+        }
+        for c in (c1, c2)
     ]
     uds.execute(alice, decisions, executed_by="Admin")
 
-    bob_ids = {a["id"] for a in assets_svc.list_assets("Bob")}
-    assert {a1["id"], a2["id"]} <= bob_ids
-    moved = assets_svc.get_asset("Bob", a1["id"])
+    moved = crm.get_contact("Bob", c1["id"])
+    assert moved is not None and crm.get_contact("Bob", c2["id"]) is not None
     assert moved["shared_with"][0]["target"] == "Carol"
 
     from services import suggestions_service
@@ -313,60 +242,27 @@ def test_execute_transfer_full_flow_batches_one_notification(users, widget):
     assert not user_path("Alice").exists()
 
 
-def test_execute_deletes_item_when_decision_is_delete(users, widget):
+def test_execute_deletes_item_when_decision_is_delete(users):
     alice = users["alice"]
-    root = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Root"}, created_by="Alice"
-    )
-    child = assets_svc.create_asset(
-        "Alice",
-        {"template": "widget", "name": "Child", "parent_id": root["id"]},
-        created_by="Alice",
-    )
-    assets_svc.update_access(
-        "Alice", root["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
-    )
+    shared = _shared_contact("Alice", "Shared", "Bob")
 
     decisions = [
         {
-            "module": "assets",
-            "item_id": root["id"],
+            "module": "contacts",
+            "item_id": shared["id"],
             "action": "delete",
             "target_user_id": None,
         }
     ]
     uds.execute(alice, decisions, executed_by="Admin")
-    # deleted along with the account's Brain folder either way — just confirm
-    # the tree-delete helper didn't raise on a parent-with-children asset.
     assert auth_service.get_user_by_id(alice["id"]) is None
-    assert child is not None
+    assert crm.get_contact("Bob", shared["id"]) is None
 
 
-def test_execute_strips_departing_user_references_everywhere(users, widget):
+def test_execute_strips_departing_user_references_everywhere(users):
     alice = users["alice"]
 
-    shared_asset = assets_svc.create_asset(
-        "Bob", {"template": "widget", "name": "Bob thing"}, created_by="Bob"
-    )
-    assets_svc.update_access(
-        "Bob", shared_asset["id"], shared_with=[{"target": "Alice", "access": "read"}], by="Bob"
-    )
-
-    hidden_asset = assets_svc.create_asset(
-        "Bob", {"template": "widget", "name": "Bob hidden"}, created_by="Bob"
-    )
-    assets_svc.update_access("Bob", hidden_asset["id"], hidden_from=["Alice"], by="Bob")
-
-    pool_root = assets_svc.create_asset(
-        "Bob", {"template": "widget", "name": "Household thing"}, created_by="Bob"
-    )
-    moved = assets_svc.convert_to_pool("Bob", pool_root["id"], by="Bob")
-    assets_svc.update_access(
-        "_household",
-        moved["id"],
-        contributors=[{"target": "Alice", "caps": {"fields": [], "add": ["comments"]}}],
-        by="Bob",
-    )
+    shared = _shared_contact("Bob", "Bob thing", "Alice")
 
     contact = crm.create_contact("Carol", {"name": "Acme"}, created_by="Carol")
     crm.update_access(
@@ -376,14 +272,8 @@ def test_execute_strips_departing_user_references_everywhere(users, widget):
 
     uds.execute(alice, [], executed_by="Admin")
 
-    b1 = assets_svc.get_asset("Bob", shared_asset["id"])
+    b1 = crm.get_contact("Bob", shared["id"])
     assert all(s.get("target") != "Alice" for s in b1["shared_with"])
-
-    b2 = assets_svc.get_asset("Bob", hidden_asset["id"])
-    assert "Alice" not in b2["hidden_from"]
-
-    pool_item = assets_svc.get_asset("_household", moved["id"])
-    assert all(c.get("target") != "Alice" for c in pool_item["contributors"])
 
     updated_contact = crm.get_contact("Carol", contact["id"])
     entry = updated_contact["shared_with"][0]
@@ -391,23 +281,18 @@ def test_execute_strips_departing_user_references_everywhere(users, widget):
     assert "Alice" not in entry["accepted"]
 
 
-def test_execute_failure_midway_leaves_account_intact(users, widget, monkeypatch):
+def test_execute_failure_midway_leaves_account_intact(users, monkeypatch):
     alice, bob = users["alice"], users["bob"]
-    shared = assets_svc.create_asset(
-        "Alice", {"template": "widget", "name": "Shared"}, created_by="Alice"
-    )
-    assets_svc.update_access(
-        "Alice", shared["id"], shared_with=[{"target": "Bob", "access": "read"}], by="Alice"
-    )
+    shared = _shared_contact("Alice", "Shared", "Bob")
 
     def boom(*_a, **_kw):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(assets_svc, "transfer_ownership", boom)
+    monkeypatch.setattr(crm, "transfer_ownership", boom)
 
     decisions = [
         {
-            "module": "assets",
+            "module": "contacts",
             "item_id": shared["id"],
             "action": "transfer_user",
             "target_user_id": bob["id"],

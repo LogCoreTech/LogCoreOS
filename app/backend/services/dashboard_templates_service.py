@@ -29,7 +29,7 @@ from services.file_service import (
 )
 
 GLOBAL_OWNER = "_global"
-SUBJECT_TYPES = {"contact", "asset"}
+SUBJECT_TYPES = {"contact"}
 _LABEL_MAX = 80
 
 

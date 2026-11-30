@@ -5,20 +5,15 @@ import { useAuth } from '../../lib/auth'
 import TaskPicker from '../TaskPicker'
 import EventPicker from '../EventPicker'
 import NotePicker from '../NotePicker'
-import AssetPickerField from '../AssetPickerField'
 import FinanceBookPicker from '../finance/FinanceBookPicker'
 import ContactPicker from '../contacts/ContactPicker'
 import DashboardPicker from './DashboardPicker'
 
-// Modules with an existing single-record picker component. Automations has
-// no per-workflow detail page to land on yet, so workflow-specific deep
-// links aren't offered even though a WorkflowPicker exists — module-page-only
-// for that one until Automations.jsx has somewhere to land a specific id.
+// Modules with an existing single-record picker component.
 const RECORD_PICKERS = {
   tasks: TaskPicker,
   calendar: EventPicker,
   notes: NotePicker,
-  assets: AssetPickerField,
   finance: FinanceBookPicker,
   dashboard: DashboardPicker,
 }

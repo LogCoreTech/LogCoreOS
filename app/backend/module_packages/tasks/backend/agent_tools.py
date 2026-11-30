@@ -78,10 +78,6 @@ TOOL_SCHEMAS = [
                 "due_date": {"type": "string", "description": "Due date YYYY-MM-DD"},
                 "due_time": {"type": "string", "description": "Due time HH:MM (requires due_date)"},
                 "notes": {"type": "string"},
-                "asset_id": {
-                    "type": "string",
-                    "description": "Optional asset ID to link this task to (see list_assets)",
-                },
                 "goal_id": {
                     "type": "string",
                     "description": "Optional goal ID to link this task to (see list_goals) — the task then shows up under that goal's Linked Tasks",

@@ -12,7 +12,6 @@ import useScrollLock from '../../../lib/useScrollLock'
 const SUBJECT_TYPES = [
   { value: '', label: 'None — just a reusable block set' },
   { value: 'contact', label: 'A contact (e.g. one dashboard per client)' },
-  { value: 'asset', label: 'An asset (e.g. one dashboard per property)' },
 ]
 
 // Dashboard templates are the "same dashboard, many instances" mechanism —
@@ -299,7 +298,7 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
                 {SUBJECT_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
               <p className="text-[10px] text-charcoal-400 mt-1">
-                Optional. When set, each dashboard made from this template picks one contact/asset, and
+                Optional. When set, each dashboard made from this template picks one contact, and
                 any block field marked &quot;use this dashboard&apos;s own {form.subject_type || 'subject'}&quot;
                 shows that dashboard&apos;s own record instead of a fixed one.
               </p>

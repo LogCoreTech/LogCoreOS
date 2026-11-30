@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { contacts as contactsApi } from './api'
-import { assets as assetsApi } from '../../assets/frontend/api'
 import ContactAvatar from './ContactAvatar'
 import { formatPhone } from './phone'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
@@ -82,7 +81,6 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
   const [interactions, setInteractions] = useState([])
   const [fin, setFin] = useState(null)
   const [iForm, setIForm] = useState({ type: 'note', summary: '', date: '', follow_up: '' })
-  const [refAssets, setRefAssets] = useState([])          // assets referencing this contact (contact-type fields)
   const [allContacts, setAllContacts] = useState([])      // for resolving affiliated/employer contact names
   const cardRef = useRef(null)
 
@@ -98,7 +96,6 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
   const load = useCallback(() => {
     contactsApi.interactions(contact.id).then(r => setInteractions(Array.isArray(r) ? r : [])).catch(() => {})
     contactsApi.finance(contact.id).then(setFin).catch(() => {})
-    assetsApi.byContact(contact.id).then(r => setRefAssets(Array.isArray(r) ? r : [])).catch(() => {})
   }, [contact.id])
   useEffect(() => { load() }, [load])
 
@@ -305,27 +302,14 @@ export default function ContactDetail({ contact, fields, user, onClose, onEdit, 
             </div>
           )}
 
-          {/* References — money + every record linked to this contact */}
-          {((fin?.available && fin.tx_count > 0) || refAssets.length > 0) && (
+          {/* References — money linked to this contact */}
+          {fin?.available && fin.tx_count > 0 && (
             <div className="card p-3 text-sm space-y-2">
               {fin?.available && (fin.tx_count > 0 || fin.spent_cents > 0 || fin.received_cents > 0) && (
                 <div className="flex gap-4 flex-wrap">
                   <span>💸 Spent: <b>{money(fin.spent_cents)}</b></span>
                   <span>💰 Received: <b>{money(fin.received_cents)}</b></span>
                   <span className="text-charcoal-500">{fin.tx_count} transactions</span>
-                </div>
-              )}
-              {refAssets.length > 0 && (
-                <div className="flex gap-1 flex-wrap items-center">
-                  <span className="text-xs text-charcoal-500 shrink-0">Assets:</span>
-                  {refAssets.map(a => (
-                    <button
-                      key={a.id}
-                      onClick={() => navigate(`/assets?asset=${a.id}`)}
-                      className="badge bg-charcoal-100 dark:bg-charcoal-700 hover:underline"
-                      title={a.template_label}
-                    >{a.icon} {a.name}</button>
-                  ))}
                 </div>
               )}
             </div>

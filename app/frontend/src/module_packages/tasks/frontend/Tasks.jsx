@@ -15,7 +15,6 @@ import useScrollLock from '../../../lib/useScrollLock'
 import { useToast } from '../../../lib/toast'
 import { tasks as tasksApi } from './api'
 import { priorities as prioritiesApi, auth as authApi } from '../../../lib/api'
-import { assets as assetsApi } from '../../assets/frontend/api'
 import { shared as sharedApi } from '../../household/frontend/api'
 import { useAuth } from '../../../lib/auth'
 import TaskModal from '../../../components/TaskModal'
@@ -58,8 +57,6 @@ export default function Tasks() {
   const [dragIdx, setDragIdx] = useState(null)
   const [loading, setLoading] = useState(true)
   const loadGeneration = useRef(0)
-  const [assetList, setAssetList] = useState([])
-  const assetsEnabled = !user?.disabledModules?.includes('assets')
   const [searchParams, setSearchParams] = useSearchParams()
   const toast = useToast()
   const bulkSelect = useBulkSelect()
@@ -117,11 +114,10 @@ export default function Tasks() {
     // ever actually apply.
     const myGeneration = ++loadGeneration.current
     setLoading(true)
-    const [all, prio, pool, assetsRes] = await Promise.allSettled([
+    const [all, prio, pool] = await Promise.allSettled([
       tasksApi.list(),
       prioritiesApi.get(),
       tasksApi.assigned(),
-      assetsEnabled ? assetsApi.list() : Promise.resolve([]),
     ])
     if (loadGeneration.current !== myGeneration) return
     if (all.status === 'fulfilled') setTaskList(all.value)
@@ -132,13 +128,11 @@ export default function Tasks() {
     if (pool.status === 'fulfilled') {
       setAssignedPoolTasks(pool.value)
     }
-    if (assetsRes.status === 'fulfilled') setAssetList(assetsRes.value || [])
     setLoading(false)
   }
 
   // Reload when the user changes only; `load` is redefined every
   // render and isn't memoized, so including it would refetch on every render.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [user?.name])
 
   async function toggleDone(task) {
@@ -408,7 +402,6 @@ export default function Tasks() {
         <TaskModal
           task={editTask}
           categories={priorityOrder}
-          assets={assetsEnabled ? assetList : null}
           onClose={() => { setShowModal(false); setEditTask(null) }}
           onSave={() => { setShowModal(false); setEditTask(null); load() }}
           onDelete={() => { setShowModal(false); setEditTask(null); load() }}

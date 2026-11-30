@@ -12,7 +12,6 @@
 // plausibly needs.
 export const ACTION_MODULE_BY_KIND = {
   task: 'tasks',
-  asset: 'assets',
   contact: 'contacts',
   event: 'calendar',
   note: 'notes',
@@ -48,10 +47,6 @@ export const ACTION_PRESETS_BY_KIND = {
     { value: 'mark_done', label: 'Mark Done' },
     { value: 'mark_pending', label: 'Mark Pending' },
     { value: 'mark_skipped', label: 'Mark Skipped' },
-  ],
-  asset: [
-    { value: 'archive', label: 'Archive' },
-    { value: 'unarchive', label: 'Unarchive' },
   ],
   contact: [],
   event: [],

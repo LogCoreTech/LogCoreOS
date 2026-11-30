@@ -158,18 +158,6 @@ def test_contacts_provider_finds_matching_contact(user_brain):
     assert any(r["title"] == "Jane Doe" and r["_module"] == "contacts" for r in results)
 
 
-def test_assets_provider_finds_matching_asset(user_brain):
-    from services import assets_service, search_service
-
-    mod_store_service.mark_installed("assets", by="test")
-    assets_service.create_asset(
-        USER, {"name": "Backup Generator", "notes": "propane fueled"}, created_by=USER
-    )
-
-    results = search_service.search("propane", [], _user())
-    assert any(r["title"] == "Backup Generator" and r["_module"] == "assets" for r in results)
-
-
 def test_calendar_provider_finds_matching_event(user_brain):
     from services import events_service, search_service
 

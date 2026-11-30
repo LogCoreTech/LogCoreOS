@@ -3,8 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { admin as adminApi } from '../../../lib/api'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
 
-const MODULE_LABEL = { assets: '🗂️ Assets', finance: '💵 Finance', contacts: '👥 Contacts', notes: '📝 Notes' }
-const MODULE_ORDER = ['assets', 'finance', 'contacts', 'notes']
+const MODULE_LABEL = { finance: '💵 Finance', contacts: '👥 Contacts', notes: '📝 Notes' }
+const MODULE_ORDER = ['finance', 'contacts', 'notes']
 
 function itemKey(item) {
   return `${item.module}:${item.item_id}`

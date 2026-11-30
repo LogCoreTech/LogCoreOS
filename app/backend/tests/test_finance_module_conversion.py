@@ -155,7 +155,7 @@ def test_finance_router_assembles_all_sub_routers(brain):
     for route in router.routes:
         tags.update(route.tags)
 
-    assert len(router.routes) == 64
+    assert len(router.routes) == 63
     assert tags == {
         "finance",
         "finance-banking",

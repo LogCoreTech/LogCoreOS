@@ -14,8 +14,6 @@ account + Brain folder. See docs/AGENTS.md "Admin — User Deletion".
 import logging
 
 from services import (
-    assets_index,
-    assets_service,
     auth_service,
     contacts_index,
     contacts_service,
@@ -33,31 +31,6 @@ _POOL = "_household"
 # ---------------------------------------------------------------------------
 # Preview — owned+shared items (the decision surface) + blast radius (read-only)
 # ---------------------------------------------------------------------------
-
-
-def _assets_eligible(name: str) -> list[dict]:
-    out = []
-    assets = assets_service.list_assets(name)
-    by_id = {a["id"]: a for a in assets}
-    for root in (a for a in assets if a.get("parent_id") is None):
-        subtree_ids = assets_service.collect_subtree_ids(assets, root["id"])
-        shared = any(
-            (by_id[i].get("shared_with") or by_id[i].get("contributors"))
-            for i in subtree_ids
-            if i in by_id
-        )
-        if not shared:
-            continue
-        out.append(
-            {
-                "module": "assets",
-                "item_id": root["id"],
-                "label": root.get("name", "(unnamed)"),
-                "shared_with": root.get("shared_with") or [],
-                "contributors": root.get("contributors") or [],
-            }
-        )
-    return out
 
 
 def _finance_eligible(name: str) -> list[dict]:
@@ -164,12 +137,6 @@ def _blast_radius(name: str, role: str) -> list[dict]:
     list_visible* resolver (is_admin=False deliberately: a blanket admin-role
     view isn't a personal grant worth reporting as "lost")."""
     out: list[dict] = []
-    out += _blast(
-        assets_service.list_visible(name, is_admin=False, viewer_role=role),
-        "assets",
-        "id",
-        "name",
-    )
     out += _blast(finance_service.list_visible_books(name, role, False), "finance", "id", "name")
     out += _blast(
         contacts_service.list_visible_contacts(name, role, False),
@@ -185,12 +152,7 @@ def build_preview(target_user: dict) -> dict:
     name = target_user["name"]
     role = target_user.get("feature_role", "member")
 
-    eligible = (
-        _assets_eligible(name)
-        + _finance_eligible(name)
-        + _contacts_eligible(name)
-        + _notes_eligible(name)
-    )
+    eligible = _finance_eligible(name) + _contacts_eligible(name) + _notes_eligible(name)
     blast = _blast_radius(name, role)
     candidates = []
     for u in auth_service.list_users():
@@ -231,27 +193,9 @@ def validate_decisions(target_user: dict, decisions: list[dict]) -> None:
         )
 
 
-def _delete_asset_tree(store_user: str, root_id: str) -> None:
-    """Permanently delete a whole asset subtree, children first — delete_asset
-    blocks on any node that still has children."""
-    ids = assets_service.collect_subtree_ids(assets_service.list_assets(store_user), root_id)
-    remaining = set(ids)
-    while remaining:
-        assets = assets_service.list_assets(store_user)
-        parent_ids = {a.get("parent_id") for a in assets if a["id"] in remaining}
-        leaves = [aid for aid in remaining if aid not in parent_ids]
-        if not leaves:
-            break  # malformed tree guard — should never happen
-        for aid in leaves:
-            assets_service.delete_asset(store_user, aid)
-        remaining -= set(leaves)
-
-
 def _delete_item(store_user: str, d: dict) -> None:
     module, item_id = d["module"], d["item_id"]
-    if module == "assets":
-        _delete_asset_tree(store_user, item_id)
-    elif module == "finance":
+    if module == "finance":
         finance_service.delete_book(store_user, item_id)
     elif module == "contacts":
         contacts_service.delete_contact(store_user, item_id)
@@ -268,11 +212,6 @@ def _transfer_item(store_user: str, d: dict, new_owner: str, executed_by: str) -
     """Execute a transfer and return the item's label, for the batched
     new-owner notification."""
     module, item_id = d["module"], d["item_id"]
-    if module == "assets":
-        result = assets_service.transfer_ownership(
-            store_user, item_id, new_owner=new_owner, by=executed_by
-        )
-        return result.get("name", "an asset")
     if module == "finance":
         result = finance_service.transfer_ownership(
             store_user, item_id, new_owner=new_owner, by=executed_by
@@ -319,12 +258,10 @@ def execute(target_user: dict, decisions: list[dict], executed_by: str) -> None:
 
     # Reference cleanup — strip the departing user from every OTHER store,
     # then rebuild the derived share-index caches (cheap full rescan).
-    assets_service.strip_user_references(name)
     finance_service.strip_user_references(name)
     contacts_service.strip_user_references(name)
     notes_service.strip_user_references(name)
 
-    assets_index.rebuild_share_index()
     finance_index.rebuild_share_index()
     contacts_index.rebuild_share_index()
     notes_index.rebuild_share_index()

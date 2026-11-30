@@ -438,29 +438,6 @@ def find_book(
     return None
 
 
-def list_transactions_for_asset(
-    viewer: str, viewer_role: str, is_admin: bool, asset_id: str
-) -> list[dict]:
-    """All transactions tagged with this asset_id across every book the viewer
-    can see, newest first. Contribute-capped books follow the same rule as the
-    tx-list endpoint: own entries only unless caps grant see_all_tx."""
-    results: list[dict] = []
-    for book in list_visible_books(viewer, viewer_role, is_admin):
-        own_only = book.get("_access") == "contribute" and not (book.get("_caps") or {}).get(
-            "see_all_tx"
-        )
-        store_user = store_for_annotated(book, viewer)
-        for year in _shard_years(store_user, book["id"]):
-            for tx in _read_shard(store_user, book["id"], year).get("transactions", []):
-                if tx.get("asset_id") != asset_id:
-                    continue
-                if own_only and tx.get("created_by") != viewer:
-                    continue
-                results.append({**tx, "book_id": book["id"], "book_name": book["name"]})
-    results.sort(key=lambda t: t.get("date", ""), reverse=True)
-    return results
-
-
 # ---------------------------------------------------------------------------
 # Books
 # ---------------------------------------------------------------------------

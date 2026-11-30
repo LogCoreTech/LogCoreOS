@@ -62,19 +62,6 @@ def seed_goal(user_name: str) -> None:
     create_goal(user_name, {"title": f"{_PREFIX}Read one book this month", "due_date": due})
 
 
-def seed_asset(user_name: str) -> None:
-    from services.assets_service import create_asset
-
-    create_asset(
-        user_name,
-        {
-            "name": f"{_PREFIX}My first asset",
-            "notes": "Assets can be anything worth tracking — a vehicle, a property, equipment.",
-        },
-        created_by=user_name,
-    )
-
-
 def seed_contact(user_name: str) -> None:
     from services.contacts_service import create_contact
 
