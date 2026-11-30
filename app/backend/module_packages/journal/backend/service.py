@@ -3,7 +3,9 @@
 import re
 from pathlib import Path
 
-from services.file_service import read_json, read_markdown, user_path, write_json, write_markdown
+from services import documents_service
+from services.file_service import read_markdown, user_path, write_markdown
+from services.store import documents
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MAX_CONTENT_BYTES = 512_000
@@ -66,27 +68,19 @@ def get_entry(user_name: str, date: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
-def _tags_file(user_name: str) -> Path:
-    return _journal_root(user_name) / "_tags.json"
-
-
 def load_entry_tags(user_name: str) -> dict[str, list[str]]:
-    return read_json(_tags_file(user_name), default={"tags": {}}).get("tags", {})
+    return {r["path"]: r["tags"] for r in documents.rows(user_name, ("journal",)) if r["tags"]}
 
 
 def get_entry_tags(user_name: str, date: str) -> list[str]:
-    return load_entry_tags(user_name).get(date, [])
+    row = documents.get("journal", user_name, date)
+    return row["tags"] if row else []
 
 
 def set_entry_tags(user_name: str, date: str, tags: list[str]) -> list[str]:
     _validate_date(date)
     clean = [t.strip() for t in (tags or []) if isinstance(t, str) and t.strip()]
-    current = load_entry_tags(user_name)
-    if clean:
-        current[date] = clean
-    else:
-        current.pop(date, None)
-    write_json(_tags_file(user_name), {"tags": current})
+    documents.set_tags("journal", user_name, date, clean)
     if clean:
         from services.tags_service import register_tags
 
@@ -98,7 +92,9 @@ def upsert_entry(user_name: str, date: str, content: str) -> dict:
     _validate_date(date)
     if len(content.encode()) > _MAX_CONTENT_BYTES:
         raise ValueError("Entry content exceeds 500 KB limit")
-    write_markdown(_entry_path(user_name, date), content)
+    path = _entry_path(user_name, date)
+    write_markdown(path, content)
+    documents_service.index_journal(user_name, date, content, path)
     return {"date": date, "content": content}
 
 
@@ -125,5 +121,5 @@ def delete_entry(user_name: str, date: str, deleted_by: str = "") -> bool:
         original_location={"tags": tags},
         move_path=path,
     )
-    set_entry_tags(user_name, date, [])
+    documents.remove("journal", user_name, date)
     return True

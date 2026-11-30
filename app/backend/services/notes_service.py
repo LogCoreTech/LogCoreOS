@@ -12,7 +12,9 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from services import documents_service
 from services.file_service import read_json, read_markdown, user_path, write_json, write_markdown
+from services.store import documents
 
 _SEGMENT_RE = re.compile(r"^[\w \-. ]+$")
 _MAX_CONTENT_BYTES = 512_000
@@ -80,6 +82,15 @@ def _folder_path(user_name: str, path: str) -> Path:
     return _notes_root(user_name) / path
 
 
+_KINDS = ("note", "folder")
+
+
+def _kind_of(user_name: str, path: str) -> str:
+    """ "note" when a note file is at this path, else "folder" (tags and
+    archiving apply to both)."""
+    return "note" if _note_path(user_name, path).exists() else "folder"
+
+
 def list_notes(
     user_name: str,
     create_default: bool = True,
@@ -124,6 +135,7 @@ def list_notes(
         p = _note_path(user_name, _GETTING_STARTED_PATH)
         p.parent.mkdir(parents=True, exist_ok=True)
         write_markdown(p, _GETTING_STARTED_CONTENT)
+        documents_service.index_note(user_name, _GETTING_STARTED_PATH, _GETTING_STARTED_CONTENT, p)
         items.append(
             {
                 "type": "note",
@@ -166,6 +178,7 @@ def create_note(user_name: str, path: str, content: str = "") -> dict:
     if p.exists():
         raise ValueError(f"A note already exists at {path!r}")
     write_markdown(p, content)
+    documents_service.index_note(user_name, path, content, p)
     return {
         "path": path,
         "name": Path(path).name,
@@ -182,6 +195,7 @@ def update_note(user_name: str, path: str, content: str) -> dict | None:
     if not p.exists():
         return None
     write_markdown(p, content)
+    documents_service.index_note(user_name, path, content, p)
     return {
         "path": path,
         "name": Path(path).name,
@@ -213,8 +227,7 @@ def delete_note(user_name: str, path: str, deleted_by: str = "") -> bool:
         original_location={"tags": {path: tags} if tags else {}},
         move_path=p,
     )
-    _drop_archived_entry(user_name, path)
-    _drop_note_tags_entry(user_name, path)
+    documents.remove("note", user_name, path)
     return True
 
 
@@ -251,8 +264,7 @@ def delete_folder(user_name: str, path: str, deleted_by: str = "") -> bool:
         original_location={"tags": nested_tags},
         move_path=p,
     )
-    _drop_archived_prefix(user_name, path)
-    _drop_note_tags_prefix(user_name, path)
+    documents.remove_tree(user_name, path, _KINDS)
     return True
 
 
@@ -273,6 +285,12 @@ def move_item(user_name: str, from_path: str, to_path: str, item_type: str) -> d
         raise ValueError(f"Destination already exists: {to_path!r}")
     dst.parent.mkdir(parents=True, exist_ok=True)
     src.rename(dst)
+    # The index row follows the file, so the note keeps its tags, its archived
+    # state and its id under the new name.
+    if item_type == "note":
+        documents.move("note", user_name, from_path, to_path)
+    else:
+        documents.move_tree(user_name, from_path, to_path, _KINDS)
     return {"from_path": from_path, "to_path": to_path, "type": item_type}
 
 
@@ -282,16 +300,9 @@ def move_item(user_name: str, from_path: str, to_path: str, item_type: str) -> d
 # ---------------------------------------------------------------------------
 
 
-def _archive_file(store_user: str) -> Path:
-    return _notes_root(store_user) / "_archive.json"
-
-
 def load_archived(store_user: str) -> list[str]:
-    return read_json(_archive_file(store_user), default={"archived": []}).get("archived", [])
-
-
-def _save_archived(store_user: str, paths: list[str]) -> None:
-    write_json(_archive_file(store_user), {"archived": sorted(set(paths))})
+    """Paths (notes and folders) archived in this store."""
+    return sorted(r["path"] for r in documents.rows(store_user, _KINDS) if r["archived"])
 
 
 def _is_archived_path(archived_paths: set[str], path: str) -> bool:
@@ -308,25 +319,7 @@ def _is_archived_path(archived_paths: set[str], path: str) -> bool:
 
 def set_archived(store_user: str, path: str, archived: bool) -> None:
     _validate_path(path)
-    current = set(load_archived(store_user))
-    if archived:
-        current.add(path)
-    else:
-        current.discard(path)
-    _save_archived(store_user, list(current))
-
-
-def _drop_archived_entry(store_user: str, path: str) -> None:
-    current = load_archived(store_user)
-    if path in current:
-        _save_archived(store_user, [p for p in current if p != path])
-
-
-def _drop_archived_prefix(store_user: str, path: str) -> None:
-    current = load_archived(store_user)
-    remaining = [p for p in current if p != path and not p.startswith(f"{path}/")]
-    if remaining != current:
-        _save_archived(store_user, remaining)
+    documents.set_archived(_kind_of(store_user, path), store_user, path, archived)
 
 
 # ---------------------------------------------------------------------------
@@ -334,50 +327,26 @@ def _drop_archived_prefix(store_user: str, path: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _tags_file(store_user: str) -> Path:
-    return _notes_root(store_user) / "_tags.json"
-
-
 def load_note_tags(store_user: str) -> dict[str, list[str]]:
-    """Path -> tags, for every tagged note/folder in this store — same
-    sidecar-index shape as _shares_file/_archive_file above, since a note's
-    own content is plain markdown with no structured-field mechanism (no
-    frontmatter parsing exists anywhere in this codebase)."""
-    return read_json(_tags_file(store_user), default={"tags": {}}).get("tags", {})
+    """Path -> tags, for every tagged note/folder in this store (kept on the
+    document's index row, so they follow a rename or a move)."""
+    return {r["path"]: r["tags"] for r in documents.rows(store_user, _KINDS) if r["tags"]}
 
 
 def get_note_tags(store_user: str, path: str) -> list[str]:
-    return load_note_tags(store_user).get(path, [])
+    row = documents.get(_kind_of(store_user, path), store_user, path)
+    return row["tags"] if row else []
 
 
 def set_note_tags(store_user: str, path: str, tags: list[str]) -> list[str]:
     _validate_path(path)
     clean = [t.strip() for t in (tags or []) if isinstance(t, str) and t.strip()]
-    current = load_note_tags(store_user)
-    if clean:
-        current[path] = clean
-    else:
-        current.pop(path, None)
-    write_json(_tags_file(store_user), {"tags": current})
+    documents.set_tags(_kind_of(store_user, path), store_user, path, clean)
     if clean:
         from services.tags_service import register_tags
 
         register_tags(store_user, clean)
     return clean
-
-
-def _drop_note_tags_entry(store_user: str, path: str) -> None:
-    current = load_note_tags(store_user)
-    if path in current:
-        del current[path]
-        write_json(_tags_file(store_user), {"tags": current})
-
-
-def _drop_note_tags_prefix(store_user: str, path: str) -> None:
-    current = load_note_tags(store_user)
-    remaining = {p: t for p, t in current.items() if p != path and not p.startswith(f"{path}/")}
-    if remaining != current:
-        write_json(_tags_file(store_user), {"tags": remaining})
 
 
 # Per-store lock, held across a full load-mutate-save cycle by
@@ -700,13 +669,9 @@ def transfer_ownership(
         _save_shares(store_user, src_shares)
         _save_shares(new_owner, dst_shares)
 
-    src_archived = load_archived(store_user)
-    moved_archived = [p for p in src_archived if p == path or p.startswith(f"{path}/")]
-    if moved_archived:
-        _save_archived(store_user, [p for p in src_archived if p not in moved_archived])
-        dst_archived = set(load_archived(new_owner))
-        dst_archived.update(moved_archived)
-        _save_archived(new_owner, list(dst_archived))
+    # The index rows follow the files into the new store (ids, tags and
+    # archived state come along).
+    documents.change_store(store_user, new_owner, path, _KINDS)
 
     from services.notes_index import reindex_owner
 

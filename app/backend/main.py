@@ -38,7 +38,7 @@ from routers import (
     welcome_back,
 )
 from scheduler import start as start_scheduler
-from services import db, mod_store_service
+from services import db, documents_service, mod_store_service
 from services.hosting_service import effective_domain_url, effective_trust_proxy_headers
 from services.update_service import get_installed_version
 
@@ -57,6 +57,8 @@ async def lifespan(app: FastAPI):
     run_migrations()
     run_file_import()
     mod_store_service.ensure_locked_installed()
+    # Pick up markdown files changed outside the app since the last start.
+    documents_service.reconcile()
     # Module routers are wired up here, AFTER migrations — a locked module's
     # installed_modules.json entry is seeded by its own upgrade migration, so
     # registering any earlier (e.g. at plain import time) would silently skip

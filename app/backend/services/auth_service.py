@@ -13,7 +13,7 @@ from passlib.context import CryptContext
 
 from config import settings
 from services import db
-from services.store import collection, kv, user_kv
+from services.store import collection, documents, kv, user_kv
 from services.store import users as users_store
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -261,6 +261,7 @@ def delete_user(user_id: str) -> None:
             raise ValueError("User not found")
         user_kv.delete_owner(user["name"])
         collection.delete_owner_everywhere(user["name"])
+        documents.delete_store(user["name"])
     # A deleted account's keys must die with it — require_api_key would already
     # reject them (no user), but revoking makes that explicit and visible in the list.
     from services.api_key_service import revoke_all_for_user

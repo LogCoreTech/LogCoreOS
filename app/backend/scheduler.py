@@ -204,6 +204,17 @@ def job_cleanup_revoked_jtis():
         logger.exception("revoked JTI cleanup failed")
 
 
+def job_documents_reconcile():
+    """Nightly: bring the documents index in step with markdown files that
+    were changed outside the app (by hand, by a restore, by the AI's file tools)."""
+    try:
+        from services import documents_service
+
+        documents_service.reconcile()
+    except Exception:
+        logger.exception("documents reconcile failed")
+
+
 def job_update_check():
     """Daily: refresh GitHub version cache. Auto-trigger update if admin has enabled it."""
     try:
@@ -406,6 +417,7 @@ def start():
         id="goal_due_urgency",
     )
     scheduler.add_job(job_cleanup_revoked_jtis, _cron(hour=3, minute=0), id="jti_cleanup")
+    scheduler.add_job(job_documents_reconcile, _cron(hour=3, minute=20), id="documents_reconcile")
     scheduler.add_job(job_trash_purge, _cron(hour=2, minute=0), id="trash_purge")
     scheduler.add_job(job_update_check, _cron(hour=12, minute=0), id="update_check")
     # SimpleFIN bank sync: 2 min after boot, then every 12h (bridge data refreshes ~daily)

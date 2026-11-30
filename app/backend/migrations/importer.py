@@ -389,6 +389,47 @@ def _import_agent(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_documents(brain: Path) -> dict[str, int]:
+    """Index every note and journal entry, and carry over what the side files
+    held: note/folder tags and archived paths, journal entry tags."""
+    from services import documents_service
+    from services.store import documents
+
+    counts = {"notes": 0, "journal_entries": 0, "tagged": 0, "archived": 0}
+    for store in _stores(brain):
+        documents_service.reconcile_store(store, brain)
+        notes_root = brain / "USERS" / store / "Notes"
+        rows = {r["path"]: r for r in documents.rows(store, ("note", "journal"))}
+        counts["notes"] += sum(1 for r in rows.values() if r["kind"] == "note")
+        journal = documents.rows(store, ("journal",))
+        counts["journal_entries"] += len(journal)
+
+        def _kind(path: str) -> str:
+            return "note" if (notes_root / f"{path}.md").is_file() else "folder"
+
+        tags = read_json(notes_root / "_tags.json", default={}).get("tags", {})
+        for path, values in (tags if isinstance(tags, dict) else {}).items():
+            clean = [t for t in values if isinstance(t, str) and t.strip()] if values else []
+            if clean and ((notes_root / f"{path}.md").is_file() or (notes_root / path).is_dir()):
+                documents.set_tags(_kind(path), store, path, clean)
+                counts["tagged"] += 1
+        archived = read_json(notes_root / "_archive.json", default={}).get("archived", [])
+        for path in archived if isinstance(archived, list) else []:
+            if (notes_root / f"{path}.md").is_file() or (notes_root / path).is_dir():
+                documents.set_archived(_kind(path), store, path, True)
+                counts["archived"] += 1
+        journal_dates = {r["path"] for r in journal}
+        jtags = read_json(brain / "USERS" / store / "Journal" / "_tags.json", default={}).get(
+            "tags", {}
+        )
+        for date, values in (jtags if isinstance(jtags, dict) else {}).items():
+            clean = [t for t in values if isinstance(t, str) and t.strip()] if values else []
+            if clean and date in journal_dates:
+                documents.set_tags("journal", store, date, clean)
+                counts["tagged"] += 1
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
@@ -400,6 +441,7 @@ FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("inbox", _import_inbox),
     ("dashboards", _import_dashboards),
     ("agent", _import_agent),
+    ("documents", _import_documents),
 ]
 
 
