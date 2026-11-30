@@ -1,3 +1,5 @@
+import { BRAND } from './brand'
+
 function hexToHsl(hex) {
   const r = parseInt(hex.slice(1, 3), 16) / 255
   const g = parseInt(hex.slice(3, 5), 16) / 255
@@ -53,7 +55,7 @@ function deriveShades(hex) {
   }
 }
 
-const DEFAULT_ACCENT = '#f97316' // brand orange (matches the :root default in index.css)
+const DEFAULT_ACCENT = BRAND.accentHex // brand color (the stock orange matches the :root default in index.css)
 
 // Item #31, 2026-09-04 UX Polish Batch — the static manifest.json/icon-192.png
 // referenced from index.html are always the brand orange. Once a user's

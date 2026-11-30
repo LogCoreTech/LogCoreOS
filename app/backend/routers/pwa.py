@@ -19,7 +19,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from routers.auth import _ACCENT_COLOR_RE, get_current_user
-from services import icon_service
+from services import icon_service, layer_service
 
 router = APIRouter()
 
@@ -39,14 +39,22 @@ def _find_base_icon(filename: str) -> Path:
     raise HTTPException(status_code=404, detail=f"{filename} not found")
 
 
+def _default_accent() -> str:
+    accent = layer_service.brand()["accentHex"]
+    return accent if _ACCENT_COLOR_RE.match(accent) else _DEFAULT_ACCENT
+
+
 def _clean_accent(accent: str | None) -> str:
-    return accent if accent and _ACCENT_COLOR_RE.match(accent) else _DEFAULT_ACCENT
+    return accent if accent and _ACCENT_COLOR_RE.match(accent) else _default_accent()
 
 
 @router.get("/icon-{size}.png")
 def get_icon(size: int, accent: str | None = None):
     if size not in _ICON_FILES:
         raise HTTPException(status_code=404, detail="Unsupported icon size")
+    layer_icon = layer_service.brand_icon(_ICON_FILES[size])
+    if layer_icon is not None:
+        return Response(content=layer_icon.read_bytes(), media_type="image/png")
     clean_accent = _clean_accent(accent)
     base_path = _find_base_icon(_ICON_FILES[size])
     data = icon_service.recolor_icon(base_path, clean_accent)
@@ -57,10 +65,11 @@ def get_icon(size: int, accent: str | None = None):
 def get_manifest(current_user: dict = Depends(get_current_user)):
     accent = _clean_accent(current_user.get("accent_color"))
     accent_qs = quote(accent, safe="")
+    brand = layer_service.brand()
     manifest = {
-        "name": "LogCore OS",
-        "short_name": "LogCore",
-        "description": "Your values-driven family life operating system",
+        "name": brand["name"],
+        "short_name": brand["shortName"],
+        "description": brand["description"],
         "start_url": "/",
         "display": "standalone",
         "background_color": "#1a1a1a",

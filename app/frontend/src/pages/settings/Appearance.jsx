@@ -4,9 +4,10 @@ import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
 import { applyAccentColor, applyDarkMode, applyBackground, applyDensity, applyCornerStyle, getSystemDarkPreference, BACKGROUND_PRESETS } from '../../lib/theme'
 import SettingsPageHeader from '../../components/settings/SettingsPageHeader'
+import { BRAND } from '../../lib/brand'
 
-const DEFAULT_ACCENT = '#f97316'
-const PRESET_COLORS = ['#f97316', '#3b82f6', '#8b5cf6', '#10b981', '#ef4444', '#ec4899', '#f59e0b', '#06b6d4']
+const DEFAULT_ACCENT = BRAND.accentHex
+const PRESET_COLORS = [...new Set([BRAND.accentHex, '#f97316', '#3b82f6', '#8b5cf6', '#10b981', '#ef4444', '#ec4899', '#f59e0b', '#06b6d4'])]
 const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
 export default function Appearance() {

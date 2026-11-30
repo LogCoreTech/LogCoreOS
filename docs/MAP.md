@@ -301,6 +301,16 @@ LogCoreOS/
 
 ---
 
+### Private layer files (2026-11-29)
+
+- `app/backend/module_packages/__init__.py` → appends `<LAYER_PATH>/modules` to the package path, so layer modules import as `module_packages.<id>`
+- `app/backend/services/layer_service.py` → the layer's non-code parts: `family_notes()` (`ai/family.md`), `layer_config()` (`layer.json`), `brand()` / `brand_icon()`
+- `app/backend/tests/test_private_layer.py` → seam tests (discovery, id clash, Mod Store listing, family notes, brand, `module_users`)
+- `app/frontend/layer.paths.js` → where the layer is, for `vite.config.js` and `tailwind.config.js` (`LOGCORE_LAYER_DIR` from the environment or `docker/.env`)
+- `app/frontend/src/lib/brand.js` → app name/colors (`BRAND`), from `@layer/brand/brand.json` over LogCore defaults
+- `docker/layer-empty/` → the empty default mounted at `/layer` when no layer is set
+- Guide: `docs/MODULE_AUTHORING.md` §10b
+
 ## Key Reference Points
 
 | What you need | Where to look |

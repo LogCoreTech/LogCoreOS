@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { help as helpApi } from '../lib/api'
+import { BRAND } from '../lib/brand'
 
 // Dismissible bar shown for a few days after an app update (window driven by the
 // backend). Per-version dismissal is remembered locally so it doesn't nag.
@@ -27,7 +28,7 @@ export default function WhatsNewBanner() {
         to="/help#whats-new"
         className="flex-1 min-w-0 truncate text-orange-700 dark:text-orange-300 hover:underline"
       >
-        LogCore updated to v{info.version} — see what&apos;s new
+        {BRAND.shortName} updated to v{info.version} — see what&apos;s new
       </Link>
       <button
         onClick={dismiss}

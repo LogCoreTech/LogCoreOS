@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — your own private layer (modules, name and colors, AI family notes)
+
+- Point `LOGCORE_LAYER_DIR` in `docker/.env` at a folder of your own (for example a private git repo) and LogCore loads it alongside the app: **your own modules** (they show in the Mod Store and can be limited to named people), **your app name, colors and icons**, and **family notes your AI reads** in every chat. Your folder is never touched by updates, so there is nothing to merge. How to build one: `docs/MODULE_AUTHORING.md` → "Private layer". Without a layer nothing changes.
+
 ### Changed — LogCore is now a home and family app (breaking)
 
 LogCore OS is now software for homes and families only (decided 2026-11-09, built 2026-11-15). **If you used the Business side, download your data first: Settings → Account → Export (it includes your old Business folder); admins can also download the old shared Team data there.** Nothing is deleted — old Business and Team files stay on your server untouched, they just aren't shown any more — and a one-time notice tells anyone who has such data.

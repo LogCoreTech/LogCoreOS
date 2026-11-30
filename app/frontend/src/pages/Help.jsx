@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { help as helpApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { ALL_MODULES } from '../lib/constants'
+import { BRAND } from '../lib/brand'
 
 // A section is "mine" if it isn't tied to any module, or if at least one of its
 // modules is enabled for me.
@@ -110,7 +111,7 @@ export default function Help() {
       <div>
         <h1 className="text-2xl font-bold">Help &amp; Guide</h1>
         <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-1">
-          How every part of LogCore works. Stuck? Ask the AI in Chat — it reads this guide too.
+          How every part of {BRAND.shortName} works. Stuck? Ask the AI in Chat — it reads this guide too.
         </p>
       </div>
 

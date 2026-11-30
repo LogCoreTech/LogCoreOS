@@ -4,6 +4,7 @@ import { auth as authApi, setup as setupApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import DemoBanner from '../components/DemoBanner'
 import { handleTabListKeyDown } from '../lib/tabListKeyboard'
+import { BRAND } from '../lib/brand'
 
 export default function Login() {
   const [mode, setMode] = useState('login')
@@ -114,7 +115,7 @@ export default function Login() {
       <div className="relative z-10 w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-8">
-          <img src="/icon-192.png" alt="LogCore" className="h-20 w-20 mx-auto" />
+          <img src="/icon-192.png" alt={BRAND.shortName} className="h-20 w-20 mx-auto" />
           <p className="text-white/70 text-sm mt-3">
             Your life, organized by what matters most.
           </p>
@@ -149,7 +150,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2 rounded-lg font-medium text-white bg-[#f97316] hover:bg-[#ea580c] transition-colors disabled:opacity-60"
+                className="w-full py-2 rounded-lg font-medium text-white bg-orange-500 hover:bg-orange-600 transition-colors disabled:opacity-60"
               >
                 {loading ? 'Verifying…' : 'Verify'}
               </button>
@@ -225,7 +226,7 @@ export default function Login() {
                 type="button"
                 onClick={handleDemoLogin}
                 disabled={demoLoading}
-                className="w-full py-2 rounded-lg font-medium text-white bg-[#f97316] hover:bg-[#ea580c] transition-colors disabled:opacity-60"
+                className="w-full py-2 rounded-lg font-medium text-white bg-orange-500 hover:bg-orange-600 transition-colors disabled:opacity-60"
               >
                 {demoLoading ? 'Creating your demo account…' : 'Generate my demo account →'}
               </button>
@@ -306,7 +307,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2 rounded-lg font-medium text-white bg-[#f97316] hover:bg-[#ea580c] transition-colors disabled:opacity-60"
+              className="w-full py-2 rounded-lg font-medium text-white bg-orange-500 hover:bg-orange-600 transition-colors disabled:opacity-60"
             >
               {loading ? 'Please wait…' : mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>

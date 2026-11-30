@@ -494,6 +494,10 @@ build_frontend() {
   fi
 
   log_step "Building frontend"
+  # The private layer (if any) is read at build time too: update.sh sources
+  # docker/.env, this script reads values one by one, so pass it on here.
+  LOGCORE_LAYER_DIR="$(env_get LOGCORE_LAYER_DIR 2>/dev/null || true)"
+  export LOGCORE_LAYER_DIR
   npm --prefix "$FRONTEND_DIR" ci
   npm --prefix "$FRONTEND_DIR" run build
 

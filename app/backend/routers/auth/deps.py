@@ -94,7 +94,9 @@ def _apply_disabled_modules(user: dict) -> dict:
     (get_current_user) and the API-key path (require_api_key) so the two can
     never drift apart."""
     user["disabled_modules"] = get_effective_disabled(
-        user.get("feature_role", "member"), user.get("disabled_modules", [])
+        user.get("feature_role", "member"),
+        user.get("disabled_modules", []),
+        user_name=user.get("name"),
     )
     return user
 

@@ -9,11 +9,16 @@ services:
     volumes:
       - ../brain:/data/brain
       - ../app/frontend/dist:/frontend/dist
+      # The instance owner's private layer (own modules, brand, AI notes), read-only.
+      # Set LOGCORE_LAYER_DIR in docker/.env (absolute, or relative to docker/);
+      # without it an empty folder is mounted and nothing changes.
+      - ${LOGCORE_LAYER_DIR:-./layer-empty}:/layer:ro
       # NOTE: the host Docker socket is deliberately NOT mounted here anymore.
       # The app reaches the Docker API through the restricted socket-proxy below
       # (see DOCKER_HOST) so an app RCE can't drive the raw Engine API directly.
     environment:
       BRAIN_PATH: /data/brain
+      LAYER_PATH: /layer
       SECRET_KEY: ${SECRET_KEY}
       AI_PROVIDER: ${AI_PROVIDER:-anthropic}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}

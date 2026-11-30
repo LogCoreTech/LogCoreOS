@@ -4,7 +4,10 @@ uninstall/conversion rides on; see docs/MEMORY.md for the design rationale.
 
 SECURITY: discover_manifests() imports arbitrary Python via importlib — this is
 safe ONLY because module_packages/ is first-party, reviewed code shipped with
-core releases (never a community-submission surface). If that trust model ever
+core releases (never a community-submission surface), plus the instance
+owner's own private layer folder (LAYER_PATH, mounted read-only): code the
+owner put on their own box themselves, the same trust as editing core on that
+box. Nothing is ever downloaded into either. If that trust model ever
 changes, this whole mechanism needs a different design (sandboxing, static
 analysis, a signing/review gate) — not just an added checkbox.
 """
@@ -118,6 +121,60 @@ class LockedModuleRegistrationError(RuntimeError):
     """A locked (uninstallable) module failed to register — boot-critical."""
 
 
+def _module_dirs(root: Path) -> list[str]:
+    if not root.is_dir():
+        return []
+    return [
+        p.name
+        for p in root.iterdir()
+        if p.is_dir() and not p.name.startswith("_") and (p / "manifest.py").is_file()
+    ]
+
+
+def _candidate_dirs(errors: dict[str, str]) -> dict[str, str]:
+    """Module ids to import -> where each came from ("core" or "layer").
+
+    Core is `_PACKAGES_DIR`; any further entry on `module_packages.__path__` is
+    the private layer (see module_packages/__init__.py). A layer module whose
+    id matches a core module is refused, since Python would import the core
+    copy under that name anyway."""
+    import module_packages
+
+    found: dict[str, str] = {entry: "core" for entry in _module_dirs(_PACKAGES_DIR)}
+    for raw in list(module_packages.__path__):
+        root = Path(raw)
+        if root.resolve() == _PACKAGES_DIR.resolve():
+            continue
+        for entry in _module_dirs(root):
+            if entry in found:
+                logger.error(
+                    "layer module %r has the same id as a core module — layer copy ignored",
+                    entry,
+                )
+                errors[f"layer:{entry}"] = (
+                    f"layer module {entry!r} has the same id as a core module; rename it"
+                )
+                continue
+            found[entry] = "layer"
+            logger.info("module_packages/%s: loaded from the private layer (%s)", entry, root)
+    return found
+
+
+def module_source(module_id: str) -> str:
+    """ "layer" for a module loaded from the private layer folder, else "core"."""
+    import module_packages
+
+    for raw in list(module_packages.__path__):
+        root = Path(raw)
+        if root.resolve() == _PACKAGES_DIR.resolve():
+            continue
+        if (root / module_id / "manifest.py").is_file() and not (
+            _PACKAGES_DIR / module_id / "manifest.py"
+        ).is_file():
+            return "layer"
+    return "core"
+
+
 def discover_manifests() -> tuple[dict[str, ModuleManifest], dict[str, str]]:
     """Scan module_packages/*/manifest.py and import each via importlib.
 
@@ -129,15 +186,8 @@ def discover_manifests() -> tuple[dict[str, ModuleManifest], dict[str, str]]:
     manifests: dict[str, ModuleManifest] = {}
     errors: dict[str, str] = {}
 
-    if not _PACKAGES_DIR.exists():
-        return manifests, errors
-
-    candidates = sorted(
-        p.name
-        for p in _PACKAGES_DIR.iterdir()
-        if p.is_dir() and not p.name.startswith("_") and (p / "manifest.py").is_file()
-    )
-    for entry in candidates:
+    candidates = _candidate_dirs(errors)
+    for entry in sorted(candidates):
         try:
             mod = importlib.import_module(f"module_packages.{entry}.manifest")
             manifest = mod.MODULE

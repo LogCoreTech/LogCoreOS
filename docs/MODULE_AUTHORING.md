@@ -507,6 +507,47 @@ ties to your module's own install state, not a sibling's.
 
 ---
 
+## 10b. Private layer: your own modules, brand and AI notes outside this repo
+
+An instance owner can keep their own additions in a folder outside LogCoreOS (usually a private git repo beside it)
+and point the install at it with `LOGCORE_LAYER_DIR` in `docker/.env` (absolute, or relative to `docker/`). Core
+never copies or edits that folder, so a core update never needs a merge. It is not a fork.
+
+```
+<layer>/
+  layer.json            optional: {"module_users": {"<module id>": ["<user name>", ...]}}
+  brand/brand.json      optional: {"name", "shortName", "description", "accentHex"}
+  brand/theme.css       optional: :root { --accent-400/500/600 } (match accentHex)
+  brand/public/         optional: icon-192.png, icon-512.png… copied over dist/ at build time
+  ai/family.md          optional: notes every member's AI reads (first in the chat context, max 20 KB)
+  modules/<id>/         optional: same layout as module_packages/<id>/ plus frontend/manifest.js
+```
+
+- **Backend:** compose mounts the folder read-only at `/layer` (`LAYER_PATH=/layer`).
+  `module_packages/__init__.py` appends `<layer>/modules` to the package `__path__`, so a layer module imports as
+  `module_packages.<id>...` exactly like a core one, and every contract in this guide applies unchanged.
+  `discover_manifests()` refuses a layer id that matches a core id (error `layer:<id>`). A layer module with no
+  `mod_store_catalog.json` entry is listed in the Mod Store from its own manifest (`source: "layer"`).
+  To be on by default, give it a namespaced migration that marks it installed (`"<id>:l001_install"`, Goals'
+  pattern in §4).
+- **Who can use it:** `layer.json` `module_users` limits a module to named people. `get_effective_disabled()`
+  switches it off for everyone else, so `require_module`, the AI tools, MCP and the nav all follow.
+- **Frontend:** `vite.config.js` aliases `@layer` to the folder (read by `layer.paths.js` from the environment or
+  `docker/.env`) and `@core` to `src/`. `moduleRegistry.js` also globs `@layer/modules/*/frontend/manifest.js`. Layer
+  files import core code as `@core/lib/api` etc.; bare imports like `react` resolve to this app's copies (`dedupe`),
+  and Tailwind scans the layer. The build fails if a layer id clashes with a core module, or if
+  `LOGCORE_LAYER_DIR` is set but missing.
+- **Brand:** `src/lib/brand.js` (frontend) and `services/layer_service.brand()` (PWA manifest) read `brand.json`.
+  A layer icon is served as-is (no accent recolor), and the service-worker cache name changes with the brand files
+  so installed phones pick up new icons.
+- **Not available to layer modules yet:** scheduled jobs (`scheduler.py` lists jobs by hand) and core code naming a
+  layer module directly.
+- **Tests:** `LOGCORE_LAYER_DIR=<layer> docker/test/run.sh python -m pytest -p no:cacheprovider /layer/modules -q`
+  (layer tests bring their own fixtures; core's `conftest.py` doesn't reach outside the repo). Core's own seam tests:
+  `tests/test_private_layer.py`.
+- **Trust:** a layer is owner code on the owner's own box, the same trust as editing core there. Nothing is ever
+  downloaded into it.
+
 ## 11. Ordered checklist
 
 1. **Scope it through a real interview, not a mechanical template** — Goals

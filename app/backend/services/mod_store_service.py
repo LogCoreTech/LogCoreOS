@@ -152,4 +152,28 @@ def get_catalog() -> list[dict[str, Any]]:
             "error": errors.get(module_id),
         }
         out.append(merged)
+
+    # Modules on disk with no catalog entry (the instance owner's private
+    # layer modules) are listed from their own manifest, so they can be seen,
+    # installed and uninstalled like any other.
+    listed = {e["id"] for e in out}
+    from module_registry import module_source
+
+    for module_id in sorted(set(manifests) - listed):
+        manifest = manifests[module_id]
+        out.append(
+            {
+                "id": module_id,
+                "name": manifest.display_name,
+                "description": manifest.description,
+                "category": "family",
+                "icon": manifest.icon,
+                "status": "error" if module_id in errors else "available",
+                "installed": module_id in installed_ids,
+                "uninstallable": bool(manifest.uninstallable),
+                "version": manifest.version,
+                "error": errors.get(module_id),
+                "source": module_source(module_id),
+            }
+        )
     return out

@@ -2,6 +2,8 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
+// A private layer's brand colors (an optional '@layer/brand/theme.css').
+import.meta.glob('@layer/brand/theme.css', { eager: true })
 import { applyAccentColor, applyDarkMode, applyBackground, applyDensity, applyCornerStyle, getSystemDarkPreference } from './lib/theme.js'
 
 // Surface any uncaught client error with its stack — the on-screen ErrorBoundary

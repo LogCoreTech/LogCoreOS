@@ -6,6 +6,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     brain_path: Path = Path("/data/brain")
+    # Private layer folder (own modules, brand, AI family notes) — mounted
+    # read-only at /layer by docker-compose; empty = no layer.
+    layer_path: str = ""
     secret_key: str = "change-me-in-production"
     algorithm: str = "HS256"
     # Fallback only — per-user session_minutes (set at registration or in Settings) takes precedence

@@ -5,6 +5,8 @@
 #   docker/test/run.sh black --check .
 #   docker/test/run.sh isort --check-only .
 #   docker/test/run.sh pylint --disable=all --enable=E1120,E1121,E1123,E0602 .
+#   LOGCORE_LAYER_DIR=/path/to/layer docker/test/run.sh pytest /layer/modules
+#                                              # also mount a private layer at /layer
 # Builds the image on first use (REBUILD=1 to force). Runs as your own uid and
 # writes no bytecode/cache files, so the repo stays clean. Needs no local Python.
 set -euo pipefail
@@ -15,5 +17,9 @@ if [[ "${REBUILD:-}" == "1" ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&
         --build-context backend="$ROOT/app/backend" --build-context root="$ROOT" \
         "$ROOT/docker/test" >/dev/null
 fi
+LAYER_ARGS=()
+if [[ -n "${LOGCORE_LAYER_DIR:-}" ]]; then
+    LAYER_ARGS=(-v "$(cd "$LOGCORE_LAYER_DIR" && pwd):/layer:ro" -e LAYER_PATH=/layer)
+fi
 exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
-    -v "$ROOT:/work" -w /work/app/backend "$IMAGE" "$@"
+    "${LAYER_ARGS[@]}" -v "$ROOT:/work" -w /work/app/backend "$IMAGE" "$@"

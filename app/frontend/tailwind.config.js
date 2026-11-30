@@ -1,6 +1,9 @@
+import { LAYER_DIR } from './layer.paths.js'
+
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,jsx}'],
+  // The private layer's modules use Tailwind classes too (see layer.paths.js).
+  content: ['./index.html', './src/**/*.{js,jsx}', `${LAYER_DIR}/**/*.{js,jsx}`],
   darkMode: 'class',
   theme: {
     extend: {

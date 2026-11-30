@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { help as helpApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { BRAND } from '../lib/brand'
 
 // First-run checklist shown on the Dashboard. Steps mark themselves done when
 // clicked; the card hides once dismissed or all steps are complete.
@@ -55,7 +56,7 @@ export default function GettingStarted() {
     <div className="card p-5 border border-orange-500/30">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="font-semibold">👋 Welcome to LogCore</h2>
+          <h2 className="font-semibold">👋 Welcome to {BRAND.shortName}</h2>
           <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-0.5">
             A few steps to get you started ({completed}/{steps.length}).
           </p>

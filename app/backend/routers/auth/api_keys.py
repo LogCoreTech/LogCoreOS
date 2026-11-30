@@ -141,7 +141,9 @@ def admin_list_api_keys(
                     "role": full.get("role", "member"),
                     # what the picker may offer: the person's own modules
                     "disabled_modules": get_effective_disabled(
-                        full.get("feature_role", "member"), full.get("disabled_modules", [])
+                        full.get("feature_role", "member"),
+                        full.get("disabled_modules", []),
+                        user_name=full.get("name"),
                     ),
                 }
             )

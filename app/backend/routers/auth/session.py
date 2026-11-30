@@ -99,7 +99,9 @@ def register(
     token = auth_service.create_token(user)
     _set_auth_cookie(response, token, auth_service.get_effective_session_minutes())
     effective = get_effective_disabled(
-        user.get("feature_role", "member"), user.get("disabled_modules", [])
+        user.get("feature_role", "member"),
+        user.get("disabled_modules", []),
+        user_name=user.get("name"),
     )
     return {
         "id": user["id"],
@@ -189,7 +191,9 @@ def demo_login(req: DemoLoginRequest, response: Response, _rl: None = Depends(_d
     )
 
     effective = get_effective_disabled(
-        user.get("feature_role", "member"), user.get("disabled_modules", [])
+        user.get("feature_role", "member"),
+        user.get("disabled_modules", []),
+        user_name=user.get("name"),
     )
     return {
         "id": user["id"],
@@ -211,7 +215,9 @@ def _login_response(user: dict) -> dict:
     pulled out so both call sites stay byte-for-byte identical rather than
     two hand-copied dicts drifting apart."""
     effective = get_effective_disabled(
-        user.get("feature_role", "member"), user.get("disabled_modules", [])
+        user.get("feature_role", "member"),
+        user.get("disabled_modules", []),
+        user_name=user.get("name"),
     )
     return {
         "id": user["id"],

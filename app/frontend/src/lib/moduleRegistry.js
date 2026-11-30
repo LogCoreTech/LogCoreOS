@@ -14,7 +14,12 @@
 // of state, matching how the backend's role validation already accepts any
 // discovered module id.
 
-const manifestModules = import.meta.glob('/src/module_packages/*/manifest.js', { eager: true })
+const manifestModules = {
+  ...import.meta.glob('/src/module_packages/*/manifest.js', { eager: true }),
+  // The instance owner's private layer modules (none on a plain install).
+  // vite.config.js refuses a layer id that clashes with a core one.
+  ...import.meta.glob('@layer/modules/*/frontend/manifest.js', { eager: true }),
+}
 
 export const MODULE_PACKAGES = Object.values(manifestModules)
   .map(m => m.default)

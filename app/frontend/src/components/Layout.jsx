@@ -17,6 +17,7 @@ import GlobalSearch from './GlobalSearch'
 import useEscapeToClose from '../lib/useEscapeToClose'
 import useFocusTrap from '../lib/useFocusTrap'
 import useScrollLock from '../lib/useScrollLock'
+import { BRAND } from '../lib/brand'
 
 // Shared by the sidebar's main nav loop and its new Pinned section
 // (2026-08-18) so the active/inactive styling can't drift between the two.
@@ -321,7 +322,7 @@ export default function Layout() {
           ) : (
             <>
               <div>
-                <span className="text-orange-500 font-bold text-xl tracking-tight">LogCore</span>
+                <span className="text-orange-500 font-bold text-xl tracking-tight">{BRAND.shortName}</span>
                 <span className="text-charcoal-400 dark:text-charcoal-500 text-xs block mt-0.5">{user?.name}</span>
               </div>
               <div className="flex items-center gap-1">
@@ -428,7 +429,7 @@ export default function Layout() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Mobile-only top bar with brand + bell */}
         <header className="md:hidden flex items-center justify-between px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] bg-white dark:bg-charcoal-950 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
-          <span className="text-orange-500 font-bold text-xl tracking-tight">LogCore</span>
+          <span className="text-orange-500 font-bold text-xl tracking-tight">{BRAND.shortName}</span>
           <div className="flex items-center gap-1">
             <SearchButton onOpen={() => setSearchOpen(true)} />
             <NotifBell />

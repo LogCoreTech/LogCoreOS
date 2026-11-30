@@ -35,10 +35,16 @@ def _build_context(user_name: str) -> str:
 
     The Profile is the user's self-contact record.
     """
-    from services import contacts_service, profile_service
+    from services import contacts_service, layer_service, profile_service
 
     parts = []
     base = user_path(user_name)
+
+    # Shared family notes from the instance owner's private layer (if any):
+    # read-only to the agent, the same for every member.
+    family_notes = layer_service.family_notes()
+    if family_notes:
+        parts.append(f"# Family Notes\n\n{_safe(family_notes)}")
 
     self_contact = contacts_service.get_self_contact(user_name, create_if_missing=True)
     if self_contact:

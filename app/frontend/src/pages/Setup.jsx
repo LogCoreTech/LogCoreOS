@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { setup as setupApi } from '../lib/api'
+import { BRAND } from '../lib/brand'
 
 const BASE_CATEGORIES = ['Religion', 'Family', 'Job', 'Personal Growth', 'Hobbies']
 
@@ -33,7 +34,7 @@ export default function Setup() {
     <div className="min-h-screen bg-charcoal-50 dark:bg-charcoal-900 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-6">
-          <img src="/icon-192.png" alt="LogCore" className="h-16 w-16 mx-auto" />
+          <img src="/icon-192.png" alt={BRAND.shortName} className="h-16 w-16 mx-auto" />
           <p className="text-charcoal-500 dark:text-charcoal-400 text-sm mt-2">Let&apos;s set up your Brain</p>
         </div>
 
@@ -77,7 +78,7 @@ export default function Setup() {
             {error && <p className="text-red-500 text-sm">{error}</p>}
 
             <button onClick={finish} disabled={loading} className="btn-primary w-full mt-2">
-              {loading ? 'Setting up…' : 'Launch LogCore'}
+              {loading ? 'Setting up…' : `Launch ${BRAND.shortName}`}
             </button>
             <p className="text-xs text-charcoal-400 dark:text-charcoal-500 text-center">
               Your Life Priorities start with a sensible default — fine-tune them anytime on the Profile page.

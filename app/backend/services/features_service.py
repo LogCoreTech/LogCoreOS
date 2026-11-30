@@ -105,7 +105,9 @@ def init_features() -> None:
     save_features({"roles": {"member": member_map, "guest": _guest_map(member_map)}})
 
 
-def get_effective_disabled(feature_role: str, user_disabled_modules) -> list[str]:
+def get_effective_disabled(
+    feature_role: str, user_disabled_modules, user_name: str | None = None
+) -> list[str]:
     """Compute the effective list of disabled module IDs for a user.
 
     user_disabled_modules is a flat list[str]. Users saved before the Business
@@ -119,6 +121,11 @@ def get_effective_disabled(feature_role: str, user_disabled_modules) -> list[str
     function), rather than every consumer needing its own install-state
     check. Locked (uninstallable) modules are always installed by
     construction, so they never appear here.
+
+    A private layer's `layer.json` may also name who a module is for
+    (`{"module_users": {"<module id>": ["<user name>", ...]}}`); everyone else
+    gets that module disabled. Pass `user_name` so that applies (without it
+    the restriction is applied to everyone, failing closed).
     """
     features = load_features()
     roles = features.get("roles", {})
@@ -137,4 +144,11 @@ def get_effective_disabled(feature_role: str, user_disabled_modules) -> list[str
     manifests, _errors = discover_manifests()
     not_installed = set(manifests) - mod_store_service.get_installed_ids()
 
-    return sorted(role_disabled | user_disabled | not_installed)
+    layer_only: set[str] = set()
+    from services import layer_service
+
+    for module_id, people in (layer_service.layer_config().get("module_users") or {}).items():
+        if not isinstance(people, list) or user_name not in people:
+            layer_only.add(module_id)
+
+    return sorted(role_disabled | user_disabled | not_installed | layer_only)
