@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { homes as homesApi } from './api'
 import HomeHero from './HomeHero'
 import TaggedItemRow from './TaggedItemRow'
+import { ProjectsTab, ThingsTab } from './HomeThings'
 import ContactPicker from '../../../components/contacts/ContactPicker'
 import TaskModal from '../../../components/TaskModal'
 import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
 
-const TABS = ['overview', 'tasks', 'notes', 'money', 'events', 'contacts']
+const TABS = ['overview', 'things', 'projects', 'tasks', 'notes', 'money', 'events', 'contacts']
 const TAB_LABELS = {
   overview: 'Overview',
+  things: 'Things',
+  projects: 'Projects',
   tasks: 'Tasks',
   notes: 'Notes',
   money: 'Money',
@@ -143,6 +146,11 @@ export default function HomeDetail({
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [home.id, pool, refreshKey])
+
+  // Things and projects live on the home record itself: fetch it again after a change.
+  async function reloadHome() {
+    try { onChanged?.(await homesApi.get(home.id, !!pool)) } catch { /* the list refresh shows it */ }
+  }
 
   const visibleItems = items.filter(i => !isPastEvent(i))
   const taskCount = visibleItems.filter(i => ['tasks', 'goals'].includes(itemKind(i))).length
@@ -389,7 +397,14 @@ export default function HomeDetail({
         </div>
       )}
 
-      {tab !== 'overview' && (
+      {tab === 'things' && (
+        <ThingsTab home={home} pool={!!pool} canEdit={canEdit} onChanged={reloadHome} />
+      )}
+      {tab === 'projects' && (
+        <ProjectsTab home={home} pool={!!pool} canEdit={canEdit} onChanged={reloadHome} />
+      )}
+
+      {!['overview', 'things', 'projects'].includes(tab) && (
         <div className="space-y-3">
           {tab === 'tasks' && canEdit && (
             <div className="flex justify-end">

@@ -9,6 +9,7 @@ import { useAuth } from '../../../lib/auth'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
+import { isParent } from '../../../lib/familyScope'
 
 function Portal({ children }) {
   return createPortal(children, document.body)
@@ -134,9 +135,9 @@ export default function Homes() {
   const [converting, setConverting] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const poolId = 'household'
-  const poolLabel = 'Household'
-  const canCreatePool = user?.role === 'admin' || (user?.poolEdit || []).includes(poolId)
+  const poolLabel = 'Family'
+  // Family homes are run by Parents (family rework, 2026-11-30).
+  const canCreatePool = isParent(user)
 
   async function load() {
     setLoading(true)
@@ -255,7 +256,7 @@ export default function Homes() {
               home={selected}
               pool={selectedIsPool}
               onChanged={handleUpdated}
-              canEdit
+              canEdit={!selectedIsPool || canCreatePool}
               canConvertToPool={canCreatePool}
               poolLabel={poolLabel}
               onConvertToPool={confirmConvertToPool}

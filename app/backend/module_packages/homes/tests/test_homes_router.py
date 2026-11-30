@@ -103,9 +103,10 @@ def test_delete_home_404_across_users(users):
     assert get_home(bobs_home["id"], False, users["bob"]) is not None
 
 
-def test_member_cannot_create_pool_home_without_grant(users):
+def test_a_kid_cannot_create_a_family_home(users):
+    kid = {**users["bob"], "feature_role": "kid"}
     with pytest.raises(HTTPException) as exc:
-        create_home(HomeCreate(name="Shared house", ownership_type="own", pool=True), users["bob"])
+        create_home(HomeCreate(name="Shared house", ownership_type="own", pool=True), kid)
     assert exc.value.status_code == 403
 
 
@@ -191,10 +192,11 @@ def test_convert_home_to_pool_moves_it_and_preserves_tag(users):
     assert any(h["id"] == home["id"] and h.get("_owner") == "household" for h in listed)
 
 
-def test_convert_home_to_pool_requires_pool_edit(users):
+def test_convert_home_to_family_requires_a_parent(users):
+    kid = {**users["bob"], "feature_role": "kid"}
     home = create_home(HomeCreate(name="Bob's place", ownership_type="rent"), users["bob"])
     with pytest.raises(HTTPException) as exc:
-        convert_home_to_pool(home["id"], users["bob"])
+        convert_home_to_pool(home["id"], kid)
     assert exc.value.status_code == 403
     # Untouched — still in Bob's own store.
     assert get_home(home["id"], False, users["bob"]) is not None

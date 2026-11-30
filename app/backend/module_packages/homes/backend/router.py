@@ -44,11 +44,13 @@ def _pool_installed() -> bool:
 
 
 def _require_pool_write(current_user: dict) -> None:
-    if current_user.get("role") == "admin":
+    """Family homes are run by Parents (family rework, 2026-11-30); the old
+    per-person "manage the household pool" grant no longer applies."""
+    from services import family_scope
+
+    if family_scope.is_parent(current_user):
         return
-    if _pool_id() in (current_user.get("pool_edit") or []):
-        return
-    raise HTTPException(status_code=403, detail="You don't have permission to make changes here.")
+    raise HTTPException(status_code=403, detail="Only parents can change family homes.")
 
 
 def _store_for(pool: bool, current_user: dict) -> str:
@@ -263,3 +265,138 @@ def get_home_items(
         "", [home["tag"]], current_user, per_provider_cap=50, total_cap=200
     )
     return {"home": home, "items": results}
+
+
+# ── Things (appliances, systems) and projects ──────────────────────────────────
+
+
+class ThingIn(BaseModel):
+    name: str | None = Field(None, max_length=120)
+    kind: str | None = Field(None, max_length=20)
+    room: str | None = Field(None, max_length=120)
+    brand: str | None = Field(None, max_length=120)
+    model: str | None = Field(None, max_length=120)
+    serial: str | None = Field(None, max_length=120)
+    purchased_on: str | None = None
+    warranty_until: str | None = None
+    price_cents: int | None = None
+    notes: str | None = Field(None, max_length=2000)
+    pool: bool = False
+
+
+class ProjectIn(BaseModel):
+    name: str | None = Field(None, max_length=100)
+    status: str | None = Field(None, max_length=20)
+    budget_cents: int | None = None
+    started_on: str | None = None
+    finished_on: str | None = None
+    notes: str | None = Field(None, max_length=2000)
+    pool: bool = False
+
+
+def _home_for_write(home_id: str, pool: bool, current_user: dict) -> str:
+    _validate_id(home_id)
+    if pool:
+        _require_pool_write(current_user)
+    store_user = _store_for(pool, current_user)
+    if homes_service.get_home(store_user, home_id) is None:
+        raise HTTPException(status_code=404, detail="Home not found")
+    return store_user
+
+
+def _run(fn, *args):
+    try:
+        result = fn(*args)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result is None or result is False:
+        raise HTTPException(status_code=404, detail="Not found")
+    return result
+
+
+@router.post("/{home_id}/things", status_code=201)
+def add_thing(
+    home_id: str,
+    req: ThingIn,
+    current_user: dict = Depends(_require_homes),
+    _rl: None = Depends(_write_limit),
+):
+    store_user = _home_for_write(home_id, req.pool, current_user)
+    return _run(homes_service.add_thing, store_user, home_id, req.model_dump(exclude={"pool"}))
+
+
+@router.patch("/{home_id}/things/{thing_id}")
+def update_thing(
+    home_id: str,
+    thing_id: str,
+    req: ThingIn,
+    current_user: dict = Depends(_require_homes),
+    _rl: None = Depends(_write_limit),
+):
+    store_user = _home_for_write(home_id, req.pool, current_user)
+    updates = req.model_dump(exclude_unset=True, exclude={"pool"})
+    return _run(homes_service.update_thing, store_user, home_id, thing_id, updates)
+
+
+@router.delete("/{home_id}/things/{thing_id}", status_code=204)
+def delete_thing(
+    home_id: str,
+    thing_id: str,
+    pool: bool = False,
+    current_user: dict = Depends(_require_homes),
+    _rl: None = Depends(_write_limit),
+):
+    store_user = _home_for_write(home_id, pool, current_user)
+    _run(homes_service.delete_thing, store_user, home_id, thing_id)
+
+
+@router.post("/{home_id}/projects", status_code=201)
+def add_project(
+    home_id: str,
+    req: ProjectIn,
+    current_user: dict = Depends(_require_homes),
+    _rl: None = Depends(_write_limit),
+):
+    store_user = _home_for_write(home_id, req.pool, current_user)
+    return _run(homes_service.add_project, store_user, home_id, req.model_dump(exclude={"pool"}))
+
+
+@router.patch("/{home_id}/projects/{project_id}")
+def update_project(
+    home_id: str,
+    project_id: str,
+    req: ProjectIn,
+    current_user: dict = Depends(_require_homes),
+    _rl: None = Depends(_write_limit),
+):
+    store_user = _home_for_write(home_id, req.pool, current_user)
+    updates = req.model_dump(exclude_unset=True, exclude={"pool"})
+    return _run(homes_service.update_project, store_user, home_id, project_id, updates)
+
+
+@router.delete("/{home_id}/projects/{project_id}", status_code=204)
+def delete_project(
+    home_id: str,
+    project_id: str,
+    pool: bool = False,
+    current_user: dict = Depends(_require_homes),
+    _rl: None = Depends(_write_limit),
+):
+    store_user = _home_for_write(home_id, pool, current_user)
+    _run(homes_service.delete_project, store_user, home_id, project_id)
+
+
+@router.get("/{home_id}/project-costs")
+def project_costs(
+    home_id: str,
+    pool: bool = False,
+    current_user: dict = Depends(_require_homes),
+    _rl: None = Depends(_read_limit),
+):
+    """Spent so far on each project (cents): expenses tagged with the
+    project's tag in the books this person can see."""
+    _validate_id(home_id)
+    home = homes_service.get_home(_store_for(pool, current_user), home_id)
+    if home is None:
+        raise HTTPException(status_code=404, detail="Home not found")
+    return homes_service.project_costs(current_user, home)

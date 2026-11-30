@@ -231,7 +231,7 @@ def _records(
         if (
             item_id in (None, "")
             and seen is not None
-            and key in ("tasks", "events", "goals", "contacts")
+            and key in ("tasks", "events", "goals", "contacts", "homes")
         ):
             import uuid
 
@@ -556,6 +556,27 @@ def _import_contacts(brain: Path) -> dict[str, int]:
     return counts
 
 
+def _import_homes(brain: Path) -> dict[str, int]:
+    from services.store.homes import HOMES
+
+    counts = {"homes": 0}
+    seen: set[str] = set()
+    admin = _first_admin(brain)
+    for store in _stores(brain):
+        homes = _records(
+            brain / "USERS" / store / "Homes" / "homes.json",
+            "homes",
+            f"{store} homes",
+            counts,
+            seen,
+        )
+        homes = _with_family_owner(homes, store, admin)
+        if homes:
+            HOMES.write(store, {"homes": homes})
+            counts["homes"] += len(homes)
+    return counts
+
+
 # Order matters only where one family's rows point at another's.
 FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("system", _import_system),
@@ -569,6 +590,7 @@ FAMILIES: list[tuple[str, Callable[[Path], dict[str, int]]]] = [
     ("agent", _import_agent),
     ("documents", _import_documents),
     ("contacts", _import_contacts),
+    ("homes", _import_homes),
 ]
 
 

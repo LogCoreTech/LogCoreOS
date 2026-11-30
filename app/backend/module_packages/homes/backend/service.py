@@ -7,17 +7,16 @@ no separate pool store, just this same service pointed at the pseudo-user's
 name; pool resolution itself lives in router.py, mirroring Goals' own
 service/router split exactly.
 
-Every mutation goes through file_service.update_json() (never a raw
-read_json()+write_json() pair) — the single lock spans the full
-read-modify-write cycle, closing the exact class of lost-update race this
-session's own audit found and fixed across Assets/Finance/auth.json."""
+Every mutation goes through HOMES.update() (a locked read-change-write in
+the database). A family home is a row with scope "family"; the old store
+name "_household" still addresses those."""
 
 import re
 import uuid
 from datetime import date, datetime, timezone
 
-from services import contacts_service, tags_service, trash_service
-from services.file_service import homes_path, read_json, update_json
+from services import contacts_service, db, tags_service, trash_service
+from services.store.homes import HOMES
 
 _NAME_MAX_LEN = 100
 _TEXT_MAX_LEN = 2000
@@ -113,7 +112,7 @@ def _validate_variant_fields(ownership_type: str, variant: dict, store_user: str
 
 
 def list_homes(store_user: str) -> list[dict]:
-    return read_json(homes_path(store_user), default={"homes": []}).get("homes", [])
+    return HOMES.items(store_user)
 
 
 def get_home(store_user: str, home_id: str) -> dict | None:
@@ -176,7 +175,7 @@ def create_home(store_user: str, data: dict) -> dict:
         store.setdefault("homes", []).append(home)
         return store
 
-    update_json(homes_path(store_user), _add, default={"homes": []})
+    HOMES.update(store_user, _add)
 
     # Registered immediately (not lazily on first tagged item) so the tag is
     # selectable in every other module's tag picker right away — same call
@@ -227,7 +226,7 @@ def update_home(store_user: str, home_id: str, updates: dict) -> dict | None:
             break
         return store
 
-    update_json(homes_path(store_user), _update, default={"homes": []})
+    HOMES.update(store_user, _update)
     return found
 
 
@@ -247,13 +246,15 @@ def convert_to_pool(store_user: str, home_id: str, pool_user: str) -> dict | Non
         store["homes"] = [h for h in store.get("homes", []) if h["id"] != home_id]
         return store
 
-    update_json(homes_path(store_user), _remove, default={"homes": []})
-
     def _add(store: dict) -> dict:
-        store.setdefault("homes", []).append(home)
+        store.setdefault("homes", []).append(
+            {**home, "created_by": home.get("created_by") or store_user}
+        )
         return store
 
-    update_json(homes_path(pool_user), _add, default={"homes": []})
+    with db.transaction():
+        HOMES.update(store_user, _remove)
+        HOMES.update(pool_user, _add)
 
     # Already registered in store_user's own vocabulary at creation time —
     # register it into the pool's own vocabulary too, so every other pool
@@ -284,5 +285,194 @@ def delete_home(store_user: str, home_id: str, deleted_by: str = "") -> bool:
         store["homes"] = [h for h in store.get("homes", []) if h["id"] != home_id]
         return store
 
-    update_json(homes_path(store_user), _remove, default={"homes": []})
+    HOMES.update(store_user, _remove)
     return True
+
+
+# ---------------------------------------------------------------------------
+# Things in a home (appliances, systems) and projects (family rework, 2026-11-30)
+#
+# Both live inside the home's own record: `things` and `projects` lists.
+# A project gets its own tag (like the home's), so expenses tagged with it in
+# Finance add up to the project's cost.
+# ---------------------------------------------------------------------------
+
+THING_KINDS = ("appliance", "system", "electronics", "furniture", "vehicle", "other")
+PROJECT_STATUSES = ("idea", "planned", "doing", "done")
+_THING_TEXT = ("name", "room", "brand", "model", "serial", "notes")
+_THING_DATES = ("purchased_on", "warranty_until")
+
+
+def _date_or_none(value, field: str) -> str | None:
+    value = (value or "").strip() if isinstance(value, str) else value
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError):
+        raise ValueError(f"{field} must be YYYY-MM-DD")
+
+
+def _clean_thing(data: dict, existing: dict | None = None) -> dict:
+    out = dict(existing or {})
+    for key in _THING_TEXT:
+        if key in data or existing is None:
+            out[key] = (data.get(key) or "").strip()[: _TEXT_MAX_LEN if key == "notes" else 120]
+    if not out.get("name"):
+        raise ValueError("A thing needs a name")
+    if "kind" in data or existing is None:
+        kind = data.get("kind") or "appliance"
+        if kind not in THING_KINDS:
+            raise ValueError(f"kind must be one of: {', '.join(THING_KINDS)}")
+        out["kind"] = kind
+    for key in _THING_DATES:
+        if key in data or existing is None:
+            out[key] = _date_or_none(data.get(key), key)
+    if "price_cents" in data or existing is None:
+        out["price_cents"] = _cents_or_none(data.get("price_cents"), "price_cents")
+    return out
+
+
+def _cents_or_none(value, field: str) -> int | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field} must be a whole number of cents, 0 or more")
+    if value > _MONEY_MAX * 100:
+        raise ValueError(f"{field} is too large")
+    return value
+
+
+def _mutate_home(store_user: str, home_id: str, change) -> dict | None:
+    """Locked change of one home's record; `change(home)` edits it in place
+    and may return a value, which this returns (None when no such home)."""
+    result: dict = {}
+
+    def _apply(store: dict) -> dict:
+        for home in store.get("homes", []):
+            if home["id"] == home_id:
+                result["value"] = change(home)
+                home["updated_at"] = datetime.now(timezone.utc).isoformat()
+                result["found"] = True
+                break
+        return store
+
+    HOMES.update(store_user, _apply)
+    if not result.get("found"):
+        return None
+    return result.get("value")
+
+
+def add_thing(store_user: str, home_id: str, data: dict) -> dict | None:
+    thing = {"id": str(uuid.uuid4()), **_clean_thing(data)}
+
+    def change(home):
+        home.setdefault("things", []).append(thing)
+        return thing
+
+    return _mutate_home(store_user, home_id, change)
+
+
+def update_thing(store_user: str, home_id: str, thing_id: str, data: dict) -> dict | None:
+    def change(home):
+        for i, thing in enumerate(home.get("things") or []):
+            if thing["id"] == thing_id:
+                home["things"][i] = {**_clean_thing(data, thing), "id": thing_id}
+                return home["things"][i]
+        return None
+
+    return _mutate_home(store_user, home_id, change)
+
+
+def delete_thing(store_user: str, home_id: str, thing_id: str) -> bool:
+    def change(home):
+        before = len(home.get("things") or [])
+        home["things"] = [t for t in home.get("things") or [] if t["id"] != thing_id]
+        return len(home["things"]) != before
+
+    return bool(_mutate_home(store_user, home_id, change))
+
+
+def _clean_project(data: dict, existing: dict | None = None) -> dict:
+    out = dict(existing or {})
+    if "name" in data or existing is None:
+        out["name"] = (data.get("name") or "").strip()[:_NAME_MAX_LEN]
+    if not out.get("name"):
+        raise ValueError("A project needs a name")
+    if "status" in data or existing is None:
+        status = data.get("status") or "idea"
+        if status not in PROJECT_STATUSES:
+            raise ValueError(f"status must be one of: {', '.join(PROJECT_STATUSES)}")
+        out["status"] = status
+    if "notes" in data or existing is None:
+        out["notes"] = (data.get("notes") or "").strip()[:_TEXT_MAX_LEN]
+    if "budget_cents" in data or existing is None:
+        out["budget_cents"] = _cents_or_none(data.get("budget_cents"), "budget_cents")
+    for key in ("started_on", "finished_on"):
+        if key in data or existing is None:
+            out[key] = _date_or_none(data.get(key), key)
+    return out
+
+
+def add_project(store_user: str, home_id: str, data: dict) -> dict | None:
+    project = {
+        "id": str(uuid.uuid4()),
+        **_clean_project(data),
+        "tag": _generate_tag(data.get("name") or "project"),
+    }
+
+    def change(home):
+        home.setdefault("projects", []).append(project)
+        return project
+
+    created = _mutate_home(store_user, home_id, change)
+    if created:
+        tags_service.register_tags(store_user, [created["tag"]])
+    return created
+
+
+def update_project(store_user: str, home_id: str, project_id: str, data: dict) -> dict | None:
+    def change(home):
+        for i, project in enumerate(home.get("projects") or []):
+            if project["id"] == project_id:
+                home["projects"][i] = {
+                    **_clean_project(data, project),
+                    "id": project_id,
+                    "tag": project["tag"],
+                }
+                return home["projects"][i]
+        return None
+
+    return _mutate_home(store_user, home_id, change)
+
+
+def delete_project(store_user: str, home_id: str, project_id: str) -> bool:
+    def change(home):
+        before = len(home.get("projects") or [])
+        home["projects"] = [p for p in home.get("projects") or [] if p["id"] != project_id]
+        return len(home["projects"]) != before
+
+    return bool(_mutate_home(store_user, home_id, change))
+
+
+def project_costs(user: dict, home: dict) -> dict[str, int]:
+    """Spent so far per project: the expenses tagged with the project's tag in
+    the books this person can see (cents, a positive number)."""
+    from services import finance_service
+
+    tags = {p["tag"]: p["id"] for p in home.get("projects") or []}
+    if not tags:
+        return {}
+    spent = {pid: 0 for pid in tags.values()}
+    for book in finance_service.list_visible_books(
+        user["name"], user.get("feature_role", "member"), user.get("role") == "admin"
+    ):
+        store = finance_service.store_for_annotated(book, user["name"])
+        items, _total = finance_service.list_transactions(store, book["id"], limit=100_000)
+        for tx in items:
+            if (tx.get("amount_cents") or 0) >= 0:
+                continue
+            for tag in tx.get("tags") or []:
+                if tag in tags:
+                    spent[tags[tag]] += -tx["amount_cents"]
+    return spent

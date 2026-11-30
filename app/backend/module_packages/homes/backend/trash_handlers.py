@@ -5,7 +5,7 @@ shape as goals'/tasks' own trash_handlers.py.
 """
 
 from module_packages.homes.backend.service import list_homes
-from services.file_service import homes_path, update_json
+from services.store.homes import HOMES
 
 RECORD_TYPES = ["home"]
 
@@ -24,7 +24,7 @@ def restore(store_user: str, entry: dict) -> dict:
         store.setdefault("homes", []).append(home)
         return store
 
-    update_json(homes_path(store_user), _add, default={"homes": []})
+    HOMES.update(store_user, _add)
     return home
 
 
