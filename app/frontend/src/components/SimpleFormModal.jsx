@@ -1,3 +1,5 @@
+import { X } from 'lucide-react'
+
 // Shared chrome for a small single-purpose form modal: title + close (✕),
 // arbitrary body content (an input, a select, a description paragraph — or
 // any mix), an inline error line, and a Cancel/Confirm footer. Extracted
@@ -31,8 +33,8 @@ export default function SimpleFormModal({
     <div className="modal-overlay">
       <div ref={cardRef} className="modal-card p-5 max-w-sm">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+          <h2 className="font-semibold text-fg">{title}</h2>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 w-9 h-9"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
         {children}
         {error && <p className="text-red-500 text-sm mb-2">{error}</p>}
@@ -42,7 +44,7 @@ export default function SimpleFormModal({
             onClick={onSubmit}
             disabled={submitDisabled}
             className={danger
-              ? 'flex-1 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-sm font-medium transition-colors'
+              ? 'btn-primary flex-1 !bg-red-600 hover:!bg-red-700 !text-white'
               : 'btn-primary flex-1'}
           >
             {busy ? submitBusyLabel : submitLabel}

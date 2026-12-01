@@ -93,7 +93,7 @@ export default function MetricPicker({ value, onChange }) {
         {(providers || []).map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
       </select>
       {selectedProvider && (
-        <div className="space-y-2 pl-3 border-l-2 border-charcoal-200 dark:border-charcoal-700">
+        <div className="space-y-2 pl-3 border-l-2 border-charcoal-200 dark:border-charcoal-800">
           {selectedProvider.config_schema.map(f => (
             <div key={f.key}>{renderConfigField(f, config, setConfig)}</div>
           ))}

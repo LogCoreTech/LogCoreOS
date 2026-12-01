@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Pencil, X } from 'lucide-react'
 import { tasks as tasksApi } from '../module_packages/tasks/frontend/api'
 import { catColor } from '../lib/constants'
 import { deepLinkUrl } from '../lib/deepLinks'
@@ -11,7 +12,7 @@ import useFocusTrap from '../lib/useFocusTrap'
 import useScrollLock from '../lib/useScrollLock'
 
 const PRIORITY_COLOR = {
-  High:   'bg-orange-500 text-white',
+  High:   'bg-orange-500 text-on-accent',
   Medium: 'bg-yellow-400 text-charcoal-900',
   Low:    'bg-charcoal-300 dark:bg-charcoal-600 text-charcoal-700 dark:text-charcoal-200',
 }
@@ -121,10 +122,10 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
 
   return (
     <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card p-5 max-w-sm max-h-[85vh] overflow-y-auto">
+      <div ref={cardRef} className="modal-card p-5 max-w-sm">
         <div className="flex items-center justify-between gap-2 mb-4">
           <h2 className="font-semibold min-w-0 flex-1 truncate">{task.title}</h2>
-          <button onClick={onClose} aria-label="Close" className="shrink-0 text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -my-2 -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         <div className="space-y-4">
@@ -156,7 +157,7 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
           {task.tags?.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {task.tags.map(t => (
-                <span key={t} className="inline-flex items-center bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 text-xs px-2 py-0.5 rounded-full">
+                <span key={t} className="inline-flex items-center bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs px-2 py-0.5 rounded-full">
                   {t}
                 </span>
               ))}
@@ -175,9 +176,9 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
                 <button
                   type="button"
                   onClick={() => navigate(deepLinkUrl('goals', task.goal_id))}
-                  className="text-xs px-2 py-1 rounded-full bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300 hover:border-orange-400 border border-transparent"
+                  className="pill max-w-full"
                 >
-                  🎯 {goalTitle}
+                  <span className="truncate">🎯 {goalTitle}</span>
                 </button>
               )}
             </div>
@@ -197,22 +198,22 @@ export default function TaskView({ task, canEdit, saveApi, onEdit, onClose, onDe
           )}
         </div>
 
-        <div className="flex gap-2 pt-4 mt-4 border-t border-charcoal-100 dark:border-charcoal-800">
+        <div className="flex flex-wrap gap-2 pt-4 mt-4 border-t border-charcoal-200 dark:border-charcoal-800">
           {canEdit && onDelete && (
             <button type="button" onClick={handleDelete} disabled={loading}
-              className="px-3 py-2 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
+              className="btn-ghost text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20">
               Delete
             </button>
           )}
           {canEdit && (
             <button type="button" onClick={handleDuplicate} disabled={loading}
-              className="px-3 py-2 rounded-lg text-sm font-medium text-charcoal-500 hover:bg-charcoal-100 dark:hover:bg-charcoal-800 transition-colors">
+              className="btn-ghost">
               Duplicate
             </button>
           )}
           <button type="button" onClick={onClose} className="btn-ghost flex-1">Close</button>
           {canEdit && (
-            <button type="button" onClick={onEdit} className="btn-primary flex-1">✎ Edit</button>
+            <button type="button" onClick={onEdit} className="btn-primary flex-1"><Pencil className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />Edit</button>
           )}
         </div>
 

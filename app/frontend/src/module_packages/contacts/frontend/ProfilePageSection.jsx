@@ -18,7 +18,7 @@ function PageText({ content }) {
       {lines.map((line, i) => {
         const heading = line.match(/^#{1,6}\s+(.*)$/)
         if (heading) {
-          return <p key={i} className="font-semibold text-charcoal-800 dark:text-gray-100 pt-1">{heading[1]}</p>
+          return <p key={i} className="font-semibold text-fg pt-1">{heading[1]}</p>
         }
         const bullet = line.match(/^\s*[-*]\s+(.*)$/)
         if (bullet) {
@@ -86,9 +86,9 @@ export default function ProfilePageSection({ contactId, name, isMe = false }) {
   return (
     <div>
       <div className="flex items-center justify-between gap-2 mb-1">
-        <div className="text-[11px] uppercase tracking-wide text-charcoal-400">Profile page</div>
+        <div className="section-label">Profile page</div>
         {page.can_edit && !editing && (
-          <button type="button" onClick={startEdit} className="text-xs text-orange-500 hover:text-orange-600 font-medium">
+          <button type="button" onClick={startEdit} className="pill">
             Edit page
           </button>
         )}
@@ -99,8 +99,8 @@ export default function ProfilePageSection({ contactId, name, isMe = false }) {
           <textarea className="input font-mono text-sm" rows={12} value={draft}
             onChange={e => setDraft(e.target.value)} aria-label="Profile page" />
           <div className="flex gap-2">
-            <button type="button" onClick={save} disabled={busy} className="btn-primary text-xs">{busy ? 'Saving…' : 'Save'}</button>
-            <button type="button" onClick={() => setEditing(false)} disabled={busy} className="btn-ghost text-xs">Cancel</button>
+            <button type="button" onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save'}</button>
+            <button type="button" onClick={() => setEditing(false)} disabled={busy} className="btn-ghost">Cancel</button>
           </div>
         </div>
       ) : content.trim() ? (
@@ -113,7 +113,7 @@ export default function ProfilePageSection({ contactId, name, isMe = false }) {
         <form onSubmit={addNote} className="flex gap-2 mt-2">
           <input className="input flex-1 min-w-0" placeholder="Add a note…" value={note}
             onChange={e => setNote(e.target.value)} maxLength={1000} />
-          <button type="submit" disabled={busy || !note.trim()} className="btn-primary text-xs shrink-0">Add</button>
+          <button type="submit" disabled={busy || !note.trim()} className="btn-secondary shrink-0">Add</button>
         </form>
       )}
       {error && <p className="text-xs text-red-500 mt-1">{error}</p>}

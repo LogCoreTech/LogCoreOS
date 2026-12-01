@@ -146,11 +146,18 @@
   @media (min-width: 768px) {
     .modal-overlay { padding: 1rem; }
   }
+  /* Padding is the card's own (a p-* on a modal may change it); the home-bar
+     clearance is a spacer after the content (::after), so no padding utility
+     on a modal can take it away. */
   .modal-card {
-    @apply card w-full overflow-y-auto overflow-x-hidden shadow-xl;
+    @apply card w-full overflow-y-auto overflow-x-hidden shadow-xl p-5;
     max-height: 92dvh;
     border-radius: 1.25rem 1.25rem 0 0;
-    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  }
+  .modal-card::after {
+    content: '';
+    display: block;
+    height: env(safe-area-inset-bottom);
   }
   .modal-card::before {
     content: '';
@@ -165,9 +172,8 @@
     .modal-card {
       max-height: 85dvh;
       border-radius: var(--card-radius);
-      padding-bottom: 1.25rem;
     }
-    .modal-card::before { display: none; }
+    .modal-card::before, .modal-card::after { display: none; }
   }
 
   .btn-primary {
@@ -185,9 +191,40 @@
     border-radius: calc(var(--card-radius) * 0.75);
   }
 
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-4 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+    border-radius: calc(var(--card-radius) * 0.75);
+  }
+
+  /* Smaller size for any button piece: <button className="btn-secondary btn-sm"> */
+  .btn-sm {
+    @apply text-xs px-2.5 py-1 gap-1;
+  }
+
+  /* An in-flow notice tinted with the accent (plans, approvals, tips) */
+  .callout {
+    @apply border border-orange-500/30 bg-orange-500/5 p-4;
+    border-radius: var(--card-radius);
+  }
+
   /* Round icon button (frame and toolbars) */
   .btn-icon {
     @apply inline-flex items-center justify-center w-10 h-10 rounded-full text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-100 dark:hover:bg-charcoal-800 hover:text-fg transition-colors;
+  }
+
+  /* A red text button (Delete inside a footer) */
+  .btn-danger-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 px-3 py-2 transition-colors disabled:opacity-50;
+    border-radius: calc(var(--card-radius) * 0.75);
+  }
+
+  .btn-icon-sm {
+    @apply btn-icon w-8 h-8;
+  }
+
+  /* A small accent-tinted tag chip */
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 px-2 py-0.5 text-xs font-medium;
   }
 
   /* Small action pill (Loqva's post actions) */

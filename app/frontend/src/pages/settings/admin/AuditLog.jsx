@@ -51,7 +51,7 @@ export default function AuditLog() {
         and module installs/uninstalls.
       </p>
 
-      <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
+      <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
         {loading ? (
           <p className="text-sm text-charcoal-400 p-4">Loading…</p>
         ) : entries.length === 0 ? (
@@ -75,7 +75,6 @@ export default function AuditLog() {
         )}
       </div>
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

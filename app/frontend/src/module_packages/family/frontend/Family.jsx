@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Pencil } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import HelpButton from '../../../components/HelpButton'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
@@ -60,7 +61,17 @@ export default function Family() {
 
       {/* Header */}
       <div>
-        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Family</h1><HelpButton section="family" /></span>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">Family</h1><HelpButton section="family" /></span>
+          {canAdd && (
+            <button
+              onClick={() => { setEditTask(null); setShowTaskModal(true) }}
+              className="btn-primary shrink-0"
+            >
+              + Task
+            </button>
+          )}
+        </div>
         <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-0.5">Everything shared with the whole family</p>
       </div>
 
@@ -77,17 +88,17 @@ export default function Family() {
         </Link>
       )}
 
-      <h2 className="font-semibold text-sm text-charcoal-500 dark:text-charcoal-400 pt-1">Family tasks</h2>
-      {/* Filter bar + add button */}
+      <h2 className="section-label pt-1">Family tasks</h2>
+      {/* Filter bar */}
       <div className="flex items-center gap-2">
-        <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 flex-1">
+        <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 flex-1 min-w-0">
           {['pending', 'all', 'done', 'overdue'].map(f => (
             <button
               key={f}
               onClick={() => setTaskFilter(f)}
               className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
                 taskFilter === f
-                  ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                  ? 'bg-white dark:bg-charcoal-700 text-fg'
                   : 'text-charcoal-500 dark:text-charcoal-400'
               }`}
             >
@@ -95,14 +106,6 @@ export default function Family() {
             </button>
           ))}
         </div>
-        {canAdd && (
-          <button
-            onClick={() => { setEditTask(null); setShowTaskModal(true) }}
-            className="btn-primary text-sm px-3 py-1.5 shrink-0"
-          >
-            + Task
-          </button>
-        )}
       </div>
 
       {/* Task list */}
@@ -130,8 +133,6 @@ export default function Family() {
         </div>
       )}
 
-      {/* Clears the fixed mobile footer nav so the bottom of the list is never hidden behind it */}
-      <div className="h-20 md:hidden" aria-hidden="true" />
 
       {/* Modals */}
       {showTaskModal && (
@@ -158,7 +159,7 @@ function FamilyTaskCard({ task, canEdit, canComplete, today, onDone, onEdit }) {
         disabled={!canComplete}
         aria-label={task.status === 'done' ? 'Mark not done' : 'Mark done'}
         title={canComplete ? undefined : 'Only the person this is assigned to, the person who added it, or a parent can tick this off'}
-        className={`mt-0.5 shrink-0 w-5 h-5 rounded transition-colors flex items-center justify-center text-white text-xs disabled:opacity-40 disabled:cursor-not-allowed ${
+        className={`mt-0.5 shrink-0 w-5 h-5 rounded transition-colors flex items-center justify-center text-on-accent text-xs disabled:opacity-40 disabled:cursor-not-allowed ${
           task.status === 'done'
             ? 'bg-orange-500 hover:bg-orange-400'
             : 'border-2 border-charcoal-300 dark:border-charcoal-600 hover:border-orange-500 hover:bg-orange-500'
@@ -196,7 +197,7 @@ function FamilyTaskCard({ task, canEdit, canComplete, today, onDone, onEdit }) {
 
       {/* Edit — the person who added it, or a parent */}
       {canEdit && (
-        <button onClick={onEdit} aria-label="Edit" className="text-charcoal-400 hover:text-orange-500 p-1 text-xs shrink-0">✎</button>
+        <button onClick={onEdit} aria-label="Edit" className="btn-icon w-8 h-8 shrink-0"><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
       )}
     </div>
   )

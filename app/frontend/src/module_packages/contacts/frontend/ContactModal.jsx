@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { X } from 'lucide-react'
 import { contacts as contactsApi } from './api'
 import ContactPicker from '../../../components/contacts/ContactPicker'
 import { useContactPhotoUrl } from './ContactAvatar'
@@ -54,10 +55,10 @@ function PhoneEditor({ phones, onChange }) {
           <input className="input !w-16 shrink-0" placeholder="ext." maxLength={6}
             value={p.extension || ''}
             onChange={e => update(i, { extension: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
-          <button type="button" onClick={() => remove(i)} aria-label="Remove" className="text-charcoal-400 hover:text-red-500 text-sm px-1 shrink-0">✕</button>
+          <button type="button" onClick={() => remove(i)} aria-label="Remove" className="btn-icon w-8 h-8 shrink-0 hover:text-red-500"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
       ))}
-      <button type="button" onClick={add} className="text-sm text-orange-500 hover:text-orange-600 font-medium">+ Add phone</button>
+      <button type="button" onClick={add} className="pill">+ Add phone</button>
     </div>
   )
 }
@@ -95,7 +96,7 @@ function PhotoUploader({ contactId, photoExt, onChanged }) {
         <div className="w-16 h-16 rounded-full bg-charcoal-100 dark:bg-charcoal-800 flex items-center justify-center text-2xl shrink-0">🧑</div>
       )}
       <div className="flex flex-col gap-1 min-w-0">
-        <label className="btn-ghost text-xs px-3 py-1.5 inline-block cursor-pointer w-fit">
+        <label className="btn-secondary cursor-pointer w-fit">
           {busy ? 'Uploading…' : previewUrl ? 'Change photo' : 'Upload photo'}
           <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={handleUpload} className="hidden" disabled={busy} />
         </label>
@@ -141,9 +142,9 @@ function AffiliationEditor({ contactId, affiliated, onChange }) {
       {affiliated.length > 0 && (
         <div className="flex gap-1 flex-wrap">
           {affiliated.map(a => (
-            <span key={a.id} className="badge bg-charcoal-100 dark:bg-charcoal-700 flex items-center gap-1">
+            <span key={a.id} className="badge bg-charcoal-100 dark:bg-charcoal-800 flex items-center gap-1">
               🧑 {a.name}
-              <button type="button" onClick={() => remove(a.id)} className="text-red-500" title="Unlink" aria-label="Unlink">×</button>
+              <button type="button" onClick={() => remove(a.id)} className="text-red-500 hover:text-red-600" title="Unlink" aria-label="Unlink"><X className="w-3 h-3" strokeWidth={2} /></button>
             </span>
           ))}
         </div>
@@ -152,7 +153,7 @@ function AffiliationEditor({ contactId, affiliated, onChange }) {
         <div className="flex-1 min-w-0">
           <ContactPicker value={picked} onChange={(name, id) => setPicked({ name, contactId: id })} placeholder="Link a family member…" />
         </div>
-        <button type="button" onClick={add} disabled={busy || !picked.contactId} className="btn-ghost text-xs shrink-0">＋ Link</button>
+        <button type="button" onClick={add} disabled={busy || !picked.contactId} className="btn-secondary shrink-0">＋ Link</button>
       </div>
     </div>
   )
@@ -196,13 +197,13 @@ function PrioritiesEditor({ order, onChange }) {
             onDragOver={e => { e.preventDefault(); if (dragIdx !== null && dragIdx !== i) { move(dragIdx, i); setDragIdx(i) } }}
             onDragEnd={() => setDragIdx(null)}
             className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-sm ${
-              dragIdx === i ? 'border-orange-500 bg-orange-500/10' : 'border-charcoal-200 dark:border-charcoal-700'}`}
+              dragIdx === i ? 'border-orange-500 bg-orange-500/10' : 'border-charcoal-200 dark:border-charcoal-800'}`}
           >
             <span className="text-charcoal-400 text-xs w-4 shrink-0">{i + 1}</span>
             <span className="flex-1 min-w-0 truncate">{cat}</span>
             <button type="button" onClick={() => move(i, i - 1)} disabled={i === 0} aria-label={`Move ${cat} up`} className="text-charcoal-400 hover:text-orange-500 disabled:opacity-20 text-xs px-1">▲</button>
             <button type="button" onClick={() => move(i, i + 1)} disabled={i === order.length - 1} aria-label={`Move ${cat} down`} className="text-charcoal-400 hover:text-orange-500 disabled:opacity-20 text-xs px-1">▼</button>
-            <button type="button" onClick={() => removeCat(cat)} disabled={order.length <= 1} aria-label="Remove" className="text-charcoal-400 hover:text-red-500 disabled:opacity-20 text-xs">✕</button>
+            <button type="button" onClick={() => removeCat(cat)} disabled={order.length <= 1} aria-label="Remove" className="text-charcoal-400 hover:text-red-500 disabled:opacity-20 px-1"><X className="w-3.5 h-3.5" strokeWidth={1.75} /></button>
           </li>
         ))}
       </ul>
@@ -210,7 +211,7 @@ function PrioritiesEditor({ order, onChange }) {
         <input type="text" value={customCat} onChange={e => setCustomCat(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addCustom())}
           placeholder="Add category…" className="input" />
-        <button type="button" onClick={addCustom} aria-label="Add category" className="btn-primary px-3">+</button>
+        <button type="button" onClick={addCustom} aria-label="Add category" className="btn-secondary px-3 shrink-0">+</button>
       </div>
     </div>
   )
@@ -484,14 +485,14 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
 
   const shellClass = fullPage
     ? 'w-full max-w-2xl mx-auto p-4 md:p-0'
-    : 'modal-card max-w-lg w-full p-5 max-h-[92dvh] overflow-y-auto'
+    : 'modal-card max-w-lg p-5'
 
   const body = (
     <>
       {fullPage ? (
-        <button type="button" onClick={attemptClose} className="text-sm text-charcoal-500 hover:text-orange-500 transition-colors mb-2">← Back</button>
+        <button type="button" onClick={attemptClose} className="btn-ghost -ml-3 mb-2">← Back</button>
       ) : null}
-      <h3 className="font-semibold mb-4">{editing ? 'Edit contact' : 'New contact'}</h3>
+      <h3 className={`${fullPage ? 'page-title' : 'font-semibold text-lg'} mb-4`}>{editing ? 'Edit contact' : 'New contact'}</h3>
       <form onSubmit={submit} className="space-y-3">
         <PhotoUploader contactId={contactId} photoExt={photoExt} onChanged={refreshPhoto} />
         {!isSelf && !editing && (
@@ -531,7 +532,7 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
           <input type="date" className="input" value={form.anniversary || ''} onChange={e => set('anniversary', e.target.value)} />
         </Field>
         <p className="text-[11px] text-charcoal-400 -mt-1">You&apos;ll get a reminder a week before and on the day.</p>
-        <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
+        <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
           <SectionHeader title="Personal" sectionKey={isSelf ? 'personal' : null}
             hidden={hiddenSections.includes('personal')} onToggle={toggleSection} />
           <div className="grid grid-cols-2 gap-3">
@@ -548,14 +549,14 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
         </div>
 
         {isSelf && (
-          <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
+          <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
             <SectionHeader title="Address" sectionKey="address"
               hidden={hiddenSections.includes('address')} onToggle={toggleSection} />
             <input className="input" placeholder="Address" value={form.address} onChange={e => set('address', e.target.value)} />
           </div>
         )}
 
-        <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
+        <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
           <SectionHeader title="Family"
             sectionKey={isSelf ? 'family' : null} hidden={hiddenSections.includes('family')} onToggle={toggleSection} />
           <div className="grid grid-cols-2 gap-3">
@@ -582,7 +583,7 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
           )}
         </div>
 
-        <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
+        <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
           <SectionHeader title="Values & Principles" sectionKey={isSelf ? 'values_principles' : null}
             hidden={hiddenSections.includes('values_principles')} onToggle={toggleSection} />
           <textarea className="input" rows={2} placeholder="Life mission" value={form.life_mission} onChange={e => set('life_mission', e.target.value)} />
@@ -592,7 +593,7 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
 
         {isSelf && (
           <>
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3">
+            <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3">
               <SectionHeader title="Life Priorities"
                 sectionKey="priorities" hidden={hiddenSections.includes('priorities')} onToggle={toggleSection} />
               <div className="mt-2">
@@ -600,8 +601,8 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
               </div>
             </div>
 
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <p className="text-[11px] uppercase tracking-wide text-charcoal-400">Daily Routine — private</p>
+            <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
+              <p className="section-label">Daily Routine — private</p>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Wake (weekdays)">
                   <input type="time" className="input" value={form.wake_weekday} onChange={e => set('wake_weekday', e.target.value)} />
@@ -622,8 +623,8 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
               </div>
             </div>
 
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <p className="text-[11px] uppercase tracking-wide text-charcoal-400">Health — private</p>
+            <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
+              <p className="section-label">Health — private</p>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Height">
                   <div className="flex gap-1 items-center">
@@ -675,8 +676,8 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
               </div>
             </div>
 
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <p className="text-[11px] uppercase tracking-wide text-charcoal-400">Finances — private</p>
+            <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
+              <p className="section-label">Finances — private</p>
               <div className="grid grid-cols-2 gap-3">
                 <select className="input" value={form.income_range} onChange={e => set('income_range', e.target.value)}>
                   <option value="">Income range —</option>
@@ -689,8 +690,8 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
               </div>
             </div>
 
-            <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3 space-y-3">
-              <p className="text-[11px] uppercase tracking-wide text-charcoal-400">AI Preferences — private</p>
+            <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3 space-y-3">
+              <p className="section-label">AI Preferences — private</p>
               <div className="grid grid-cols-2 gap-3">
                 <select className="input" value={form.communication_style} onChange={e => set('communication_style', e.target.value)}>
                   <option value="">Communication style —</option>
@@ -705,7 +706,7 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
           </>
         )}
 
-        <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-3">
+        <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-3">
           <textarea className="input" rows={3} placeholder="Notes" value={form.notes} onChange={e => set('notes', e.target.value)} />
         </div>
 
@@ -713,24 +714,19 @@ export default function ContactModal({ contact, user, onClose, onSaved, fullPage
         <div className="flex flex-wrap gap-2 pt-1 pb-4">
           {canDelete && (
             <button type="button" onClick={handleDelete} disabled={busy}
-              className="px-3 py-2 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
+              className="btn-ghost font-medium text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
               Delete
             </button>
           )}
           {editing && !isSelf && !isPoolContact && contact._access === 'edit' && (
-            <button type="button" onClick={handleConvert} disabled={busy} className="btn-ghost px-3"
+            <button type="button" onClick={handleConvert} disabled={busy} className="btn-ghost"
               title="Share with the family so everyone can see it">
               🏠 Share with family
             </button>
           )}
-          <button type="button" onClick={attemptClose} className="btn-ghost flex-1">Cancel</button>
+          <button type="button" onClick={attemptClose} className="btn-secondary flex-1">Cancel</button>
           <button type="submit" disabled={busy || hasInvalidEmail} className="btn-primary flex-1">{busy ? 'Saving…' : 'Save'}</button>
         </div>
-        {/* fullPage renders as normal page content inside <main>, which the
-            fixed mobile footer nav floats over — the modal card's own %-based
-            max-height/scroll doesn't apply here, so without this the Save/
-            Cancel row sits behind the footer until you force-scroll past it. */}
-        {fullPage && <div className="h-20 md:hidden" aria-hidden="true" />}
       </form>
 
       {confirmState && (

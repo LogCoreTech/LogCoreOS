@@ -37,8 +37,8 @@ export default function ScopeToggle({ value, onChange, lockedTo, lockedHint }) {
               onClick={() => onChange(o.id)}
               className={`min-h-[40px] rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                 selected
-                  ? 'bg-white dark:bg-charcoal-700 shadow-sm text-charcoal-900 dark:text-white'
-                  : 'text-charcoal-500 dark:text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200'
+                  ? 'bg-white dark:bg-charcoal-700 shadow-sm text-fg'
+                  : 'text-charcoal-500 dark:text-charcoal-400 hover:text-fg'
               } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
               <span aria-hidden="true" className="mr-1.5">{o.icon}</span>{o.label}

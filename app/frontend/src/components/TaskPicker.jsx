@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { X } from 'lucide-react'
 import { tasks as tasksApi } from '../module_packages/tasks/frontend/api'
 
 function _matchRank(title, q) {
@@ -92,11 +93,11 @@ export default function TaskPicker({ value, onChange, label, placeholder, listFn
           onFocus={() => setOpen(true)}
         />
         {value && (
-          <button type="button" className="btn-ghost px-2 text-xs shrink-0" onClick={clear} aria-label="Clear">✕</button>
+          <button type="button" className="btn-ghost px-2 shrink-0" onClick={clear} aria-label="Clear"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         )}
       </div>
       {open && matches.length > 0 && (
-        <div className="absolute z-50 left-0 right-0 mt-1 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-700 rounded-lg shadow-lg overflow-hidden max-h-56 overflow-y-auto">
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-lg shadow-lg overflow-hidden max-h-56 overflow-y-auto">
           {matches.map(t => (
             <button
               key={t.id}

@@ -1,3 +1,5 @@
+import { ChevronDown, ChevronUp, GripVertical, Plus, X } from 'lucide-react'
+
 export function poolMove(pool, setter, from, to) {
   const next = [...pool]
   const [m] = next.splice(from, 1)
@@ -30,22 +32,22 @@ export default function PriorityList({ label, pool, setter, newVal, setNewVal, d
             className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm transition-colors ${
               dragState?.pool === label && dragState?.idx === i
                 ? 'border-orange-500 bg-orange-500/10'
-                : 'border-charcoal-200 dark:border-charcoal-700 bg-white dark:bg-charcoal-800'
+                : 'border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900'
             }`}
           >
             <span className="text-charcoal-400 text-xs w-4 shrink-0">{i + 1}</span>
-            <span className="flex-1">{cat}</span>
+            <span className="flex-1 min-w-0 truncate">{cat}</span>
             <div className="flex flex-col shrink-0 mr-2">
               <button type="button" onClick={() => poolMove(pool, setter, i, i - 1)} disabled={i === 0}
                 aria-label={`Move ${cat} up`}
-                className="text-charcoal-400 hover:text-orange-500 disabled:opacity-20 leading-none px-1 text-xs">▲</button>
+                className="text-charcoal-400 hover:text-orange-500 disabled:opacity-20 leading-none px-1"><ChevronUp className="w-3.5 h-3.5" strokeWidth={2} /></button>
               <button type="button" onClick={() => poolMove(pool, setter, i, i + 1)} disabled={i === pool.length - 1}
                 aria-label={`Move ${cat} down`}
-                className="text-charcoal-400 hover:text-orange-500 disabled:opacity-20 leading-none px-1 text-xs">▼</button>
+                className="text-charcoal-400 hover:text-orange-500 disabled:opacity-20 leading-none px-1"><ChevronDown className="w-3.5 h-3.5" strokeWidth={2} /></button>
             </div>
             <button type="button" onClick={() => poolRemove(pool, setter, cat)} disabled={pool.length <= 1}
-              aria-label="Remove category" className="text-charcoal-400 hover:text-red-500 disabled:opacity-20 text-xs shrink-0">✕</button>
-            <span className="text-charcoal-300 dark:text-charcoal-600 cursor-grab hidden md:block">⠿</span>
+              aria-label="Remove category" className="btn-icon w-8 h-8 shrink-0 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-20"><X className="w-4 h-4" strokeWidth={1.75} /></button>
+            <GripVertical className="w-4 h-4 text-charcoal-400 dark:text-charcoal-500 cursor-grab hidden md:block shrink-0" strokeWidth={1.75} aria-hidden="true" />
           </li>
         ))}
       </ul>
@@ -57,7 +59,7 @@ export default function PriorityList({ label, pool, setter, newVal, setNewVal, d
           // (same bug class as TagInput.jsx, fixed 2026-08-18) — dropped
           // rather than shrunk, the button next to it is the same size regardless.
           placeholder="Add category…" className="input" />
-        <button onClick={() => poolAdd(pool, setter, newVal, setNewVal)} aria-label="Add category" className="btn-primary px-3 text-sm">+</button>
+        <button onClick={() => poolAdd(pool, setter, newVal, setNewVal)} aria-label="Add category" className="btn-secondary px-3 shrink-0"><Plus className="w-4 h-4" strokeWidth={1.75} /></button>
       </div>
     </div>
   )

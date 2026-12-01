@@ -7,7 +7,7 @@
 export default function SectionHeader({ title, suffix, sectionKey, hidden, onToggle }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <p className="text-[11px] uppercase tracking-wide text-charcoal-400">
+      <p className="section-label min-w-0 truncate">
         {title}{suffix ? ` — ${suffix}` : ''}
       </p>
       {sectionKey && (

@@ -92,7 +92,7 @@ const MAX_PILLS = 2
 const DAY_NUM_H = 28   // px reserved for the day-number row at the top of each cell
 
 const PRI_CLS = {
-  High:   'bg-orange-500 text-white',
+  High:   'bg-orange-500 text-on-accent',
   Medium: 'bg-yellow-400 text-charcoal-900',
   Low:    'bg-charcoal-300 dark:bg-charcoal-600 text-charcoal-700 dark:text-charcoal-200',
 }
@@ -242,9 +242,9 @@ function WeekRow({ dates, events, visibleTasks, year, month, selectedDay, onSele
             <button
               key={ds}
               onClick={() => onSelectDay(isSelected ? null : ds)}
-              className={`flex flex-col border-l border-charcoal-200 dark:border-charcoal-700 first:border-l-0 text-left transition-colors min-h-[110px] min-w-0 overflow-hidden ${
+              className={`flex flex-col border-l border-charcoal-200 dark:border-charcoal-800 first:border-l-0 text-left transition-colors min-h-[110px] min-w-0 overflow-hidden ${
                 isSelected
-                  ? 'bg-orange-50 dark:bg-orange-900/20'
+                  ? 'bg-orange-500/10'
                   : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-800/50'
               } ${!isCurrentMonth ? 'opacity-40' : ''}`}
             >
@@ -252,7 +252,7 @@ function WeekRow({ dates, events, visibleTasks, year, month, selectedDay, onSele
               <div className="px-1 pt-1 shrink-0" style={{ height: DAY_NUM_H }}>
                 <span className={`text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full ${
                   isToday
-                    ? 'bg-orange-500 text-white'
+                    ? 'bg-orange-500 text-on-accent'
                     : isSelected
                     ? 'text-orange-600 dark:text-orange-400 font-bold'
                     : 'text-charcoal-700 dark:text-charcoal-300'
@@ -333,7 +333,7 @@ export default function CalendarGrid({
   return (
     <div>
       {/* Grid frame: outer border + row dividers via divide-y */}
-      <div className="border border-charcoal-200 dark:border-charcoal-700 divide-y divide-charcoal-200 dark:divide-charcoal-700 overflow-hidden">
+      <div className="border border-charcoal-200 dark:border-charcoal-800 divide-y divide-charcoal-200 dark:divide-charcoal-800 overflow-hidden">
         {/* Day-of-week headers */}
         <div className="grid grid-cols-7">
           {DAYS.map(d => (
@@ -364,25 +364,24 @@ export default function CalendarGrid({
 
       {/* Scrollable day detail panel */}
       {selectedDay && (
-        <div className="px-4 md:px-0 border-t-2 border-orange-400 mt-1 pt-3">
+        <div className="px-4 md:px-0 mt-3 pt-3">
           <div className="flex items-center gap-3 mb-3">
-            <h3 className="font-semibold text-sm flex-1">
+            <h3 className="font-semibold text-sm flex-1 min-w-0">
               {new Date(selectedDay + 'T12:00:00').toLocaleDateString('en-US', {
                 weekday: 'long', month: 'long', day: 'numeric',
               })}
             </h3>
             {!readOnly && (
-              <div className="flex gap-3 shrink-0">
+              <div className="flex gap-2 shrink-0">
                 <button
                   onClick={onAddEvent}
-                  className="text-xs font-medium hover:underline"
-                  style={{ color: '#3b82f6' }}
+                  className="pill"
                 >
                   + Event
                 </button>
                 <button
                   onClick={onAddTask}
-                  className="text-xs text-orange-500 font-medium hover:underline"
+                  className="pill"
                 >
                   + Task
                 </button>
@@ -405,12 +404,12 @@ export default function CalendarGrid({
 
             {selectedEvents.length > 0 && (
               <div className="space-y-1 mb-3">
-                <p className="text-xs font-medium text-charcoal-400 dark:text-charcoal-500 uppercase tracking-wide">Events</p>
+                <p className="section-label">Events</p>
                 {selectedEvents.map(ev => (
                   <div
                     key={ev.id}
-                    className={`flex items-center gap-3 py-1.5 rounded-lg px-2 -mx-2 ${
-                      !readOnly ? 'cursor-pointer hover:bg-charcoal-50 dark:hover:bg-charcoal-800' : ''
+                    className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 rounded-lg px-2 -mx-2 ${
+                      !readOnly ? 'cursor-pointer hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40' : ''
                     }`}
                     onClick={!readOnly ? () => onEditEvent?.(ev) : undefined}
                   >
@@ -418,7 +417,7 @@ export default function CalendarGrid({
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: EVENT_COLORS[ev.color] || '#3b82f6' }}
                     />
-                    <span className="flex-1 text-sm">{ev.title}</span>
+                    <span className="flex-1 min-w-[8rem] text-sm break-words">{ev.title}</span>
                     {ev._household && <span className="text-xs shrink-0">{ev._poolEmoji || '🏠'}</span>}
                     {ev.created_by && (
                       <span className="text-xs text-charcoal-400 shrink-0">{ev.created_by}</span>
@@ -439,13 +438,13 @@ export default function CalendarGrid({
             {selectedTasks.length > 0 && (
               <div className="space-y-1">
                 {selectedEvents.length > 0 && (
-                  <p className="text-xs font-medium text-charcoal-400 dark:text-charcoal-500 uppercase tracking-wide">Tasks</p>
+                  <p className="section-label">Tasks</p>
                 )}
                 {selectedTasks.map(task => (
                   <div
                     key={task.id}
-                    className={`flex items-center gap-3 py-1.5 rounded-lg px-2 -mx-2 ${
-                      !readOnly ? 'cursor-pointer hover:bg-charcoal-50 dark:hover:bg-charcoal-800' : ''
+                    className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 rounded-lg px-2 -mx-2 ${
+                      !readOnly ? 'cursor-pointer hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40' : ''
                     }`}
                     onClick={!readOnly ? () => onEditTask?.(task) : undefined}
                   >
@@ -455,7 +454,7 @@ export default function CalendarGrid({
                                                    'bg-charcoal-300 dark:bg-charcoal-600'
                     }`} />
                     {task._household && <span className="text-xs shrink-0">{task._poolEmoji || '🏠'}</span>}
-                    <span className={`flex-1 text-sm ${task.status !== 'pending' ? 'line-through text-charcoal-400' : ''}`}>
+                    <span className={`flex-1 min-w-[8rem] text-sm break-words ${task.status !== 'pending' ? 'line-through text-charcoal-400' : ''}`}>
                       {task.recurrence && '↻ '}{task.title}
                     </span>
                     {task.created_by && (

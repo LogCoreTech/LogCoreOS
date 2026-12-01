@@ -6,6 +6,7 @@ import ConfirmDialog from '../../../components/ConfirmDialog'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
+import { X } from 'lucide-react'
 
 /**
  * Per-dashboard options menu — rename, change icon, and the actions that
@@ -82,10 +83,10 @@ export default function DashboardSettingsModal({ dashboard, isOwner, onClose, on
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card max-w-md" onClick={e => e.stopPropagation()}>
+      <div ref={cardRef} className="modal-card px-5 pt-5 max-w-md" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-semibold">Dashboard Settings</h2>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-600">✕</button>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         <div className="space-y-4">
@@ -107,11 +108,11 @@ export default function DashboardSettingsModal({ dashboard, isOwner, onClose, on
                 </div>
               </div>
               {dirty && (
-                <button className="btn-primary text-sm" onClick={save} disabled={saving}>
+                <button className="btn-primary" onClick={save} disabled={saving}>
                   {saving ? 'Saving…' : 'Save changes'}
                 </button>
               )}
-              <div className="border-t border-charcoal-200 dark:border-charcoal-700" />
+              <div className="border-t border-charcoal-200 dark:border-charcoal-800" />
             </>
           )}
 
@@ -134,39 +135,39 @@ export default function DashboardSettingsModal({ dashboard, isOwner, onClose, on
                       />
                     )}
                     <div className="flex gap-2">
-                      <button className="btn-ghost text-sm flex-1" onClick={() => { setChangingSubject(false); setSubjectId(dashboard.subject_id || null) }}>Cancel</button>
-                      <button className="btn-primary text-sm flex-1" onClick={saveSubject} disabled={saving || !subjectId}>
+                      <button className="btn-secondary flex-1" onClick={() => { setChangingSubject(false); setSubjectId(dashboard.subject_id || null) }}>Cancel</button>
+                      <button className="btn-primary flex-1" onClick={saveSubject} disabled={saving || !subjectId}>
                         {saving ? 'Saving…' : 'Save subject'}
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <button className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800" onClick={() => setChangingSubject(true)}>
+                  <button className="btn-ghost w-full !justify-start" onClick={() => setChangingSubject(true)}>
                     Change subject
                   </button>
                 )}
 
                 {isOwner && !changingSubject && (
-                  <button className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800" onClick={detach} disabled={saving}>
+                  <button className="btn-ghost w-full !justify-start" onClick={detach} disabled={saving}>
                     Detach from template
                   </button>
                 )}
               </div>
-              <div className="border-t border-charcoal-200 dark:border-charcoal-700" />
+              <div className="border-t border-charcoal-200 dark:border-charcoal-800" />
             </>
           )}
 
           {error && <p className="text-sm text-red-500 dark:text-red-400">{error}</p>}
 
           <div className="space-y-1">
-            <button className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800" onClick={onShare}>
+            <button className="btn-ghost w-full !justify-start" onClick={onShare}>
               Share
             </button>
-            <button className="w-full text-left px-3 py-2 rounded-lg text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800" onClick={onSetDefault}>
+            <button className="btn-ghost w-full !justify-start" onClick={onSetDefault}>
               Set as default
             </button>
             <button
-              className="w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900/30"
+              className="btn-ghost w-full !justify-start font-medium !text-red-600 dark:!text-red-400 hover:!bg-red-50 dark:hover:!bg-red-900/20"
               onClick={onDelete}
             >
               Delete dashboard

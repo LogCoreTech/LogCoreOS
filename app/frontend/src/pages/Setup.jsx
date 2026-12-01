@@ -31,35 +31,36 @@ export default function Setup() {
   }
 
   return (
-    <div className="min-h-screen bg-charcoal-50 dark:bg-charcoal-900 flex items-center justify-center p-4">
+    <div className="h-full overflow-y-auto bg-page">
+    <div className="min-h-full flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md">
         <div className="text-center mb-6">
-          <img src="/icon-192.png" alt={BRAND.shortName} className="h-16 w-16 mx-auto" />
+          <h1 className="font-display text-4xl font-semibold tracking-tight text-fg">{BRAND.shortName}</h1>
           <p className="text-charcoal-500 dark:text-charcoal-400 text-sm mt-2">Let&apos;s set up your Brain</p>
         </div>
 
         <div className="card p-6">
           <div className="space-y-4">
-            <h2 className="font-semibold text-lg">About You</h2>
+            <h2 className="font-display font-semibold text-xl">About You</h2>
 
             <div>
               <label className="block text-sm font-medium mb-1 text-charcoal-700 dark:text-charcoal-300">
                 Timezone
               </label>
-              <div className="flex gap-2">
+              <div className="flex gap-2 min-w-0">
                 <input
                   type="text"
                   value={timezone}
                   onChange={e => setTimezone(e.target.value)}
                   placeholder="e.g. America/Chicago"
-                  className="input flex-1"
+                  className="input flex-1 min-w-0"
                 />
                 <button
                   type="button"
                   onClick={() => {
                     try { setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) } catch {}
                   }}
-                  className="btn-ghost text-xs px-3 whitespace-nowrap"
+                  className="btn-secondary px-3 whitespace-nowrap shrink-0"
                 >
                   Detect
                 </button>
@@ -86,6 +87,7 @@ export default function Setup() {
           </div>
         </div>
       </div>
+    </div>
     </div>
   )
 }

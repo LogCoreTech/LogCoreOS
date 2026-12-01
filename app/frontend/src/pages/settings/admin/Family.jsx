@@ -74,14 +74,13 @@ export default function Household() {
 
         {msg && <p className={`text-sm ${msg.ok ? 'text-green-600 dark:text-green-400' : 'text-red-500'}`}>{msg.text}</p>}
 
-        <button onClick={save} disabled={saving || loading} className="btn-primary text-sm disabled:opacity-50">
+        <button onClick={save} disabled={saving || loading} className="btn-primary">
           {saving ? 'Saving…' : 'Save family priorities'}
         </button>
       </div>
 
       <PoolBankConnections pool="household" accountLabel="joint family" />
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

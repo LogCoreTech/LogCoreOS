@@ -223,7 +223,7 @@ export default function DashboardGrid({ blocks, editing, blocksLocked = false, o
 
   if (!blocks.length) {
     return (
-      <div className="card p-8 text-center text-charcoal-400 dark:text-charcoal-500">
+      <div className="card p-8 text-center text-charcoal-500 dark:text-charcoal-400">
         <p className="text-sm">This dashboard is empty.</p>
         {editing && <p className="text-xs mt-1">Use &quot;+ Add Block&quot; to get started.</p>}
       </div>

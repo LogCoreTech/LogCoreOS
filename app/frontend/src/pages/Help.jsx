@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { Minus, Plus } from 'lucide-react'
 import { help as helpApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { ALL_MODULES } from '../lib/constants'
@@ -109,7 +110,11 @@ export default function Help() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Help &amp; Guide</h1>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <span className="flex items-center gap-2 min-w-0">
+            <h1 className="page-title">Help &amp; Guide</h1>
+          </span>
+        </div>
         <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-1">
           How every part of {BRAND.shortName} works. Stuck? Ask the AI in Chat — it reads this guide too.
         </p>
@@ -124,7 +129,7 @@ export default function Help() {
           onChange={e => setQ(e.target.value)}
         />
         <label className="flex items-center gap-2 text-sm text-charcoal-600 dark:text-charcoal-300 shrink-0 cursor-pointer">
-          <input type="checkbox" checked={onlyMine} onChange={e => setOnlyMine(e.target.checked)} />
+          <input type="checkbox" className="accent-orange-500" checked={onlyMine} onChange={e => setOnlyMine(e.target.checked)} />
           Only my modules
         </label>
       </div>
@@ -136,9 +141,10 @@ export default function Help() {
             <button
               key={s.id}
               onClick={() => jump(s.id)}
-              className="badge hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
+              className="pill max-w-full"
             >
-              {s.icon} {s.title}
+              <span aria-hidden>{s.icon}</span>
+              <span className="truncate">{s.title}</span>
             </button>
           ))}
         </div>
@@ -202,13 +208,16 @@ export default function Help() {
           <h2 className="font-semibold text-lg mb-2">❓ Frequently Asked Questions</h2>
           <div className="divide-y divide-charcoal-200 dark:divide-charcoal-800">
             {faq.map((f, i) => (
-              <div key={i} className="py-2">
+              <div key={i} className="py-1">
                 <button
                   onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                  className="w-full text-left flex items-center justify-between gap-2 text-sm font-medium"
+                  aria-expanded={openFaq === i}
+                  className="w-full min-h-[44px] text-left flex items-center justify-between gap-2 text-sm font-medium"
                 >
-                  <span>{f.q}</span>
-                  <span className="text-charcoal-400 shrink-0">{openFaq === i ? '−' : '+'}</span>
+                  <span className="min-w-0">{f.q}</span>
+                  {openFaq === i
+                    ? <Minus className="w-4 h-4 shrink-0 text-charcoal-400" strokeWidth={1.75} aria-hidden="true" />
+                    : <Plus className="w-4 h-4 shrink-0 text-charcoal-400" strokeWidth={1.75} aria-hidden="true" />}
                 </button>
                 {openFaq === i && (
                   <p className="text-sm text-charcoal-600 dark:text-charcoal-300 mt-2">{f.a}</p>
@@ -226,21 +235,20 @@ export default function Help() {
           <p className="text-sm text-charcoal-600 dark:text-charcoal-300 mt-1">
             {support.note}
           </p>
-          <p className="text-sm mt-2">
+          <p className="text-sm mt-2 break-words">
             Email{' '}
             <a className="text-orange-600 dark:text-orange-400 font-medium" href={mailto('LogCore Support')}>
               {support.email}
             </a>
           </p>
           <div className="flex flex-wrap gap-2 mt-3">
-            <a className="btn-ghost text-sm" href={mailto('Bug Report')}>🐞 Report a bug</a>
-            <a className="btn-ghost text-sm" href={mailto('Feature Request')}>💡 Request a feature</a>
-            <a className="btn-ghost text-sm" href={mailto('Feedback')}>💬 Send feedback</a>
+            <a className="btn-secondary" href={mailto('Bug Report')}>🐞 Report a bug</a>
+            <a className="btn-secondary" href={mailto('Feature Request')}>💡 Request a feature</a>
+            <a className="btn-secondary" href={mailto('Feedback')}>💬 Send feedback</a>
           </div>
         </div>
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

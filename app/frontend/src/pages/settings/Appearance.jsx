@@ -100,21 +100,21 @@ export default function Appearance() {
 
       <div className="card p-5 space-y-5">
         <div className="flex items-center justify-end">
-          {saved && <span className="text-green-500 text-sm">Saved ✓</span>}
+          {saved && <span className="text-green-600 dark:text-green-400 text-sm">Saved ✓</span>}
         </div>
 
         {/* Dark mode */}
         <div>
-          <p className="text-xs font-medium text-charcoal-500 dark:text-charcoal-400 mb-2">Dark Mode</p>
-          <div className="flex rounded-lg border border-charcoal-200 dark:border-charcoal-700 overflow-hidden">
+          <p className="section-label mb-2">Dark Mode</p>
+          <div className="flex rounded-lg border border-charcoal-200 dark:border-charcoal-800 overflow-hidden">
             {['system', 'light', 'dark'].map(mode => (
               <button
                 key={mode}
                 onClick={() => previewDarkMode(mode)}
                 className={`flex-1 py-1.5 text-sm font-medium capitalize transition-colors ${
                   darkMode === mode
-                    ? 'bg-orange-500 text-white'
-                    : 'text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-100 dark:hover:bg-charcoal-700'
+                    ? 'bg-orange-500 text-on-accent'
+                    : 'text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-50 dark:hover:bg-charcoal-800'
                 }`}
               >
                 {mode}
@@ -125,17 +125,19 @@ export default function Appearance() {
 
         {/* Accent color */}
         <div>
-          <p className="text-xs font-medium text-charcoal-500 dark:text-charcoal-400 mb-2">Accent Color</p>
+          <p className="section-label mb-2">Accent Color</p>
           <div className="flex flex-wrap gap-2 mb-3">
             {PRESET_COLORS.map(color => (
               <button
                 key={color}
                 onClick={() => previewAccent(color)}
                 title={color}
-                className="w-8 h-8 rounded-full transition-transform hover:scale-110 focus:outline-none"
+                aria-label={color}
+                aria-pressed={accentColor === color}
+                className="w-8 h-8 rounded-full transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                 style={{
                   backgroundColor: color,
-                  boxShadow: accentColor === color ? `0 0 0 2px white, 0 0 0 4px ${color}` : 'none',
+                  boxShadow: accentColor === color ? `0 0 0 2px var(--bg-card), 0 0 0 4px ${color}` : 'none',
                 }}
               />
             ))}
@@ -145,7 +147,7 @@ export default function Appearance() {
               type="color"
               value={accentColor}
               onChange={e => previewAccent(e.target.value)}
-              className="w-9 h-9 rounded cursor-pointer border border-charcoal-300 dark:border-charcoal-600 bg-transparent p-0.5"
+              className="w-10 h-10 rounded-lg cursor-pointer border border-charcoal-300 dark:border-charcoal-700 bg-transparent p-0.5 shrink-0"
               title="Pick custom color"
             />
             <input
@@ -161,7 +163,7 @@ export default function Appearance() {
 
         {/* Background */}
         <div>
-          <p className="text-xs font-medium text-charcoal-500 dark:text-charcoal-400 mb-2">Background</p>
+          <p className="section-label mb-2">Background</p>
           <div className="grid grid-cols-4 gap-2 mb-3">
             {BACKGROUND_PRESETS.map(preset => {
               const isNone = preset.id === 'none'
@@ -173,15 +175,16 @@ export default function Appearance() {
                   key={preset.id}
                   onClick={() => previewBackground(isNone ? null : `gradient:${preset.id}`)}
                   title={preset.label}
-                  className={`h-12 rounded-lg border-2 transition-all text-xs font-medium overflow-hidden ${
+                  aria-pressed={isSelected}
+                  className={`h-12 rounded-lg border-2 transition-colors text-xs font-medium overflow-hidden ${
                     isSelected
                       ? 'border-orange-500 ring-1 ring-orange-500'
-                      : 'border-charcoal-200 dark:border-charcoal-700 hover:border-orange-400'
-                  }`}
+                      : 'border-charcoal-200 dark:border-charcoal-800 hover:border-orange-400'
+                  } ${isNone ? 'bg-page' : ''}`}
                   style={isNone ? {} : { background: preset.css }}
                 >
                   {isNone && (
-                    <span className="text-charcoal-400 dark:text-charcoal-500 text-xs">None</span>
+                    <span className="text-charcoal-600 dark:text-charcoal-300 text-xs">None</span>
                   )}
                 </button>
               )
@@ -189,7 +192,7 @@ export default function Appearance() {
           </div>
 
           {/* Custom upload */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <input
               ref={bgInputRef}
               type="file"
@@ -200,20 +203,20 @@ export default function Appearance() {
             <button
               onClick={() => bgInputRef.current?.click()}
               disabled={bgUploading}
-              className="btn-ghost text-xs px-3 py-1.5 disabled:opacity-50"
+              className="btn-secondary"
             >
               {bgUploading ? 'Uploading…' : background === 'uploaded' ? 'Replace image' : 'Upload image'}
             </button>
             {(background && background !== 'none') && (
               <button
                 onClick={handleRemoveBackground}
-                className="text-xs text-red-500 hover:text-red-600 font-medium"
+                className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
               >
                 Remove
               </button>
             )}
             {background === 'uploaded' && !bgUploading && (
-              <span className="text-xs text-green-500">Custom image active</span>
+              <span className="text-xs text-green-600 dark:text-green-400">Custom image active</span>
             )}
           </div>
           {bgError && <p className="text-xs text-red-500 mt-1">{bgError}</p>}
@@ -221,16 +224,16 @@ export default function Appearance() {
 
         {/* Density */}
         <div>
-          <p className="text-xs font-medium text-charcoal-500 dark:text-charcoal-400 mb-2">Density</p>
-          <div className="flex rounded-lg border border-charcoal-200 dark:border-charcoal-700 overflow-hidden">
+          <p className="section-label mb-2">Density</p>
+          <div className="flex rounded-lg border border-charcoal-200 dark:border-charcoal-800 overflow-hidden">
             {['comfortable', 'compact'].map(opt => (
               <button
                 key={opt}
                 onClick={() => { setDensity(opt); applyDensity(opt) }}
                 className={`flex-1 py-1.5 text-sm font-medium capitalize transition-colors ${
                   density === opt
-                    ? 'bg-orange-500 text-white'
-                    : 'text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-100 dark:hover:bg-charcoal-700'
+                    ? 'bg-orange-500 text-on-accent'
+                    : 'text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-50 dark:hover:bg-charcoal-800'
                 }`}
               >
                 {opt}
@@ -241,7 +244,7 @@ export default function Appearance() {
 
         {/* Corners */}
         <div>
-          <p className="text-xs font-medium text-charcoal-500 dark:text-charcoal-400 mb-2">Corners</p>
+          <p className="section-label mb-2">Corners</p>
           <div className="flex gap-3">
             {[
               { id: 'rounded', label: 'Rounded', cls: 'rounded-xl' },
@@ -253,10 +256,10 @@ export default function Appearance() {
                 className={`flex-1 flex flex-col items-center gap-2 py-3 border-2 transition-colors ${
                   cornerStyle === id
                     ? 'border-orange-500'
-                    : 'border-charcoal-200 dark:border-charcoal-700 hover:border-orange-400'
+                    : 'border-charcoal-200 dark:border-charcoal-800 hover:border-orange-400'
                 } ${cls}`}
               >
-                <div className={`w-8 h-5 bg-charcoal-300 dark:bg-charcoal-600 ${cls}`} />
+                <div className={`w-8 h-5 bg-charcoal-300 dark:bg-charcoal-700 ${cls}`} />
                 <span className="text-xs font-medium text-charcoal-600 dark:text-charcoal-300">{label}</span>
               </button>
             ))}
@@ -268,7 +271,6 @@ export default function Appearance() {
         </button>
       </div>
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { WifiOff } from 'lucide-react'
 
 // Item #16, 2026-09-04 UX Polish Batch — a persistent banner when the
 // device loses connectivity, instead of scattered per-request error
@@ -45,7 +46,7 @@ export default function OfflineBanner() {
       role="status"
       className="shrink-0 bg-red-500/10 border-b border-red-500/20 px-4 py-2 flex items-center justify-center gap-2 text-sm text-red-600 dark:text-red-400"
     >
-      <span aria-hidden>📡</span>
+      <WifiOff className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
       <span>You&apos;re offline — some things may not work until your connection comes back.</span>
     </div>
   )

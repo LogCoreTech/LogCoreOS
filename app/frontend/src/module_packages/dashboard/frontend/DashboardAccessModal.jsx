@@ -5,6 +5,7 @@ import TagInput from '../../../components/TagInput'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
+import { X } from 'lucide-react'
 
 export default function DashboardAccessModal({ dashboard, isPool, isOwner, onClose, onSaved }) {
   const { user } = useAuth()
@@ -73,26 +74,26 @@ export default function DashboardAccessModal({ dashboard, isPool, isOwner, onClo
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card max-w-md" onClick={e => e.stopPropagation()}>
+      <div ref={cardRef} className="modal-card px-5 pt-5 max-w-md" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-2 mb-4">
           <h2 className="font-semibold min-w-0 flex-1 truncate">Share &quot;{dashboard.name}&quot;</h2>
-          <button onClick={onClose} aria-label="Close" className="shrink-0 text-charcoal-400 hover:text-charcoal-600">✕</button>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         {error && <p className="text-sm text-red-500 mb-3">{error}</p>}
 
-        <div className="space-y-2 mb-4">
-          {entries.length === 0 && <p className="text-sm text-charcoal-400">Not shared with anyone yet.</p>}
+        <div className="mb-4">
+          {entries.length === 0 && <p className="text-sm text-charcoal-500 dark:text-charcoal-400">Not shared with anyone yet.</p>}
           {entries.map((s, i) => (
-            <div key={i} className="flex items-center justify-between text-sm">
-              <span>{s.target} <span className="text-charcoal-400">({s.access})</span></span>
-              <button onClick={() => removeEntry(i)} aria-label="Remove entry" className="text-charcoal-400 hover:text-red-500">✕</button>
+            <div key={i} className="row justify-between text-sm px-0 py-1.5 hover:bg-transparent dark:hover:bg-transparent">
+              <span className="min-w-0 truncate">{s.target} <span className="text-charcoal-500 dark:text-charcoal-400">({s.access})</span></span>
+              <button onClick={() => removeEntry(i)} aria-label="Remove entry" className="btn-icon w-8 h-8 shrink-0 hover:text-red-500"><X className="w-4 h-4" strokeWidth={1.75} /></button>
             </div>
           ))}
         </div>
 
-        <div className="flex gap-2 mb-4">
-          <select className="input flex-1 min-w-0" value={newTarget} onChange={e => setNewTarget(e.target.value)}>
+        <div className="flex flex-wrap gap-2 mb-4">
+          <select className="input flex-1 min-w-[10rem]" value={newTarget} onChange={e => setNewTarget(e.target.value)}>
             <option value="">Choose who to share with…</option>
             {targetOptions.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
@@ -101,7 +102,7 @@ export default function DashboardAccessModal({ dashboard, isPool, isOwner, onClo
             <option value="contribute">contribute</option>
             <option value="edit">edit</option>
           </select>
-          <button className="btn-ghost shrink-0" onClick={addEntry}>Add</button>
+          <button className="btn-secondary shrink-0" onClick={addEntry}>Add</button>
         </div>
 
         {!isPool && (
@@ -118,7 +119,7 @@ export default function DashboardAccessModal({ dashboard, isPool, isOwner, onClo
         )}
 
         {isOwner && (
-          <label className="flex items-start gap-2 mb-4 p-3 rounded-lg border border-charcoal-200 dark:border-charcoal-700 bg-charcoal-50 dark:bg-charcoal-800/50">
+          <label className="flex items-start gap-2 mb-4 p-3 rounded-[var(--card-radius)] border border-charcoal-200 dark:border-charcoal-800 bg-charcoal-50 dark:bg-charcoal-950/50">
             <input
               type="checkbox"
               checked={shareData}

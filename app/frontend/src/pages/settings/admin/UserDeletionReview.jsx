@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Minus, Plus } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { admin as adminApi } from '../../../lib/api'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
@@ -165,7 +166,7 @@ export default function UserDeletionReview() {
 
       {MODULE_ORDER.filter(m => (grouped[m] || []).length > 0).map(module => (
         <div key={module} className="card p-5">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
             <h2 className="font-semibold text-sm">{MODULE_LABEL[module]}</h2>
             <select
               value=""
@@ -190,7 +191,7 @@ export default function UserDeletionReview() {
               const key = itemKey(item)
               const d = decisions[key] || { action: null, target_user_id: null }
               return (
-                <div key={key} className="flex items-center gap-2 flex-wrap py-1.5 border-t border-charcoal-100 dark:border-charcoal-800 first:border-t-0 first:pt-0">
+                <div key={key} className="flex items-center gap-2 flex-wrap py-1.5 border-t border-charcoal-200 dark:border-charcoal-800 first:border-t-0 first:pt-0">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm truncate">{item.label}</div>
                   </div>
@@ -208,9 +209,11 @@ export default function UserDeletionReview() {
 
       {preview.blast_radius.length > 0 && (
         <div className="card p-5">
-          <button onClick={() => setShowBlast(s => !s)} className="text-sm font-semibold w-full text-left flex items-center justify-between">
-            <span>Will also lose access to elsewhere ({preview.blast_radius.length})</span>
-            <span className="text-charcoal-400">{showBlast ? '−' : '+'}</span>
+          <button onClick={() => setShowBlast(s => !s)} aria-expanded={showBlast} className="text-sm font-semibold w-full min-h-[44px] -my-2 text-left flex items-center justify-between gap-2">
+            <span className="min-w-0">Will also lose access to elsewhere ({preview.blast_radius.length})</span>
+            {showBlast
+              ? <Minus className="w-4 h-4 shrink-0 text-charcoal-400" strokeWidth={1.75} aria-hidden="true" />
+              : <Plus className="w-4 h-4 shrink-0 text-charcoal-400" strokeWidth={1.75} aria-hidden="true" />}
           </button>
           {showBlast && (
             <div className="mt-3 space-y-1.5">
@@ -232,7 +235,7 @@ export default function UserDeletionReview() {
         <button
           onClick={handleConfirm}
           disabled={submitting || (hasEligible && !allResolved)}
-          className="text-sm text-red-500 hover:text-red-600 font-medium disabled:opacity-30 disabled:cursor-not-allowed"
+          className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-30 disabled:cursor-not-allowed"
         >
           {submitting ? 'Deleting…' : 'Confirm & Delete User'}
         </button>
@@ -241,7 +244,6 @@ export default function UserDeletionReview() {
         )}
       </div>
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

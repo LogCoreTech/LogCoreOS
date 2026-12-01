@@ -6,12 +6,12 @@
       "title": "Getting Started",
       "blurb": "LogCore is your private, self-hosted life operating system. Everything you add lives in your own Brain (plain files you own), and an AI layer can read it and help you act on it.",
       "howto": [
-        "Use the left sidebar (or the bottom bar on your phone) to move between modules like Tasks, Notes, Calendar, and Chat.",
+        "Move between the six areas: Today, Plan (tasks, calendar, goals), Notes (notes and journal), Chat, Family (family and people) and Money. On a phone they're the bottom bar; on a computer, the sidebar. Inside an area, the tabs at the top switch between its parts.",
         "Set your life priorities in Profile — LogCore uses them to score your tasks so the most important ones rise to the top.",
         "Open Chat and just talk to your AI: ask it to plan your week, add tasks, or explain any feature.",
-        "Pin the modules you use most to the bottom bar (phone) in Settings → Shortcuts.",
+        "Tap your initials (top right) for everything else: Homes, Dashboards, your Profile, Settings, Help, Light/Dark/Auto and Sign out. On a computer, ☰ lists every page and lets you type to find one.",
         "Every module page has an ⓘ button next to its title — tap it to jump straight to that module's help.",
-        "Click the 🔍 search icon in the header (or press Ctrl/Cmd+K) to search across your whole app at once — tasks, notes, goals, contacts, calendar, finance, and journal — instead of hunting through each module separately."
+        "Search from the top bar (or press Ctrl/Cmd+K or /) to find anything at once: tasks, notes, goals, people, events, money and journal. + New starts a task, event, note, person, transaction or today's journal entry from any page."
       ],
       "tips": [
         "Not sure where something belongs? Ask the AI in Chat — it knows every module and will point you to the right one.",
@@ -97,10 +97,9 @@
       "id": "appearance",
       "icon": "🎨",
       "title": "Appearance & Settings",
-      "blurb": "Make LogCore yours: theme, accent colour, background, density, and the shortcuts on your phone's bottom bar.",
+      "blurb": "Make LogCore yours: light or dark, accent colour, background, density and corners.",
       "howto": [
         "In Settings, set light/dark/system mode, an accent colour, a background, density, and corner style.",
-        "Pin up to four modules to the mobile bottom bar under Shortcuts.",
         "Set your timezone and session length so schedules and logins behave the way you expect."
       ],
       "tips": [

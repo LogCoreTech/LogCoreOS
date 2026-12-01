@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { X } from 'lucide-react'
 import { calendar as calendarApi } from '../module_packages/calendar/frontend/api'
 import { tags as tagsApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -176,16 +177,16 @@ export default function EventModal({ event, defaultDate, defaultScope, onClose, 
   return (
     <div className="modal-overlay">
       <div ref={cardRef} className="modal-card p-5 max-w-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <h2 className="font-semibold">{editing ? 'Edit Event' : 'Add Event'}</h2>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="font-semibold truncate">{editing ? 'Edit Event' : 'Add Event'}</h2>
             {isFamilyEvent && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-medium">
+              <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-medium">
                 🏠 Family
               </span>
             )}
           </div>
-          <button onClick={attemptClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+          <button onClick={attemptClose} aria-label="Close" className="btn-icon -my-2 -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         <form onSubmit={submit} className="space-y-4">
@@ -258,7 +259,7 @@ export default function EventModal({ event, defaultDate, defaultScope, onClose, 
                   title={name}
                   className={`w-6 h-6 rounded-full transition-all ${
                     form.color === name
-                      ? 'ring-2 ring-offset-2 ring-charcoal-800 dark:ring-white scale-110'
+                      ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-charcoal-900 ring-charcoal-800 dark:ring-white scale-110'
                       : 'opacity-75 hover:opacity-100 hover:scale-105'
                   }`}
                 />
@@ -303,16 +304,16 @@ export default function EventModal({ event, defaultDate, defaultScope, onClose, 
 
           {error && <p className="text-red-500 text-sm">{error}</p>}
 
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1">
             {editing && (
               <button type="button" onClick={handleDelete} disabled={loading}
-                className="px-3 py-2 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
+                className="btn-ghost text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20">
                 Delete
               </button>
             )}
             {editing && (
               <button type="button" onClick={handleDuplicate} disabled={loading}
-                className="px-3 py-2 rounded-lg text-sm font-medium text-charcoal-500 hover:bg-charcoal-100 dark:hover:bg-charcoal-800 transition-colors">
+                className="btn-ghost">
                 Duplicate
               </button>
             )}

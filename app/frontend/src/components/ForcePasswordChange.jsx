@@ -30,10 +30,10 @@ export default function ForcePasswordChange() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
+    <div className="min-h-screen flex items-center justify-center bg-page p-4">
       <form onSubmit={submit} className="card p-6 w-full max-w-sm space-y-4">
         <div>
-          <h1 className="text-xl font-bold">Set a new password</h1>
+          <h1 className="page-title text-xl">Set a new password</h1>
           <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-1">
             An admin reset your password. Enter the temporary password you were given, then
             choose a new one to continue.
@@ -67,7 +67,7 @@ export default function ForcePasswordChange() {
         <button
           type="submit"
           disabled={saving || !currentPassword || newPassword.length < 8}
-          className="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
+          className="btn-primary w-full"
         >
           {saving ? 'Saving…' : 'Set Password'}
         </button>

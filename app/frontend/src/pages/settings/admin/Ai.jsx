@@ -60,7 +60,7 @@ function WebSearchSection() {
             {msg.text}
           </p>
         )}
-        <button type="submit" disabled={saving || !key} className="btn-primary w-full disabled:opacity-50">
+        <button type="submit" disabled={saving || !key} className="btn-primary w-full">
           {saving ? 'Saving…' : 'Save'}
         </button>
       </form>
@@ -87,7 +87,7 @@ function currentMonth() {
 function StatCard({ label, messages, inputTokens, outputTokens, dimmed }) {
   return (
     <div className={`card p-4 ${dimmed ? 'opacity-50' : ''}`}>
-      <p className="text-xs uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400 mb-2">{label}</p>
+      <p className="section-label mb-2">{label}</p>
       <div className="grid grid-cols-3 gap-2 text-center">
         <div>
           <p className="text-lg font-semibold">{fmtNum(messages)}</p>
@@ -242,7 +242,7 @@ function AiUsageSection() {
             <input className="input" inputMode="numeric" value={defaults.warn_pct} onChange={e => setDefaults(d => ({ ...d, warn_pct: e.target.value }))} />
           </div>
         </div>
-        <button onClick={saveDefaults} disabled={busy === 'defaults'} className="btn-primary text-sm">
+        <button onClick={saveDefaults} disabled={busy === 'defaults'} className="btn-primary">
           {busy === 'defaults' ? 'Saving…' : 'Save defaults'}
         </button>
       </div>
@@ -253,7 +253,7 @@ function AiUsageSection() {
           {rows.map(r => {
             const e = edits[r.user_id] || {}
             return (
-              <div key={r.user_id} className="border border-charcoal-200 dark:border-charcoal-700 rounded-lg p-3 space-y-2">
+              <div key={r.user_id} className="border border-charcoal-200 dark:border-charcoal-800 rounded-lg p-3 space-y-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-medium flex-1 min-w-0 truncate">{r.name}</span>
                   <span className={`badge shrink-0 ${STATUS_STYLE[r.status] || ''}`}>{r.status}</span>
@@ -271,7 +271,7 @@ function AiUsageSection() {
                   <input className="input" placeholder="msg limit" inputMode="numeric" value={e.message_limit ?? ''} onChange={ev => updateEdit(r.user_id, 'message_limit', ev.target.value)} />
                   <input className="input" placeholder="token limit" inputMode="numeric" value={e.token_limit ?? ''} onChange={ev => updateEdit(r.user_id, 'token_limit', ev.target.value)} />
                 </div>
-                <button onClick={() => saveUserLimits(r.user_id)} disabled={busy === r.user_id} className="btn-ghost text-xs">
+                <button onClick={() => saveUserLimits(r.user_id)} disabled={busy === r.user_id} className="pill disabled:opacity-50">
                   {busy === r.user_id ? 'Saving…' : 'Save'}
                 </button>
               </div>
@@ -294,7 +294,6 @@ export default function Ai() {
       <WebSearchSection />
       <AiUsageSection />
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

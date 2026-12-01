@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { ArrowUp, Check, ChevronDown, ChevronRight, MessagesSquare, Plus, Trash2, X } from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { chat as chatApi } from './api'
@@ -240,8 +241,8 @@ function DashboardBlockPreview({ step }) {
   }
 
   return (
-    <div className="chat-fade-in mt-3 border border-charcoal-300 dark:border-charcoal-600 rounded-xl p-3 bg-charcoal-50 dark:bg-charcoal-800/50">
-      <p className="text-xs font-semibold text-charcoal-500 dark:text-charcoal-400 mb-2 uppercase tracking-wide">👁 Preview</p>
+    <div className="chat-fade-in mt-3 border border-charcoal-200 dark:border-charcoal-800 rounded-[var(--card-radius)] p-3 bg-charcoal-50 dark:bg-charcoal-950">
+      <p className="section-label mb-2">👁 Preview</p>
       {/* editing=true so BlockRenderer shows icon+label headers (view mode hides
           them entirely); pointer-events-none makes the real drag/resize
           wiring inert since this is a read-only preview, not an editor. */}
@@ -263,20 +264,20 @@ function DashboardBlockPreview({ step }) {
 function ProposalCard({ step, onConfirm, onCancel }) {
   const { summary, actions } = step
   return (
-    <div className="chat-fade-in mt-3 border border-orange-300 dark:border-orange-700 rounded-xl p-4 bg-orange-50 dark:bg-orange-950/30">
-      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1 uppercase tracking-wide">📋 Proposed plan</p>
-      <p className="text-sm text-charcoal-800 dark:text-charcoal-100 mb-3">{renderInline(summary, 'proposal-summary')}</p>
+    <div className="chat-fade-in mt-3 border border-orange-500/30 rounded-[var(--card-radius)] p-4 bg-orange-500/5">
+      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1 uppercase tracking-[0.14em]">📋 Proposed plan</p>
+      <p className="text-sm text-fg mb-3">{renderInline(summary, 'proposal-summary')}</p>
       {actions?.length > 0 && (
         <ul className="text-xs text-charcoal-600 dark:text-charcoal-300 space-y-1 mb-4">
           {actions.map((a, i) => (
             <li key={i} className="flex gap-2">
-              <span className="text-orange-400 shrink-0">·</span>
+              <span className="text-orange-500 shrink-0">·</span>
               <span>{renderInline(a, `proposal-action-${i}`)}</span>
             </li>
           ))}
         </ul>
       )}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button onClick={onConfirm} className="btn-primary text-xs px-3 py-1.5">Confirm</button>
         <button onClick={onCancel} className="btn-ghost text-xs px-3 py-1.5">Cancel</button>
       </div>
@@ -286,12 +287,12 @@ function ProposalCard({ step, onConfirm, onCancel }) {
 
 function ApprovalCard({ steps, onApprove, onDeny }) {
   return (
-    <div className="chat-fade-in mt-3 border border-orange-300 dark:border-orange-700 rounded-xl p-4 bg-orange-50 dark:bg-orange-950/30">
-      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-2 uppercase tracking-wide">⚠ Waiting for your approval</p>
+    <div className="chat-fade-in mt-3 border border-orange-500/30 rounded-[var(--card-radius)] p-4 bg-orange-500/5">
+      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-2 uppercase tracking-[0.14em]">⚠ Waiting for your approval</p>
       <ul className="text-xs text-charcoal-600 dark:text-charcoal-300 space-y-1.5 mb-4">
         {steps.map((s, i) => (
           <li key={i} className="flex gap-2">
-            <span className="text-orange-400 shrink-0">·</span>
+            <span className="text-orange-500 shrink-0">·</span>
             <span className="min-w-0 break-words">
               <span className="font-semibold">{s.tool.replaceAll('_', ' ')}</span>
               {s.input && Object.keys(s.input).length > 0 && (
@@ -301,7 +302,7 @@ function ApprovalCard({ steps, onApprove, onDeny }) {
           </li>
         ))}
       </ul>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button onClick={onApprove} className="btn-primary text-xs px-3 py-1.5">Approve</button>
         <button onClick={onDeny} className="btn-ghost text-xs px-3 py-1.5">Deny</button>
       </div>
@@ -330,9 +331,9 @@ function AskUserQuestionCard({ step, onSubmit }) {
   const hasSelection = step.multi_select ? selected.length > 0 : !!selected
 
   return (
-    <div className="chat-fade-in mt-3 border border-blue-300 dark:border-blue-700 rounded-xl p-4 bg-blue-50 dark:bg-blue-950/30">
-      <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 mb-1 uppercase tracking-wide">💬 {step.header || 'Question'}</p>
-      <p className="text-sm text-charcoal-800 dark:text-charcoal-100 mb-3">{step.question}</p>
+    <div className="chat-fade-in mt-3 card p-4">
+      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1 uppercase tracking-[0.14em]">💬 {step.header || 'Question'}</p>
+      <p className="text-sm text-fg mb-3">{step.question}</p>
       <div className="space-y-1.5 mb-4">
         {options.map((o, i) => {
           const isChecked = step.multi_select ? selected.includes(o.label) : selected === o.label
@@ -343,7 +344,7 @@ function AskUserQuestionCard({ step, onSubmit }) {
                 name={`ask-user-question-${step.step}`}
                 checked={isChecked}
                 onChange={() => toggle(o.label)}
-                className="mt-0.5 shrink-0 accent-blue-500"
+                className="mt-0.5 shrink-0 accent-orange-500"
               />
               <span className="min-w-0">
                 <span className="font-semibold">{o.label}</span>
@@ -356,8 +357,7 @@ function AskUserQuestionCard({ step, onSubmit }) {
       <button
         onClick={submit}
         disabled={!hasSelection}
-        className="bg-blue-500 hover:bg-blue-600 text-white font-medium px-3 py-1.5 text-xs transition-colors disabled:opacity-50"
-        style={{ borderRadius: 'calc(var(--card-radius) * 0.6)' }}
+        className="btn-primary text-xs px-3 py-1.5"
       >
         Submit
       </button>
@@ -367,11 +367,11 @@ function AskUserQuestionCard({ step, onSubmit }) {
 
 function UsageConfirmCard({ onContinue, onCancel }) {
   return (
-    <div className="chat-fade-in mt-3 border border-red-300 dark:border-red-700 rounded-xl p-4 bg-red-50 dark:bg-red-950/30">
-      <p className="text-xs font-semibold text-red-600 dark:text-red-400 mb-2 uppercase tracking-wide">
+    <div className="chat-fade-in mt-3 border border-red-500/30 rounded-[var(--card-radius)] p-4 bg-red-500/5">
+      <p className="text-xs font-semibold text-red-600 dark:text-red-400 mb-2 uppercase tracking-[0.14em]">
         AI usage limit reached
       </p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button onClick={onContinue} className="btn-primary text-xs px-3 py-1.5">Continue anyway</button>
         <button onClick={onCancel} className="btn-ghost text-xs px-3 py-1.5">Never mind</button>
       </div>
@@ -424,12 +424,12 @@ function StepTrace({ steps }) {
         onClick={() => setExpanded(p => ({ ...p, _open: !p._open }))}
         className="flex items-center gap-1 text-charcoal-400 dark:text-charcoal-500 hover:text-orange-500 transition-colors mb-1"
       >
-        <span>{expanded._open ? '▾' : '▸'}</span>
+        {expanded._open ? <ChevronDown className="w-3.5 h-3.5" strokeWidth={2} /> : <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />}
         <span>{toolSteps.filter(s => s.type === 'tool_call').length} action{toolSteps.filter(s => s.type === 'tool_call').length !== 1 ? 's' : ''} taken</span>
       </button>
 
       {expanded._open && (
-        <div className="space-y-1.5 pl-3 border-l-2 border-charcoal-200 dark:border-charcoal-700">
+        <div className="space-y-1.5 pl-3 border-l-2 border-charcoal-200 dark:border-charcoal-800">
           {toolSteps.map((s, i) => {
             if (s.type === 'thought') {
               return (
@@ -445,7 +445,7 @@ function StepTrace({ steps }) {
             return (
               <div
                 key={i}
-                className={`rounded border ${hasError ? 'border-red-300 dark:border-red-800' : 'border-charcoal-200 dark:border-charcoal-700'}`}
+                className={`rounded-md border ${hasError ? 'border-red-300 dark:border-red-800' : 'border-charcoal-200 dark:border-charcoal-800'}`}
               >
                 <button
                   onClick={() => setExpanded(p => ({ ...p, [i]: !p[i] }))}
@@ -453,7 +453,7 @@ function StepTrace({ steps }) {
                 >
                   <span className="font-mono text-orange-500">{s.tool}</span>
                   {hasError && <span className="text-red-500 ml-auto">error</span>}
-                  <span className="ml-auto text-charcoal-400">{isOpen ? '▾' : '▸'}</span>
+                  <span className="ml-auto text-charcoal-400">{isOpen ? <ChevronDown className="w-3.5 h-3.5" strokeWidth={2} /> : <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />}</span>
                 </button>
                 {isOpen && (
                   <div className="px-2 pb-2 space-y-1">
@@ -943,22 +943,22 @@ export default function Chat() {
   return (
     <>
     <div className="max-w-2xl mx-auto w-full flex flex-col flex-1 min-h-0">
-      <div className="flex items-center justify-between mb-4 shrink-0">
-        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">AI Chat</h1><HelpButton section="chat" /></span>
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-4 shrink-0">
+        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">AI Chat</h1><HelpButton section="chat" /></span>
         <div className="flex items-center gap-2">
           <button
             onClick={newChat}
-            className="btn-ghost text-xs px-3 py-1.5"
+            className="btn-secondary px-3 py-1.5"
             title="Start a new conversation"
           >
-            + New Chat
+            <Plus className="w-4 h-4" strokeWidth={1.75} /> New Chat
           </button>
           <button
             onClick={openHistory}
-            className="btn-ghost text-xs px-3 py-1.5"
+            className="btn-ghost px-3 py-1.5"
             title="Browse saved chats"
           >
-            🗂 Chats
+            <MessagesSquare className="w-4 h-4" strokeWidth={1.75} /> Chats
           </button>
         </div>
       </div>
@@ -968,19 +968,19 @@ export default function Chat() {
         {messages.map((m, i) => (
           <div key={i} className={`chat-fade-in flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {m.role === 'assistant' && (
-              <div className="w-7 h-7 rounded-full bg-orange-500 flex items-center justify-center text-white text-xs font-bold shrink-0 mr-2 mt-1">
+              <div className="w-7 h-7 rounded-full bg-orange-500 flex items-center justify-center text-on-accent text-xs font-bold shrink-0 mr-2 mt-1">
                 L
               </div>
             )}
             <div className="max-w-[85%]">
               {m._proactive && (
-                <p className="text-[10px] text-orange-400 font-semibold mb-1 ml-1 uppercase tracking-wide">Proactive</p>
+                <p className="text-[10px] text-orange-500 font-semibold mb-1 ml-1 uppercase tracking-[0.14em]">Proactive</p>
               )}
               <div
                 className={`px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap ${
                   m.role === 'user'
-                    ? 'bg-orange-500 text-white rounded-br-sm'
-                    : 'card rounded-bl-sm text-charcoal-900 dark:text-gray-100'
+                    ? 'bg-orange-500/10 text-fg rounded-br-md'
+                    : 'card rounded-bl-md text-fg'
                 }`}
               >
                 {m.role === 'assistant' ? <Markdown text={m.content} /> : m.content}
@@ -1035,8 +1035,8 @@ export default function Chat() {
         ))}
         {loading && (
           <div className="chat-fade-in flex justify-start">
-            <div className="w-7 h-7 rounded-full bg-orange-500 flex items-center justify-center text-white text-xs font-bold shrink-0 mr-2 mt-1">L</div>
-            <div className="card px-4 py-2.5 rounded-bl-sm">
+            <div className="w-7 h-7 rounded-full bg-orange-500 flex items-center justify-center text-on-accent text-xs font-bold shrink-0 mr-2 mt-1">L</div>
+            <div className="card px-4 py-2.5 rounded-2xl rounded-bl-md">
               <span className="chat-thinking text-sm font-medium">Thinking…</span>
             </div>
           </div>
@@ -1050,7 +1050,7 @@ export default function Chat() {
           at all (attempt 8) — relies entirely on Safari's native focus-scroll
           plus index.html's interactive-widget=resizes-content. */}
       <div className="shrink-0 pt-2">
-        <div className="border border-charcoal-200 dark:border-charcoal-700 rounded-2xl bg-white dark:bg-charcoal-900 p-2 space-y-1.5">
+        <div className="card p-2 space-y-1.5">
           {/* Toolbar strip */}
           <div className="flex items-center gap-2">
             {/* Mode drawer — fixed width so the row never reflows between modes */}
@@ -1058,22 +1058,22 @@ export default function Chat() {
               <button
                 type="button"
                 onClick={() => setShowModeDrawer(o => !o)}
-                className="btn-ghost text-xs px-2 py-1 flex items-center justify-between gap-1 w-[112px]"
+                className="btn-ghost text-xs px-2 py-1 justify-between gap-1 w-[112px]"
                 title="Switch chat mode"
               >
                 <span>{chatMode === 'approve' ? '✓ Approve' : chatMode === 'plan' ? '📋 Plan' : chatMode === 'auto' ? '⚡ Auto' : '🔍 Research'}</span>
-                <span className="text-[10px] opacity-60">▾</span>
+                <ChevronDown className="w-3 h-3 opacity-60" strokeWidth={2} />
               </button>
               {showModeDrawer && (
-                <div className="absolute bottom-full mb-1 left-0 w-72 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-700 rounded-xl shadow-lg z-50 overflow-hidden">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-charcoal-100 dark:border-charcoal-800">
-                    <span className="text-xs font-semibold text-charcoal-500 dark:text-charcoal-400 uppercase tracking-wide">Mode</span>
+                <div className="absolute bottom-full mb-1 left-0 w-72 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-xl shadow-lg z-50 overflow-hidden">
+                  <div className="flex items-center justify-between px-3 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
+                    <span className="section-label">Mode</span>
                     <button
                       onClick={() => setShowModeDrawer(false)}
-                      className="text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 text-sm leading-none"
+                      className="text-charcoal-400 hover:text-fg rounded p-0.5 -mr-0.5 transition-colors"
                       aria-label="Close"
                     >
-                      ✕
+                      <X className="w-4 h-4" strokeWidth={1.75} />
                     </button>
                   </div>
                   <div className="p-3 space-y-3">
@@ -1095,7 +1095,7 @@ export default function Chat() {
                           </p>
                           <p className="text-xs text-charcoal-400 dark:text-charcoal-500">{m.desc}</p>
                         </div>
-                        <span className={`shrink-0 text-orange-500 ${chatMode === m.id ? '' : 'invisible'}`}>✓</span>
+                        <Check className={`w-4 h-4 shrink-0 text-orange-500 ${chatMode === m.id ? '' : 'invisible'}`} strokeWidth={2} />
                       </button>
                     ))}
                   </div>
@@ -1127,21 +1127,21 @@ export default function Chat() {
                 type="button"
                 onClick={() => setShowMemoryPopup(o => !o)}
                 title="Memory"
-                className="text-xs px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors btn-ghost"
+                className="btn-ghost text-xs px-2.5 py-1 gap-1"
               >
                 <span>🧠 Memory</span>
-                <span className="text-[10px] opacity-60">▾</span>
+                <ChevronDown className="w-3 h-3 opacity-60" strokeWidth={2} />
               </button>
               {showMemoryPopup && (
-                <div className="absolute bottom-full mb-1 right-0 w-72 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-700 rounded-xl shadow-lg z-50 overflow-hidden">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-charcoal-100 dark:border-charcoal-800">
-                    <span className="text-xs font-semibold text-charcoal-500 dark:text-charcoal-400 uppercase tracking-wide">Memory</span>
+                <div className="absolute bottom-full mb-1 right-0 w-72 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-xl shadow-lg z-50 overflow-hidden">
+                  <div className="flex items-center justify-between px-3 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
+                    <span className="section-label">Memory</span>
                     <button
                       onClick={() => setShowMemoryPopup(false)}
-                      className="text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 text-sm leading-none"
+                      className="text-charcoal-400 hover:text-fg rounded p-0.5 -mr-0.5 transition-colors"
                       aria-label="Close"
                     >
-                      ✕
+                      <X className="w-4 h-4" strokeWidth={1.75} />
                     </button>
                   </div>
                   <div className="p-3 space-y-3">
@@ -1154,7 +1154,7 @@ export default function Chat() {
                         <p className="text-sm font-medium group-hover:text-orange-500 transition-colors">⏳ Short-term memory</p>
                         <p className="text-xs text-charcoal-400 dark:text-charcoal-500">Recent context the AI keeps handy</p>
                       </div>
-                      <span className="text-charcoal-300 dark:text-charcoal-600 shrink-0">→</span>
+                      <ChevronRight className="w-4 h-4 text-charcoal-300 dark:text-charcoal-600 shrink-0" strokeWidth={1.75} />
                     </button>
                     <button
                       type="button"
@@ -1165,7 +1165,7 @@ export default function Chat() {
                         <p className="text-sm font-medium group-hover:text-orange-500 transition-colors">📚 Long-term memory</p>
                         <p className="text-xs text-charcoal-400 dark:text-charcoal-500">Durable facts and preferences</p>
                       </div>
-                      <span className="text-charcoal-300 dark:text-charcoal-600 shrink-0">→</span>
+                      <ChevronRight className="w-4 h-4 text-charcoal-300 dark:text-charcoal-600 shrink-0" strokeWidth={1.75} />
                     </button>
                   </div>
                 </div>
@@ -1190,9 +1190,9 @@ export default function Chat() {
               type="submit"
               disabled={loading || !input.trim()}
               aria-label="Send message"
-              className="btn-primary px-4 py-2 disabled:opacity-50 shrink-0"
+              className="btn-primary px-3 py-2 shrink-0"
             >
-              →
+              <ArrowUp className="w-5 h-5" strokeWidth={2} />
             </button>
           </form>
         </div>
@@ -1209,17 +1209,17 @@ export default function Chat() {
       {showHistory && (
         <div className="fixed inset-0 z-50 flex">
           <div className="flex-1 bg-black/40" onClick={() => setShowHistory(false)} />
-          <div ref={historyCardRef} className="w-80 md:w-96 h-full bg-white dark:bg-charcoal-900 border-l border-charcoal-200 dark:border-charcoal-700 flex flex-col shadow-xl">
+          <div ref={historyCardRef} className="w-80 max-w-[85vw] md:w-96 h-full bg-white dark:bg-charcoal-900 border-l border-charcoal-200 dark:border-charcoal-800 flex flex-col shadow-xl">
 
             {/* Drawer header */}
-            <div className="flex items-center justify-between px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
-              <h3 className="text-sm font-semibold">Chats</h3>
+            <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
+              <h3 className="section-label">Chats</h3>
               <button
                 onClick={() => setShowHistory(false)}
                 aria-label="Close"
-                className="text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 text-lg leading-none"
+                className="btn-icon -mr-2"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -1232,7 +1232,7 @@ export default function Chat() {
               ) : sessions.length === 0 ? (
                 <p className="text-sm text-charcoal-400 dark:text-charcoal-500 text-center py-10">No chats yet.</p>
               ) : (
-                <div className="divide-y divide-charcoal-100 dark:divide-charcoal-800">
+                <div className="divide-y divide-charcoal-200 dark:divide-charcoal-800">
                   {sessions.map(session => (
                     <div
                       key={session.chat_id}
@@ -1256,7 +1256,7 @@ export default function Chat() {
                           <span className="w-2 h-2 shrink-0" />
                         )}
                         <span className="min-w-0 flex-1">
-                          <p className={`text-sm truncate ${session.unread ? 'font-semibold text-charcoal-900 dark:text-white' : 'font-medium text-charcoal-800 dark:text-charcoal-100'}`}>
+                          <p className={`text-sm truncate ${session.unread ? 'font-semibold text-fg' : 'font-medium text-charcoal-700 dark:text-charcoal-200'}`}>
                             {session.title || fmtFilename(session.filename)}
                           </p>
                           <p className="text-xs text-charcoal-400 dark:text-charcoal-500 mt-0.5 truncate">
@@ -1268,13 +1268,11 @@ export default function Chat() {
                       </button>
                       <button
                         onClick={e => deleteSession(session, e)}
-                        className="shrink-0 opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-charcoal-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all"
+                        className="shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-lg text-charcoal-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all"
                         title="Delete chat"
                         aria-label="Delete chat"
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-                        </svg>
+                        <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                       </button>
                     </div>
                   ))}

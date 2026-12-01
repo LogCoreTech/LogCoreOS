@@ -130,7 +130,7 @@ export default function RecurrencePicker({ value, onChange, dueDate }) {
               title={WEEKDAY_LABELS[code]}
               className={`flex-1 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 (rule.weekdays || []).includes(code)
-                  ? 'bg-orange-500 text-white'
+                  ? 'bg-orange-500 text-on-accent'
                   : 'bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300'
               }`}
             >
@@ -158,7 +158,7 @@ export default function RecurrencePicker({ value, onChange, dueDate }) {
               onClick={() => setMonthMode('day')}
               className={`flex-1 py-1 rounded-md font-medium transition-colors ${
                 monthMode === 'day'
-                  ? 'bg-orange-500 text-white'
+                  ? 'bg-orange-500 text-on-accent'
                   : 'bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300'
               }`}
             >
@@ -169,7 +169,7 @@ export default function RecurrencePicker({ value, onChange, dueDate }) {
               onClick={() => setMonthMode('week')}
               className={`flex-1 py-1 rounded-md font-medium transition-colors ${
                 monthMode === 'week'
-                  ? 'bg-orange-500 text-white'
+                  ? 'bg-orange-500 text-on-accent'
                   : 'bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300'
               }`}
             >

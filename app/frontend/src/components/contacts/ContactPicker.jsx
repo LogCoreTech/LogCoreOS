@@ -101,7 +101,7 @@ export default function ContactPicker({ value, onChange, label, placeholder, poo
         maxLength={120}
       />
       {open && (matches.length > 0 || (q && !exact)) && (
-        <div className="absolute z-50 left-0 right-0 mt-1 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-700 rounded-lg shadow-lg overflow-hidden">
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-lg shadow-lg overflow-hidden">
           {matches.map(c => (
             <button key={c.id} type="button" onClick={() => pick(c)}
               className="w-full text-left px-3 py-2 text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800">
@@ -111,7 +111,7 @@ export default function ContactPicker({ value, onChange, label, placeholder, poo
           ))}
           {q && !exact && (
             <button type="button" onClick={createNew} disabled={creating}
-              className="w-full text-left px-3 py-2 text-sm text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-900/20 border-t border-charcoal-100 dark:border-charcoal-800">
+              className="w-full text-left px-3 py-2 text-sm text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-900/20 border-t border-charcoal-200 dark:border-charcoal-800">
               {creating ? 'Creating…' : `＋ Create contact “${text.trim()}”`}
             </button>
           )}

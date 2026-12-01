@@ -20,15 +20,15 @@ export default function DashboardHero({ subject, templateLabel }) {
           textSize="text-2xl"
         />
       ) : (
-        <span className="w-12 h-12 rounded-full bg-orange-500 text-white flex items-center justify-center text-xl shrink-0">
+        <span className="w-12 h-12 rounded-full bg-orange-500 text-on-accent flex items-center justify-center text-xl shrink-0">
           {subject.icon || '📦'}
         </span>
       )}
       <div className="min-w-0">
         {templateLabel && (
-          <p className="text-xs font-semibold uppercase tracking-wide text-orange-500">{templateLabel}</p>
+          <p className="section-label !text-orange-500">{templateLabel}</p>
         )}
-        <h3 className="font-semibold text-lg truncate">{subject.name}</h3>
+        <h3 className="font-semibold text-lg text-fg truncate">{subject.name}</h3>
       </div>
     </div>
   )

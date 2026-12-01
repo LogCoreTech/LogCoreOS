@@ -268,7 +268,7 @@ export default function UserDetail() {
       <SettingsPageHeader title={target.name} backTo="/settings/admin/users" backLabel="Users & Roles" />
 
       <div className="card p-5 flex items-center gap-3">
-        <div className="w-10 h-10 rounded-full bg-orange-500 text-white flex items-center justify-center text-sm font-semibold shrink-0">
+        <div className="w-10 h-10 rounded-full bg-orange-500 text-on-accent flex items-center justify-center text-sm font-semibold shrink-0">
           {initials(target.name)}
         </div>
         <div className="min-w-0 flex-1">
@@ -293,7 +293,7 @@ export default function UserDetail() {
             value={role}
             disabled={isSelf}
             onChange={e => setRole(e.target.value)}
-            className="input text-sm flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="input text-sm flex-1 min-w-0 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <option value="admin">Admin (manages accounts and settings)</option>
             <option value="member">Standard</option>
@@ -302,7 +302,7 @@ export default function UserDetail() {
           <button
             onClick={saveRole}
             disabled={isSelf || role === target.role || roleSaving}
-            className="btn-primary text-sm px-3 py-1.5 disabled:opacity-30"
+            className="btn-primary shrink-0 disabled:opacity-30"
           >
             {roleSaving ? '…' : 'Save'}
           </button>
@@ -322,10 +322,10 @@ export default function UserDetail() {
               screen, tasks, calendar and family items. Fine-tune it for this account below.
             </p>
             <div className="flex items-center gap-2">
-              <select value={featureRole} onChange={e => setFeatureRole(e.target.value)} className="input text-sm flex-1">
+              <select value={featureRole} onChange={e => setFeatureRole(e.target.value)} className="input text-sm flex-1 min-w-0">
                 {Object.keys(roleDefaults).map(r => <option key={r} value={r}>{roleLabels[r] || r}</option>)}
               </select>
-              <button onClick={saveFeatureRole} disabled={featureRole === (roleDefaults[target.feature_role] ? target.feature_role : 'member') || fRoleSaving} className="btn-primary text-sm px-3 py-1.5 disabled:opacity-30">
+              <button onClick={saveFeatureRole} disabled={featureRole === (roleDefaults[target.feature_role] ? target.feature_role : 'member') || fRoleSaving} className="btn-primary shrink-0 disabled:opacity-30">
                 {fRoleSaving ? '…' : 'Save'}
               </button>
             </div>
@@ -345,13 +345,13 @@ export default function UserDetail() {
                   <label key={mod.id} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800 cursor-pointer">
                     <input type="checkbox" checked={on} onChange={() => toggleModule(mod.id)} className="accent-orange-500 w-4 h-4" />
                     <span className="text-sm leading-none">{mod.icon}</span>
-                    <span className="text-sm flex-1">{mod.label}</span>
+                    <span className="text-sm flex-1 min-w-0 truncate">{mod.label}</span>
                     {changed && <span className="text-xs text-orange-600 dark:text-orange-400">{on ? 'added' : 'removed'}</span>}
                   </label>
                 )
               })}
             </div>
-            <button onClick={saveModules} disabled={moduleSaving} className="btn-primary text-sm px-3 py-1.5 w-full">
+            <button onClick={saveModules} disabled={moduleSaving} className="btn-primary w-full">
               {moduleSaving ? '…' : 'Save module access'}
             </button>
           </div>
@@ -378,33 +378,33 @@ export default function UserDetail() {
         {bankRow?.last_error && <p className="text-xs text-red-500 mb-2">{bankRow.last_error}</p>}
 
         {showTokenInput ? (
-          <div className="flex gap-2 mb-2">
-            <input className="input flex-1" placeholder="Paste SimpleFIN setup token" value={tokenInput} onChange={e => setTokenInput(e.target.value)} autoFocus />
-            <button onClick={bankClaim} disabled={bankBusy || !tokenInput.trim()} className="btn-primary shrink-0 text-sm">
+          <div className="flex gap-2 flex-wrap mb-2">
+            <input className="input flex-1 min-w-[10rem]" placeholder="Paste SimpleFIN setup token" value={tokenInput} onChange={e => setTokenInput(e.target.value)} autoFocus />
+            <button onClick={bankClaim} disabled={bankBusy || !tokenInput.trim()} className="btn-primary shrink-0">
               {bankBusy ? '…' : 'Connect'}
             </button>
-            <button onClick={() => { setShowTokenInput(false); setTokenInput('') }} className="btn-ghost shrink-0 text-sm">Cancel</button>
+            <button onClick={() => { setShowTokenInput(false); setTokenInput('') }} className="btn-ghost shrink-0">Cancel</button>
           </div>
         ) : (
           <div className="flex gap-1.5 flex-wrap">
-            <button onClick={() => setShowTokenInput(true)} className="btn-ghost text-xs">
+            <button onClick={() => setShowTokenInput(true)} className="pill">
               {bankRow?.connected ? 'Replace token' : '＋ Connect'}
             </button>
             {bankRow?.connected && (
               <>
-                <button onClick={bankSync} disabled={bankBusy} className="btn-ghost text-xs">{bankBusy ? 'Syncing…' : 'Sync now'}</button>
-                <button onClick={bankReveal} disabled={bankBusy} className="btn-ghost text-xs">Reveal</button>
-                <button onClick={bankDisconnect} disabled={bankBusy} className="btn-ghost text-xs text-red-500">Disconnect</button>
+                <button onClick={bankSync} disabled={bankBusy} className="pill disabled:opacity-50">{bankBusy ? 'Syncing…' : 'Sync now'}</button>
+                <button onClick={bankReveal} disabled={bankBusy} className="pill disabled:opacity-50">Reveal</button>
+                <button onClick={bankDisconnect} disabled={bankBusy} className="pill text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-50">Disconnect</button>
               </>
             )}
           </div>
         )}
 
         {revealed && (
-          <div className="text-xs bg-charcoal-100 dark:bg-charcoal-800 rounded p-2 break-all mt-2">
+          <div className="text-xs bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-2 break-all mt-2">
             <p className="text-charcoal-500 dark:text-charcoal-400 mb-1">Access URL (treat like a password — read-only bank data):</p>
             <p className="font-mono">{revealed}</p>
-            <button onClick={() => setRevealed(null)} className="text-orange-500 mt-1">Hide</button>
+            <button onClick={() => setRevealed(null)} className="text-orange-600 dark:text-orange-400 font-medium hover:underline mt-1">Hide</button>
           </div>
         )}
       </div>
@@ -422,7 +422,7 @@ export default function UserDetail() {
               Temporary password (shown once — copy it now):
             </p>
             <p className="font-mono select-all break-all">{tempPassword}</p>
-            <button onClick={() => setTempPassword(null)} className="text-orange-500 mt-2 text-sm">
+            <button onClick={() => setTempPassword(null)} className="btn-secondary mt-2">
               Done
             </button>
           </div>
@@ -431,7 +431,7 @@ export default function UserDetail() {
             onClick={resetPassword}
             disabled={resetting || isSelf}
             title={isSelf ? 'Use Settings → Account to change your own password' : ''}
-            className="btn-ghost text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+            className="btn-secondary disabled:opacity-30 disabled:cursor-not-allowed"
           >
             {resetting ? 'Resetting…' : 'Reset Password'}
           </button>
@@ -449,7 +449,7 @@ export default function UserDetail() {
         <button
           onClick={resetTotp}
           disabled={resettingTotp || !target.totp_enabled}
-          className="btn-ghost text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+          className="btn-secondary disabled:opacity-30 disabled:cursor-not-allowed"
         >
           {resettingTotp ? 'Resetting…' : 'Reset 2FA'}
         </button>
@@ -457,7 +457,7 @@ export default function UserDetail() {
 
       {/* Delete */}
       <div className="card p-5">
-        <h2 className="font-semibold mb-1 text-red-500">Danger Zone</h2>
+        <h2 className="font-semibold mb-1 text-red-600 dark:text-red-400">Danger Zone</h2>
         <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
           Permanently delete this user and their Brain folder. This cannot be undone.
         </p>
@@ -465,13 +465,12 @@ export default function UserDetail() {
           onClick={goToDelete}
           disabled={isSelf}
           title={isSelf ? 'Cannot delete your own account' : ''}
-          className="text-sm text-red-500 hover:text-red-600 font-medium disabled:opacity-30 disabled:cursor-not-allowed"
+          className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-30 disabled:cursor-not-allowed"
         >
           Delete User
         </button>
       </div>
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
 
       {confirmState && (
         <ConfirmDialog

@@ -24,7 +24,7 @@ export default function BulkActionBar({ count, onCancel, actions }) {
       disabled={action.busy}
       className={
         action.variant === 'danger'
-          ? 'btn-ghost text-sm text-red-500 hover:text-red-600'
+          ? 'btn-ghost text-sm text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300'
           : 'btn-ghost text-sm'
       }
     >
@@ -37,11 +37,11 @@ export default function BulkActionBar({ count, onCancel, actions }) {
       {createPortal(
         <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white dark:bg-charcoal-950 border-t border-charcoal-200 dark:border-charcoal-800 pb-[env(safe-area-inset-bottom)]">
           <div className="flex items-center justify-between gap-2 px-4 py-3">
-            <button type="button" onClick={onCancel} className="px-4 py-3 text-sm text-charcoal-500 dark:text-charcoal-400">
+            <button type="button" onClick={onCancel} className="btn-ghost min-h-[44px]">
               Cancel
             </button>
-            <span className="text-sm font-medium">{count} selected</span>
-            <div className="flex gap-1">{buttons}</div>
+            <span className="text-sm font-medium min-w-0 truncate">{count} selected</span>
+            <div className="flex gap-1 shrink-0">{buttons}</div>
           </div>
         </div>,
         document.body

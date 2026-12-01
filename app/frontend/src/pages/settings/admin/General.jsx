@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { RotateCw, X } from 'lucide-react'
 import { admin as adminApi, update as updateApi } from '../../../lib/api'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
 import ConfirmDialog from '../../../components/ConfirmDialog'
@@ -61,7 +62,7 @@ function RequireTotpSection() {
             className={`flex items-start gap-3 p-2.5 rounded-lg border cursor-pointer transition-colors ${
               policy === opt.value
                 ? 'border-orange-500 bg-orange-500/5'
-                : 'border-charcoal-200 dark:border-charcoal-700'
+                : 'border-charcoal-200 dark:border-charcoal-800'
             } ${saving ? 'opacity-50 pointer-events-none' : ''}`}
           >
             <input
@@ -132,7 +133,7 @@ function SessionLengthSection() {
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
-        <button onClick={save} disabled={saving} className="btn-primary px-4 disabled:opacity-50">
+        <button onClick={save} disabled={saving} className="btn-primary px-4">
           {saving ? '…' : 'Save'}
         </button>
       </div>
@@ -227,7 +228,7 @@ function UpdateSection() {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h2 className="font-semibold">Updates</h2>
         {status?.update_available && !isWorking && (
-          <span className="text-xs px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 font-medium">
+          <span className="badge bg-orange-500/10 text-orange-600 dark:text-orange-400">
             Update available
           </span>
         )}
@@ -245,9 +246,9 @@ function UpdateSection() {
               <span className="text-charcoal-500 dark:text-charcoal-400">Installed</span>
               <span className="font-mono">{status.current_version}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-3">
               <span className="text-charcoal-500 dark:text-charcoal-400">Latest</span>
-              <span className="font-mono">
+              <span className="font-mono min-w-0 truncate">
                 {status.latest_version
                   ? <a href={status.release_url} target="_blank" rel="noreferrer" className="hover:text-orange-500 transition-colors">{status.latest_version}</a>
                   : (status.check_error ? 'unavailable' : '—')}
@@ -270,7 +271,7 @@ function UpdateSection() {
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 py-1 border-t border-charcoal-100 dark:border-charcoal-800">
+          <div className="flex items-center justify-between gap-3 py-1 border-t border-charcoal-200 dark:border-charcoal-800">
             <div className="min-w-0">
               <p className="text-sm font-medium">Auto-update</p>
               <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
@@ -281,7 +282,7 @@ function UpdateSection() {
               onClick={toggleAutoUpdate}
               disabled={togglingAuto}
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-                status.auto_update_enabled ? 'bg-orange-500' : 'bg-charcoal-300 dark:bg-charcoal-600'
+                status.auto_update_enabled ? 'bg-orange-500' : 'bg-charcoal-300 dark:bg-charcoal-700'
               }`}
             >
               <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
@@ -339,7 +340,7 @@ function UpdateSection() {
               <button
                 onClick={applyUpdate}
                 disabled={applying || !status.daemon_active}
-                className="btn-primary text-sm flex-1 disabled:opacity-50"
+                className="btn-primary flex-1"
                 title={!status.daemon_active ? 'Daemon not running' : ''}
               >
                 {applying ? 'Queuing…' : 'Apply Update'}
@@ -347,7 +348,7 @@ function UpdateSection() {
             )}
             <button
               onClick={() => { setShowLog(v => !v); if (!showLog) loadLog() }}
-              className="btn-ghost text-sm"
+              className="btn-secondary"
             >
               {showLog ? 'Hide Log' : 'View Log'}
             </button>
@@ -358,11 +359,11 @@ function UpdateSection() {
                 setRefreshing(false)
               }}
               disabled={refreshing}
-              className="text-sm text-charcoal-500 hover:text-orange-500 transition-colors disabled:opacity-50 px-2"
+              className="btn-icon disabled:opacity-50"
               title="Check for updates now (bypasses the cache)"
               aria-label="Check for updates now"
             >
-              {refreshing ? '…' : '↺'}
+              <RotateCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
             </button>
           </div>
 
@@ -440,10 +441,12 @@ function ResyncModal({ onClose, onQueued, flash, currentVersion, latestVersion }
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card max-w-lg" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold">Fix Update Divergence</h2>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-600">✕</button>
+      <div ref={cardRef} className="modal-card max-w-lg px-5 pt-3 md:pt-5" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="font-display text-lg font-semibold min-w-0">Fix Update Divergence</h2>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 shrink-0">
+            <X className="w-4 h-4" strokeWidth={1.75} />
+          </button>
         </div>
 
         <div className="space-y-3 text-sm">
@@ -490,7 +493,7 @@ function ResyncModal({ onClose, onQueued, flash, currentVersion, latestVersion }
           <button
             onClick={runFix}
             disabled={running}
-            className="btn-primary text-sm w-full disabled:opacity-50"
+            className="btn-primary w-full"
           >
             {running ? 'Queuing…' : 'Fix Automatically'}
           </button>
@@ -512,7 +515,6 @@ export default function General() {
       <SessionLengthSection />
       <UpdateSection />
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

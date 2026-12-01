@@ -22,8 +22,9 @@ import useScrollLock from '../lib/useScrollLock'
 // Real bug reported 2026-09-05: this is overwhelmingly opened from WITHIN an
 // already-open edit modal (a Delete button, or #9's "Discard changes?"
 // prompt), and every one of those outer modals is `.modal-card`, which
-// applies `.card`'s `backdrop-blur-sm` — `backdrop-filter` on an ancestor
-// creates a new containing block for `position: fixed` descendants (the
+// applied `.card`'s `backdrop-blur-sm` (gone since the 2026-11-30 overhaul;
+// the portal stays, since any filtered or transformed ancestor does the
+// same) — `backdrop-filter` on an ancestor creates a new containing block for `position: fixed` descendants (the
 // same documented nested-modal-clipping bug class as assetDisplay.jsx's
 // ImageLightbox and GoalModal's own Portal), so this dialog's own "fixed"
 // overlay was resolving against the OUTER modal's scrolled box instead of
@@ -65,13 +66,13 @@ export default function ConfirmDialog({
     <div className="modal-overlay" onClick={onCancel}>
       <div
         ref={cardRef}
-        className="modal-card max-w-sm"
+        className="modal-card max-w-sm px-5 pt-3 md:pt-5"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={e => e.stopPropagation()}
       >
-        <h2 id={titleId} className="font-semibold mb-2">
+        <h2 id={titleId} className="font-display text-lg font-semibold mb-2">
           {title}
         </h2>
         {message && (
@@ -95,10 +96,10 @@ export default function ConfirmDialog({
           </div>
         )}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 flex-wrap">
           <button
             onClick={onCancel}
-            className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-100 dark:hover:bg-charcoal-800"
+            className="btn-ghost min-h-[44px]"
           >
             {cancelLabel}
           </button>
@@ -106,8 +107,10 @@ export default function ConfirmDialog({
             ref={confirmBtnRef}
             onClick={onConfirm}
             disabled={!typedMatches}
-            className={`min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-40 disabled:cursor-not-allowed ${
-              danger ? 'bg-red-500 hover:bg-red-600' : 'bg-orange-500 hover:bg-orange-600'
+            className={`min-h-[44px] disabled:opacity-40 ${
+              danger
+                ? 'inline-flex items-center justify-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-4 py-2 rounded-[calc(var(--card-radius)*0.75)] transition-colors disabled:cursor-not-allowed'
+                : 'btn-primary'
             }`}
           >
             {confirmLabel}

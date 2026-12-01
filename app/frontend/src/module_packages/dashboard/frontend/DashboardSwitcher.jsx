@@ -2,6 +2,7 @@ import { useMemo, useState, useRef } from 'react'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
+import { ChevronDown, ChevronRight, Plus, X } from 'lucide-react'
 
 // Groups by the dashboard's own template (the "folder" the owner asked for —
 // makes browsing manageable with a large number of per-client/per-asset
@@ -47,31 +48,31 @@ export default function DashboardSwitcher({ items, activeId, onSelect, onCreateN
     return (
       <button
         onClick={() => onSelect(d.id)}
-        className={`w-full text-left flex items-center gap-2 p-2 rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-800 ${d.id === activeId ? 'bg-orange-50 dark:bg-orange-900/20' : ''}`}
+        className={`w-full text-left flex items-center gap-2 p-2 rounded-[calc(var(--card-radius)*0.75)] transition-colors ${d.id === activeId ? 'bg-orange-500/10 text-fg font-medium' : 'hover:bg-charcoal-100 dark:hover:bg-charcoal-800'}`}
       >
         <span>{d.icon}</span>
         <span className="text-sm truncate flex-1">{d.name}</span>
-        {d._owner && <span className="text-xs text-charcoal-400 shrink-0">{d._owner}</span>}
+        {d._owner && <span className="text-xs text-charcoal-500 dark:text-charcoal-400 shrink-0">{d._owner}</span>}
       </button>
     )
   }
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card max-w-md" onClick={e => e.stopPropagation()}>
+      <div ref={cardRef} className="modal-card px-5 pt-5 max-w-md" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-semibold">Your dashboards</h2>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-600">✕</button>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
         <input
-          className="input w-full mb-3"
+          className="input mb-3"
           placeholder="Search dashboards…"
           value={query}
           onChange={e => setQuery(e.target.value)}
           autoFocus
         />
         <div className="space-y-1 max-h-[50vh] overflow-y-auto mb-3">
-          {filtered.length === 0 && <p className="text-sm text-charcoal-400 py-2">No dashboards found.</p>}
+          {filtered.length === 0 && <p className="text-sm text-charcoal-500 dark:text-charcoal-400 py-2">No dashboards found.</p>}
 
           {grouped ? (
             <>
@@ -79,12 +80,14 @@ export default function DashboardSwitcher({ items, activeId, onSelect, onCreateN
                 <div key={g.label}>
                   <button
                     onClick={() => setCollapsed(c => ({ ...c, [g.label]: !c[g.label] }))}
-                    className="w-full flex items-center gap-1.5 px-1 py-1 text-xs font-semibold uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400"
+                    className="section-label w-full flex items-center gap-1.5 px-1 pt-2 pb-1 hover:text-fg transition-colors"
                   >
-                    <span className="w-3 shrink-0">{collapsed[g.label] ? '▸' : '▾'}</span>
+                    {collapsed[g.label]
+                      ? <ChevronRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+                      : <ChevronDown className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden />}
                     <span className="normal-case">{g.icon}</span>
                     <span className="truncate">{g.label}</span>
-                    <span className="font-normal normal-case text-charcoal-400">({g.items.length})</span>
+                    <span className="font-normal normal-case tracking-normal">({g.items.length})</span>
                   </button>
                   {!collapsed[g.label] && g.items.map(d => <Row key={d.id} d={d} />)}
                 </div>
@@ -92,7 +95,7 @@ export default function DashboardSwitcher({ items, activeId, onSelect, onCreateN
               {grouped.other.length > 0 && (
                 <div>
                   {grouped.templated.length > 0 && (
-                    <p className="px-1 py-1 text-xs font-semibold uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">Other</p>
+                    <p className="section-label px-1 pt-2 pb-1">Other</p>
                   )}
                   {grouped.other.map(d => <Row key={d.id} d={d} />)}
                 </div>
@@ -103,8 +106,11 @@ export default function DashboardSwitcher({ items, activeId, onSelect, onCreateN
           )}
         </div>
         <div className="flex gap-2">
-          <button className="btn-primary flex-1" onClick={onCreateNew}>+ New Dashboard</button>
-          <button className="btn-ghost text-sm" onClick={onManageTemplates}>Templates</button>
+          <button className="btn-primary flex-1" onClick={onCreateNew}>
+            <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />
+            New Dashboard
+          </button>
+          <button className="btn-ghost" onClick={onManageTemplates}>Templates</button>
         </div>
       </div>
     </div>

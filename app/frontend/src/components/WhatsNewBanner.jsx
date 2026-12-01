@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Sparkles, X } from 'lucide-react'
 import { help as helpApi } from '../lib/api'
 import { BRAND } from '../lib/brand'
 
@@ -23,19 +24,19 @@ export default function WhatsNewBanner() {
 
   return (
     <div className="shrink-0 bg-orange-500/10 border-b border-orange-500/20 px-4 py-2 flex items-center gap-3 text-sm">
-      <span className="shrink-0" aria-hidden>🎉</span>
+      <Sparkles className="w-4 h-4 shrink-0 text-orange-500" strokeWidth={1.75} aria-hidden="true" />
       <Link
         to="/help#whats-new"
-        className="flex-1 min-w-0 truncate text-orange-700 dark:text-orange-300 hover:underline"
+        className="flex-1 min-w-0 truncate text-orange-600 dark:text-orange-400 hover:underline"
       >
         {BRAND.shortName} updated to v{info.version} — see what&apos;s new
       </Link>
       <button
         onClick={dismiss}
         aria-label="Dismiss"
-        className="shrink-0 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200"
+        className="btn-icon w-8 h-8 shrink-0 -mr-2"
       >
-        ✕
+        <X className="w-4 h-4" strokeWidth={1.75} />
       </button>
     </div>
   )

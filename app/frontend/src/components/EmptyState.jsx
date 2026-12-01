@@ -10,7 +10,7 @@ export default function EmptyState({ icon, title, description, ctaLabel, onCta }
           {icon}
         </p>
       )}
-      <p className="font-medium text-charcoal-700 dark:text-charcoal-200">{title}</p>
+      <p className="font-medium text-fg">{title}</p>
       {description && <p className="text-sm mt-1">{description}</p>}
       {ctaLabel && onCta && (
         <button type="button" onClick={onCta} className="btn-primary mt-4">

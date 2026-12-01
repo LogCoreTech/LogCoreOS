@@ -30,7 +30,7 @@ export const ACTION_MODULE_BY_KIND = {
 // alone would render 'default' as a blank/invisible square in a picker,
 // indistinguishable from "nothing selected."
 export const BUTTON_COLORS = [
-  { id: 'default', label: 'Default', classes: 'hover:bg-orange-100 dark:hover:bg-orange-900/30', swatch: 'bg-white dark:bg-charcoal-800 border-dashed' },
+  { id: 'default', label: 'Default', classes: 'hover:bg-orange-500/15', swatch: 'bg-white dark:bg-charcoal-900 border-dashed' },
   { id: 'blue', label: 'Blue', classes: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-900/50', swatch: 'bg-blue-500' },
   { id: 'green', label: 'Green', classes: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 hover:bg-green-200 dark:hover:bg-green-900/50', swatch: 'bg-green-500' },
   { id: 'red', label: 'Red', classes: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/50', swatch: 'bg-red-500' },

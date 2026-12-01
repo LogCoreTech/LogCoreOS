@@ -13,6 +13,7 @@ import ContactFieldPicker from './ContactFieldPicker'
 import useEscapeToClose from '../../lib/useEscapeToClose'
 import useFocusTrap from '../../lib/useFocusTrap'
 import useScrollLock from '../../lib/useScrollLock'
+import { Plus, X } from 'lucide-react'
 
 const CATEGORY_LABELS = {
   live_aggregate: 'Live data',
@@ -88,14 +89,14 @@ function renderField(f, config, setConfig, templateMode = false, subjectType = n
       return (
         <div>
           <label className="block text-sm font-medium mb-1">{label}</label>
-          <input type="date" className="input w-full" value={val || ''} onChange={e => set(e.target.value)} />
+          <input type="date" className="input" value={val || ''} onChange={e => set(e.target.value)} />
         </div>
       )
     case 'select':
       return (
         <div>
           <label className="block text-sm font-medium mb-1">{label}</label>
-          <select className="input w-full" value={val || f.options[0].value} onChange={e => set(e.target.value)}>
+          <select className="input" value={val || f.options[0].value} onChange={e => set(e.target.value)}>
             {f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
@@ -104,7 +105,7 @@ function renderField(f, config, setConfig, templateMode = false, subjectType = n
       return (
         <div>
           <label className="block text-sm font-medium mb-1">{label}</label>
-          <textarea className="input w-full" rows={4} value={val || ''} onChange={e => set(e.target.value)} />
+          <textarea className="input" rows={4} value={val || ''} onChange={e => set(e.target.value)} />
         </div>
       )
     case 'boolean':
@@ -121,7 +122,7 @@ function renderField(f, config, setConfig, templateMode = false, subjectType = n
       return (
         <div>
           <label className="block text-sm font-medium mb-1">{label}</label>
-          <input className="input w-full" value={val || ''} onChange={e => set(e.target.value)} />
+          <input className="input" value={val || ''} onChange={e => set(e.target.value)} />
         </div>
       )
   }
@@ -159,7 +160,7 @@ function ColorSwatchPicker({ value, onChange }) {
         🎨
       </button>
       {open && (
-        <div className="absolute z-50 right-0 mt-1 p-1.5 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-700 rounded-lg shadow-lg flex gap-1">
+        <div className="absolute z-50 right-0 mt-1 p-1.5 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-[var(--card-radius)] shadow-lg flex gap-1">
           {BUTTON_COLORS.map(c => (
             <button
               key={c.id}
@@ -206,7 +207,7 @@ function ActionsEditor({ config, setConfig, recordKind }) {
       <label className="block text-sm font-medium mb-1">Buttons on this block</label>
       <div className="space-y-2 mt-1">
         {actions.map((a, i) => (
-          <div key={i} className="flex items-center gap-1.5 border border-charcoal-200 dark:border-charcoal-700 rounded-lg p-2">
+          <div key={i} className="card flex flex-wrap items-center gap-1.5 p-2">
             <select
               value={a.kind}
               onChange={e => update(i, e.target.value === 'status' ? { kind: 'status', preset: presets[0]?.value } : { kind: 'nav', preset: undefined })}
@@ -225,16 +226,16 @@ function ActionsEditor({ config, setConfig, recordKind }) {
               value={a.label || ''}
               onChange={e => update(i, { label: e.target.value })}
               placeholder="Button label (optional)"
-              className="input !py-1 flex-1 text-xs min-w-0"
+              className="input !py-1 flex-1 text-xs min-w-[8rem]"
             />
             <ColorSwatchPicker value={a.color} onChange={color => update(i, { color })} />
-            <button type="button" onClick={() => remove(i)} aria-label="Remove" className="text-red-400 hover:text-red-500 px-0.5 shrink-0">✕</button>
+            <button type="button" onClick={() => remove(i)} aria-label="Remove" className="btn-icon w-8 h-8 shrink-0 hover:!text-red-500"><X className="w-4 h-4" strokeWidth={1.75} /></button>
           </div>
         ))}
-        <div className="flex gap-2">
-          <button type="button" onClick={() => add('nav')} className="btn-ghost text-xs px-2 py-1">＋ Open button</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => add('nav')} className="pill"><Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />Open button</button>
           {presets.length > 0 && (
-            <button type="button" onClick={() => add('status')} className="btn-ghost text-xs px-2 py-1">＋ Status button</button>
+            <button type="button" onClick={() => add('status')} className="pill"><Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />Status button</button>
           )}
         </div>
       </div>
@@ -294,17 +295,17 @@ export default function BlockPicker({ editingBlock = null, onAdd, onSave, onClos
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card max-w-lg" onClick={e => e.stopPropagation()}>
+      <div ref={cardRef} className="modal-card px-5 pt-5 max-w-lg" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-semibold">{isEditing ? 'Edit block config' : 'Add block'}</h2>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-600">✕</button>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         {!selected ? (
           <div className="space-y-4">
             {catalog !== null && catalog.length > 0 && (
               <input
-                className="input w-full"
+                className="input"
                 placeholder="Search blocks…"
                 value={query}
                 onChange={e => setQuery(e.target.value)}
@@ -312,19 +313,19 @@ export default function BlockPicker({ editingBlock = null, onAdd, onSave, onClos
               />
             )}
             <div className="space-y-4 max-h-[55vh] overflow-y-auto">
-            {catalog === null && <p className="text-sm text-charcoal-400">Loading…</p>}
+            {catalog === null && <p className="text-sm text-charcoal-500 dark:text-charcoal-400">Loading…</p>}
             {catalog !== null && Object.keys(grouped).length === 0 && (
-              <p className="text-sm text-charcoal-400">No blocks match &quot;{query}&quot;.</p>
+              <p className="text-sm text-charcoal-500 dark:text-charcoal-400">No blocks match &quot;{query}&quot;.</p>
             )}
             {Object.entries(grouped).map(([cat, items]) => (
               <div key={cat}>
-                <h3 className="text-xs uppercase tracking-wide text-charcoal-400 mb-2">{CATEGORY_LABELS[cat] || cat}</h3>
-                <div className="grid grid-cols-2 gap-2">
+                <h3 className="section-label mb-2">{CATEGORY_LABELS[cat] || cat}</h3>
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
                   {items.map(c => (
                     <button
                       key={c.type}
                       onClick={() => pick(c.type)}
-                      className="text-left p-2 rounded-lg border border-charcoal-200 dark:border-charcoal-700 hover:border-orange-400 flex items-center gap-2"
+                      className="card text-left p-2 min-w-0 hover:border-orange-500 transition-colors flex items-center gap-2"
                     >
                       <span>{BLOCK_REGISTRY[c.type].icon}</span>
                       <span className="text-sm truncate">{BLOCK_REGISTRY[c.type].label}</span>
@@ -343,10 +344,10 @@ export default function BlockPicker({ editingBlock = null, onAdd, onSave, onClos
               <ActionsEditor config={config} setConfig={setConfig} recordKind={BLOCK_REGISTRY[selected].recordKind} />
             )}
             {fields.length === 0 && !BLOCK_REGISTRY[selected].recordKind && (
-              <p className="text-xs text-charcoal-400">No configuration needed — shows your own data.</p>
+              <p className="text-xs text-charcoal-500 dark:text-charcoal-400">No configuration needed — shows your own data.</p>
             )}
             <div className="flex justify-end gap-2 pt-2">
-              {!isEditing && <button className="btn-ghost" onClick={() => setSelected(null)}>Back</button>}
+              {!isEditing && <button className="btn-secondary" onClick={() => setSelected(null)}>Back</button>}
               <button className="btn-primary" onClick={submit}>{isEditing ? 'Save changes' : 'Add to dashboard'}</button>
             </div>
           </div>

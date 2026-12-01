@@ -46,7 +46,7 @@ export default function EmojiPicker({ value, onChange }) {
         />
       </div>
       {open && (
-        <div className="absolute z-50 right-0 mt-1 w-60 max-h-52 overflow-y-auto p-2 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-700 rounded-lg shadow-lg grid grid-cols-7 gap-1">
+        <div className="absolute z-50 right-0 mt-1 w-60 max-h-52 overflow-y-auto p-2 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-lg shadow-lg grid grid-cols-7 gap-1">
           <button
             type="button"
             onClick={() => { onChange(''); setOpen(false) }}

@@ -5,6 +5,7 @@ import ContactPicker from '../../../components/contacts/ContactPicker'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
+import { X } from 'lucide-react'
 
 /**
  * Blank dashboard, or one seeded from a template — replaces the old direct
@@ -68,39 +69,39 @@ export default function CreateDashboardModal({ pool = false, onCreated, onClose 
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card max-w-md" onClick={e => e.stopPropagation()}>
+      <div ref={cardRef} className="modal-card px-5 pt-5 max-w-md" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-semibold">New Dashboard</h2>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-600">✕</button>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         {step === 'choose' && (
           <div className="space-y-4">
             <button
               onClick={pickBlank}
-              className="w-full text-left p-3 rounded-lg border border-charcoal-200 dark:border-charcoal-700 hover:border-orange-400 flex items-center gap-2"
+              className="card w-full text-left p-3 hover:border-orange-500 transition-colors flex items-center gap-2"
             >
               <span className="text-lg">📄</span>
               <div>
                 <p className="text-sm font-medium">Start blank</p>
-                <p className="text-xs text-charcoal-400">Add and arrange blocks yourself</p>
+                <p className="text-xs text-charcoal-500 dark:text-charcoal-400">Add and arrange blocks yourself</p>
               </div>
             </button>
 
             {templates.length > 0 && (
               <div>
-                <p className="text-xs uppercase tracking-wide text-charcoal-400 mb-2">Or from a template</p>
+                <p className="section-label mb-2">Or from a template</p>
                 <div className="space-y-1.5 max-h-[40vh] overflow-y-auto">
                   {templates.map(t => (
                     <button
                       key={t.id}
                       onClick={() => pickTemplate(t)}
-                      className="w-full text-left p-2 rounded-lg border border-charcoal-200 dark:border-charcoal-700 hover:border-orange-400 flex items-center gap-2"
+                      className="card w-full text-left p-2 hover:border-orange-500 transition-colors flex items-center gap-2"
                     >
                       <span>{t.icon || '📊'}</span>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm truncate">{t.label}</p>
-                        <p className="text-[10px] text-charcoal-400">
+                        <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
                           {(t.blocks || []).length} block{(t.blocks || []).length !== 1 ? 's' : ''}
                           {t.subject_type ? ` · pick a ${t.subject_type}` : ''}
                         </p>
@@ -137,7 +138,7 @@ export default function CreateDashboardModal({ pool = false, onCreated, onClose 
 
             {error && <p className="text-sm text-red-500 dark:text-red-400">{error}</p>}
             <div className="flex gap-2 pt-1">
-              <button className="btn-ghost flex-1" onClick={() => setStep('choose')}>Back</button>
+              <button className="btn-secondary flex-1" onClick={() => setStep('choose')}>Back</button>
               <button className="btn-primary flex-1" onClick={create} disabled={!canCreate || creating}>
                 {creating ? 'Creating…' : 'Create'}
               </button>

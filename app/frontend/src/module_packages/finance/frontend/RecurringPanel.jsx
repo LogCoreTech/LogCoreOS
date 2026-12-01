@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { Pause, Pencil, Play, X } from 'lucide-react'
 import { finance as financeApi } from './api'
 import { fmtMoney, toCents, centsToInput, todayStr } from '../../../components/finance/money'
 import ConfirmDialog from '../../../components/ConfirmDialog'
@@ -126,11 +127,11 @@ export default function RecurringPanel({ book, canEdit }) {
     <div className="space-y-4">
       {/* Recurring bills */}
       <div className="card p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="section-label">
             Recurring bills & income
           </h2>
-          {canEdit && <button onClick={() => openForm(null)} className="btn-ghost text-xs">＋ Add</button>}
+          {canEdit && <button onClick={() => openForm(null)} className="pill">＋ Add</button>}
         </div>
 
         {items.length === 0 ? (
@@ -154,16 +155,16 @@ export default function RecurringPanel({ book, canEdit }) {
                       {item.last_paid ? ` · last paid ${item.last_paid}` : ''}
                     </p>
                   </div>
-                  <span className={`font-medium shrink-0 ${item.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
+                  <span className={`font-medium tabular-nums shrink-0 ${item.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
                     {fmtMoney(item.amount_cents, book.currency)}
                   </span>
                   {canEdit && (
                     <div className="flex shrink-0">
-                      <button onClick={() => toggleActive(item)} className="btn-ghost text-xs px-1.5" title={item.active ? 'Pause' : 'Resume'} aria-label={item.active ? 'Pause' : 'Resume'}>
-                        {item.active ? '⏸' : '▶'}
+                      <button onClick={() => toggleActive(item)} className="btn-icon w-8 h-8" title={item.active ? 'Pause' : 'Resume'} aria-label={item.active ? 'Pause' : 'Resume'}>
+                        {item.active ? <Pause className="w-4 h-4" strokeWidth={1.75} /> : <Play className="w-4 h-4" strokeWidth={1.75} />}
                       </button>
-                      <button onClick={() => openForm(item)} aria-label="Edit" className="btn-ghost text-xs px-1.5">✎</button>
-                      <button onClick={() => removeItem(item)} aria-label="Remove" className="btn-ghost text-xs px-1.5 text-red-500">×</button>
+                      <button onClick={() => openForm(item)} aria-label="Edit" className="btn-icon w-8 h-8"><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
+                      <button onClick={() => removeItem(item)} aria-label="Remove" className="btn-icon w-8 h-8 text-red-500 hover:text-red-600"><X className="w-4 h-4" strokeWidth={1.75} /></button>
                     </div>
                   )}
                 </div>
@@ -175,14 +176,14 @@ export default function RecurringPanel({ book, canEdit }) {
 
       {/* Planned one-offs */}
       <div className="card p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="section-label">
             Planned one-offs
           </h2>
           {canEdit && (
             <button
               onClick={() => setPlannedForm({ name: '', amount: '', kind: 'expense', date: today, account_id: accounts[0]?.id || '' })}
-              className="btn-ghost text-xs"
+              className="pill"
             >＋ Add</button>
           )}
         </div>
@@ -198,18 +199,18 @@ export default function RecurringPanel({ book, canEdit }) {
                   <button
                     onClick={() => togglePlannedDone(item)}
                     aria-label={item.done ? 'Mark as not done' : 'Mark as done'}
-                    className={`shrink-0 w-4 h-4 rounded border-2 text-white text-[10px] flex items-center justify-center ${
+                    className={`shrink-0 w-4 h-4 rounded border-2 text-on-accent text-[10px] flex items-center justify-center ${
                       item.done ? 'bg-orange-500 border-orange-500' : 'border-charcoal-300 dark:border-charcoal-600'
                     }`}
                   >{item.done && '✓'}</button>
                 )}
                 <span className={`flex-1 min-w-0 truncate ${item.done ? 'line-through' : ''}`}>{item.name}</span>
-                <span className="text-xs text-charcoal-500 dark:text-charcoal-400 shrink-0">{item.date}</span>
-                <span className={`font-medium shrink-0 ${item.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
+                <span className="text-xs text-charcoal-500 dark:text-charcoal-400 tabular-nums shrink-0">{item.date}</span>
+                <span className={`font-medium tabular-nums shrink-0 ${item.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
                   {fmtMoney(item.amount_cents, book.currency)}
                 </span>
                 {canEdit && (
-                  <button onClick={() => removePlanned(item)} aria-label="Remove" className="btn-ghost text-xs px-1.5 text-red-500 shrink-0">×</button>
+                  <button onClick={() => removePlanned(item)} aria-label="Remove" className="btn-icon w-8 h-8 text-red-500 hover:text-red-600 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
                 )}
               </div>
             ))}
@@ -222,8 +223,8 @@ export default function RecurringPanel({ book, canEdit }) {
       {/* Recurring form modal */}
       {form && (
         <div className="modal-overlay">
-          <div ref={formCardRef} className="modal-card max-w-md w-full p-5">
-            <h3 className="font-semibold mb-4">{form.id ? 'Edit recurring item' : 'New recurring item'}</h3>
+          <div ref={formCardRef} className="modal-card max-w-md p-5">
+            <h3 className="font-semibold text-lg mb-4">{form.id ? 'Edit recurring item' : 'New recurring item'}</h3>
             <form onSubmit={saveForm} className="space-y-3">
               <input className="input" placeholder="Name (Netflix, Rent, Paycheck…)" value={form.name}
                 onChange={e => setForm({ ...form, name: e.target.value })} maxLength={80} required autoFocus />
@@ -255,7 +256,7 @@ export default function RecurringPanel({ book, canEdit }) {
               </select>
               {error && <p className="text-sm text-red-500">{error}</p>}
               <div className="flex gap-2 pt-1">
-                <button type="button" onClick={() => setForm(null)} className="btn-ghost flex-1">Cancel</button>
+                <button type="button" onClick={() => setForm(null)} className="btn-secondary flex-1">Cancel</button>
                 <button type="submit" disabled={busy} className="btn-primary flex-1">{busy ? 'Saving…' : 'Save'}</button>
               </div>
             </form>
@@ -266,8 +267,8 @@ export default function RecurringPanel({ book, canEdit }) {
       {/* Planned form modal */}
       {plannedForm && (
         <div className="modal-overlay">
-          <div ref={plannedCardRef} className="modal-card max-w-md w-full p-5">
-            <h3 className="font-semibold mb-4">New planned item</h3>
+          <div ref={plannedCardRef} className="modal-card max-w-md p-5">
+            <h3 className="font-semibold text-lg mb-4">New planned item</h3>
             <form onSubmit={savePlanned} className="space-y-3">
               <input className="input" placeholder="Name (tax refund, car repair…)" value={plannedForm.name}
                 onChange={e => setPlannedForm({ ...plannedForm, name: e.target.value })} maxLength={80} required autoFocus />
@@ -288,7 +289,7 @@ export default function RecurringPanel({ book, canEdit }) {
               </div>
               {error && <p className="text-sm text-red-500">{error}</p>}
               <div className="flex gap-2 pt-1">
-                <button type="button" onClick={() => setPlannedForm(null)} className="btn-ghost flex-1">Cancel</button>
+                <button type="button" onClick={() => setPlannedForm(null)} className="btn-secondary flex-1">Cancel</button>
                 <button type="submit" disabled={busy} className="btn-primary flex-1">{busy ? 'Saving…' : 'Save'}</button>
               </div>
             </form>

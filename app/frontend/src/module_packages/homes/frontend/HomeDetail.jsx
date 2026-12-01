@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Pencil } from 'lucide-react'
 import { homes as homesApi } from './api'
 import HomeHero from './HomeHero'
 import TaggedItemRow from './TaggedItemRow'
@@ -135,7 +136,7 @@ function StatChip({ label, value }) {
   return (
     <div className="card px-3 py-2 flex-1 min-w-[110px]">
       <p className="text-xs text-charcoal-500 dark:text-charcoal-400">{label}</p>
-      <p className="text-sm font-semibold">{value}</p>
+      <p className="text-sm font-semibold tabular-nums">{value}</p>
     </div>
   )
 }
@@ -234,7 +235,7 @@ export default function HomeDetail({
         <button
           onClick={onConvertToPool}
           disabled={converting}
-          className="text-sm text-orange-500 hover:text-orange-600 font-medium"
+          className="pill"
         >
           {converting ? 'Sharing…' : `Share with ${poolLabel} →`}
         </button>
@@ -265,7 +266,7 @@ export default function HomeDetail({
         <StatChip label="Notes" value={loading ? '…' : noteCount} />
       </div>
 
-      <div role="tablist" aria-label="Home view" className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 overflow-x-auto">
+      <div role="tablist" aria-label="Home view" className="tabs">
         {TABS.map((t, i) => (
           <button
             key={t}
@@ -275,11 +276,7 @@ export default function HomeDetail({
             tabIndex={tab === t ? 0 : -1}
             onClick={() => setTab(t)}
             onKeyDown={e => handleTabListKeyDown(e, { tabs: TABS, activeIndex: i, onActivate: setTab, refs: tabRefs })}
-            className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-              tab === t
-                ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
-                : 'text-charcoal-500 dark:text-charcoal-400'
-            }`}
+            className={`tab ${tab === t ? 'tab-on' : ''}`}
           >
             {TAB_LABELS[t]}
           </button>
@@ -289,15 +286,15 @@ export default function HomeDetail({
       {tab === 'overview' && (
         <div className="space-y-4">
           <div className="card p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold">Details</h2>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="section-label">Details</h2>
               {canEdit && !editing && (
-                <button onClick={startEdit} className="text-sm text-orange-500 hover:text-orange-600">Edit</button>
+                <button onClick={startEdit} className="pill"><Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />Edit</button>
               )}
             </div>
 
             {!editing ? (
-              <div className="space-y-1 text-sm">
+              <div className="space-y-1 text-sm break-words">
                 <p><span className="text-charcoal-500 dark:text-charcoal-400">Tag:</span> <span className="font-mono">{home.tag}</span></p>
                 {home.address && <p><span className="text-charcoal-500 dark:text-charcoal-400">Address:</span> {home.address}</p>}
                 {isRent ? (
@@ -383,14 +380,14 @@ export default function HomeDetail({
                   <label className="block text-sm font-medium mb-1">Notes</label>
                   <textarea className="input w-full" rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button onClick={save} disabled={saving} className="btn-primary">{saving ? 'Saving…' : 'Save'}</button>
-                  <button onClick={() => setEditing(false)} className="btn-ghost">Cancel</button>
+                  <button onClick={() => setEditing(false)} className="btn-secondary">Cancel</button>
                   {onDeleteHome && (
                     <button
                       type="button"
                       onClick={onDeleteHome}
-                      className="ml-auto px-3 py-2 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                      className="btn-ghost ml-auto font-medium text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
                     >
                       Delete home
                     </button>
@@ -401,13 +398,13 @@ export default function HomeDetail({
           </div>
 
           <div>
-            <h2 className="font-semibold mb-2 text-sm text-charcoal-500 dark:text-charcoal-400">Recent activity</h2>
+            <h2 className="section-label mb-2">Recent activity</h2>
             {loading ? (
               <p className="text-sm text-charcoal-400">Loading…</p>
             ) : filtered.overview.length === 0 ? (
               <p className="text-sm text-charcoal-400">Nothing tagged with <span className="font-mono">{home.tag}</span> yet.</p>
             ) : (
-              <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
+              <div className="card">
                 {filtered.overview.map(item => <TaggedItemRow key={`${item._module}-${item.record_id}`} item={item} />)}
               </div>
             )}
@@ -445,7 +442,7 @@ export default function HomeDetail({
               <p className="text-sm">Nothing here yet. Tag a {tab === 'money' ? 'transaction' : tab.slice(0, -1)} with <span className="font-mono">{home.tag}</span> to see it here.</p>
             </div>
           ) : (
-            <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
+            <div className="card">
               {filtered[tab].map(item => <TaggedItemRow key={`${item._module}-${item.record_id}`} item={item} />)}
             </div>
           )}

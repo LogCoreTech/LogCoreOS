@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ArrowRight, Check, X } from 'lucide-react'
 import { help as helpApi } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { BRAND } from '../lib/brand'
@@ -53,9 +54,9 @@ export default function GettingStarted() {
   const completed = steps.filter(s => done.has(s.id)).length
 
   return (
-    <div className="card p-5 border border-orange-500/30">
+    <div className="card p-5">
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-semibold">👋 Welcome to {BRAND.shortName}</h2>
           <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-0.5">
             A few steps to get you started ({completed}/{steps.length}).
@@ -64,9 +65,9 @@ export default function GettingStarted() {
         <button
           onClick={dismiss}
           aria-label="Dismiss"
-          className="shrink-0 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 text-sm"
+          className="btn-icon shrink-0 -mr-2 -mt-2"
         >
-          ✕
+          <X className="w-4 h-4" strokeWidth={1.75} />
         </button>
       </div>
       <div className="mt-3 space-y-1">
@@ -78,22 +79,22 @@ export default function GettingStarted() {
               to={s.to}
               onClick={() => complete(s.id)}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
-                isDone ? 'text-charcoal-400' : 'hover:bg-orange-500/10'
+                isDone ? 'text-charcoal-400' : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-800/60'
               }`}
             >
               <span
                 className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 text-xs ${
                   isDone
-                    ? 'border-orange-500 bg-orange-500 text-white'
+                    ? 'border-orange-500 bg-orange-500 text-on-accent'
                     : 'border-charcoal-300 dark:border-charcoal-600'
                 }`}
               >
-                {isDone ? '✓' : ''}
+                {isDone && <Check className="w-3 h-3" strokeWidth={3} />}
               </span>
-              <span className={`flex-1 ${isDone ? 'line-through' : ''}`}>
+              <span className={`flex-1 min-w-0 ${isDone ? 'line-through' : ''}`}>
                 {s.icon} {s.label}
               </span>
-              {!isDone && <span className="text-charcoal-300 dark:text-charcoal-600" aria-hidden>→</span>}
+              {!isDone && <ArrowRight className="w-4 h-4 shrink-0 text-charcoal-400 dark:text-charcoal-500" strokeWidth={1.75} aria-hidden="true" />}
             </Link>
           )
         })}

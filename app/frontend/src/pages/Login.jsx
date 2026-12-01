@@ -81,30 +81,34 @@ export default function Login() {
 
   return (
     <>
-      <div className="relative min-h-screen flex items-center justify-center p-4 bg-charcoal-900 overflow-hidden">
-      {/* Fade the banner in once fully loaded so the large PNG never paints
-          top-to-bottom — the solid bg shows until the image is ready. */}
-      <img
-        src="/login-banner.PNG"
-        alt=""
-        aria-hidden="true"
-        onLoad={() => setBgLoaded(true)}
-        className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${bgLoaded ? 'opacity-100' : 'opacity-0'}`}
-      />
-      <div className="relative z-10 w-full max-w-sm">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <img src="/icon-192.png" alt={BRAND.shortName} className="h-20 w-20 mx-auto" />
-          <p className="text-white/70 text-sm mt-3">
+      <div className="h-full overflow-y-auto bg-page">
+      <div className="min-h-full flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-sm">
+        {/* Wordmark (Loqva's Modern look): the display serif on warm paper */}
+        <div className="text-center mb-6">
+          <h1 className="font-display text-4xl font-semibold tracking-tight text-fg">{BRAND.shortName}</h1>
+          <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-2">
             Your life, organized by what matters most.
           </p>
         </div>
 
-        <div className="card p-6">
+        <div className="card overflow-hidden">
+          {/* The brand banner as the card's hero strip. It fades in once fully
+              loaded so the large PNG never paints top-to-bottom; the navy
+              strip shows until the image is ready. */}
+          <div className="relative h-28 bg-charcoal-900" aria-hidden="true">
+            <img
+              src="/login-banner.PNG"
+              alt=""
+              onLoad={() => setBgLoaded(true)}
+              className={`absolute inset-0 w-full h-full object-cover object-[30%_50%] transition-opacity duration-700 ${bgLoaded ? 'opacity-100' : 'opacity-0'}`}
+            />
+          </div>
+          <div className="p-6">
           {mode === 'totp' ? (
             <form onSubmit={submitTotp} className="space-y-4">
               <div>
-                <h2 className="text-lg font-semibold text-center mb-1">Two-Factor Authentication</h2>
+                <h2 className="font-display text-xl font-semibold text-center mb-1">Two-Factor Authentication</h2>
                 <p className="text-sm text-center text-charcoal-500 dark:text-charcoal-400">
                   {useRecoveryCode
                     ? 'Enter one of your recovery codes.'
@@ -129,11 +133,11 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2 rounded-lg font-medium text-white bg-orange-500 hover:bg-orange-600 transition-colors disabled:opacity-60"
+                className="btn-primary w-full min-h-[44px]"
               >
                 {loading ? 'Verifying…' : 'Verify'}
               </button>
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between gap-3 flex-wrap text-xs">
                 <button
                   type="button"
                   onClick={() => { setUseRecoveryCode(v => !v); setTotpCode(''); setError('') }}
@@ -154,9 +158,9 @@ export default function Login() {
           <>
           {/* Tab toggle — skeleton while status loads, tabs when open, sign-in only when closed */}
           {registrationOpen === null ? (
-            <div className="h-9 bg-charcoal-100 dark:bg-charcoal-700 rounded-lg animate-pulse mb-6" />
+            <div className="h-9 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg animate-pulse mb-6" />
           ) : registrationOpen ? (
-            <div role="tablist" aria-label="Sign in or create account" className="flex bg-charcoal-100 dark:bg-charcoal-700 rounded-lg p-1 mb-6">
+            <div role="tablist" aria-label="Sign in or create account" className="flex bg-charcoal-100 dark:bg-charcoal-950 rounded-lg p-1 mb-6">
               {['login', 'register'].map((m, i, arr) => (
                 <button
                   key={m}
@@ -173,8 +177,8 @@ export default function Login() {
                   })}
                   className={`flex-1 py-1.5 rounded-md text-sm font-medium capitalize transition-colors ${
                     mode === m
-                      ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
-                      : 'text-charcoal-500 dark:text-charcoal-400'
+                      ? 'bg-white dark:bg-charcoal-800 text-fg border border-charcoal-200 dark:border-charcoal-700'
+                      : 'text-charcoal-500 dark:text-charcoal-400 border border-transparent hover:text-fg'
                   }`}
                 >
                   {m === 'login' ? 'Sign In' : 'Create Account'}
@@ -184,8 +188,8 @@ export default function Login() {
           ) : (
             // Registration closed — show sign-in only with a note
             <div className="mb-6">
-              <div className="bg-charcoal-100 dark:bg-charcoal-700 rounded-lg p-1 mb-3">
-                <div className="py-1.5 rounded-md text-sm font-medium text-center text-charcoal-900 dark:text-gray-100 bg-white dark:bg-charcoal-600 shadow-sm">
+              <div className="bg-charcoal-100 dark:bg-charcoal-950 rounded-lg p-1 mb-3">
+                <div className="py-1.5 rounded-md text-sm font-medium text-center text-fg bg-white dark:bg-charcoal-800 border border-charcoal-200 dark:border-charcoal-700">
                   Sign In
                 </div>
               </div>
@@ -255,12 +259,10 @@ export default function Login() {
 
             {error && <p className="text-red-500 text-sm">{error}</p>}
 
-            {/* Literal brand orange — independent of any user's accent so the login
-                page always looks the same regardless of who was last signed in. */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2 rounded-lg font-medium text-white bg-orange-500 hover:bg-orange-600 transition-colors disabled:opacity-60"
+              className="btn-primary w-full min-h-[44px]"
             >
               {loading ? 'Please wait…' : mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>
@@ -280,7 +282,9 @@ export default function Login() {
           </form>
           </>
           )}
+          </div>
         </div>
+      </div>
       </div>
       </div>
     </>

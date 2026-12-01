@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { X } from 'lucide-react'
 import { search as searchApi, tags as tagsApi } from '../lib/api'
 import { ALL_MODULES, QUICK_CREATE_ACTIONS } from '../lib/constants'
 import { deepLinkUrl, quickCreateUrl } from '../lib/deepLinks'
@@ -135,10 +136,12 @@ export default function GlobalSearch({ onClose }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card max-w-lg" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold">Search</h2>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-600">✕</button>
+      <div ref={cardRef} className="modal-card max-w-lg px-5 pt-3 md:pt-5" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="font-display text-lg font-semibold">Search</h2>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2">
+            <X className="w-4 h-4" strokeWidth={1.75} />
+          </button>
         </div>
         <input
           className="input w-full mb-2"
@@ -162,7 +165,7 @@ export default function GlobalSearch({ onClose }) {
               <p className="text-sm text-charcoal-400 py-2">Type to search, or filter by a tag above.</p>
               {quickActions.length > 0 && (
                 <div className="pb-2">
-                  <p className="px-1 py-1 text-xs font-semibold uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+                  <p className="section-label px-1 py-1">
                     Create new
                   </p>
                   <div className="flex flex-wrap gap-2 px-1">
@@ -171,7 +174,7 @@ export default function GlobalSearch({ onClose }) {
                         key={action.module}
                         type="button"
                         onClick={() => openQuickCreate(action.module)}
-                        className="px-3 py-1.5 rounded-lg border border-charcoal-200 dark:border-charcoal-700 text-xs hover:border-orange-500 hover:text-orange-500 transition-colors"
+                        className="pill"
                       >
                         + {action.label}
                       </button>
@@ -186,7 +189,7 @@ export default function GlobalSearch({ onClose }) {
           )}
           {grouped.map(g => (
             <div key={g.moduleId}>
-              <p className="flex items-center gap-1.5 px-1 py-1 text-xs font-semibold uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+              <p className="section-label flex items-center gap-1.5 px-1 py-1">
                 <span className="normal-case">{g.module?.icon}</span>
                 <span>{g.module?.label || g.moduleId}</span>
               </p>
@@ -195,9 +198,9 @@ export default function GlobalSearch({ onClose }) {
                   <button
                     key={`${r._module}-${r.record_id}`}
                     onClick={() => openResult(r)}
-                    className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-800"
+                    className="w-full min-w-0 text-left px-2 py-1.5 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800"
                   >
-                    <span className="text-sm flex items-center gap-1.5 truncate">
+                    <span className="text-sm block truncate">
                       {r.title}
                     </span>
                     {r.snippet && (

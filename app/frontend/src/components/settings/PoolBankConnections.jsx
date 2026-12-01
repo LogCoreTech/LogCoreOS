@@ -175,7 +175,7 @@ export default function PoolBankConnections({ pool, accountLabel }) {
         </ul>
       )}
 
-      <div className="border-t border-charcoal-100 dark:border-charcoal-800 pt-4 space-y-3">
+      <div className="border-t border-charcoal-200 dark:border-charcoal-800 pt-4 space-y-3">
         <div>
           <p className="text-sm font-medium">Connect a {accountLabel} account</p>
           <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
@@ -201,33 +201,33 @@ export default function PoolBankConnections({ pool, accountLabel }) {
             {status.last_error && <p className="text-xs text-red-500">{status.last_error}</p>}
 
             {showTokenInput ? (
-              <div className="flex gap-2">
-                <input className="input flex-1" placeholder="Paste SimpleFIN setup token" value={tokenInput} onChange={e => setTokenInput(e.target.value)} autoFocus />
-                <button onClick={poolClaim} disabled={busy || !tokenInput.trim()} className="btn-primary shrink-0 text-sm">
+              <div className="flex gap-2 flex-wrap">
+                <input className="input flex-1 min-w-[10rem]" placeholder="Paste SimpleFIN setup token" value={tokenInput} onChange={e => setTokenInput(e.target.value)} autoFocus />
+                <button onClick={poolClaim} disabled={busy || !tokenInput.trim()} className="btn-primary shrink-0">
                   {busy ? '…' : 'Connect'}
                 </button>
-                <button onClick={() => { setShowTokenInput(false); setTokenInput('') }} className="btn-ghost shrink-0 text-sm">Cancel</button>
+                <button onClick={() => { setShowTokenInput(false); setTokenInput('') }} className="btn-ghost shrink-0">Cancel</button>
               </div>
             ) : (
               <div className="flex gap-1.5 flex-wrap">
-                <button onClick={() => setShowTokenInput(true)} className="btn-ghost text-xs">
+                <button onClick={() => setShowTokenInput(true)} className="pill">
                   {status.connected ? 'Replace token' : '＋ Connect'}
                 </button>
                 {status.connected && (
                   <>
-                    <button onClick={poolSync} disabled={busy} className="btn-ghost text-xs">{busy ? 'Syncing…' : 'Sync now'}</button>
-                    <button onClick={poolReveal} disabled={busy} className="btn-ghost text-xs">Reveal</button>
-                    <button onClick={poolDisconnect} disabled={busy} className="btn-ghost text-xs text-red-500">Disconnect</button>
+                    <button onClick={poolSync} disabled={busy} className="pill disabled:opacity-50">{busy ? 'Syncing…' : 'Sync now'}</button>
+                    <button onClick={poolReveal} disabled={busy} className="pill disabled:opacity-50">Reveal</button>
+                    <button onClick={poolDisconnect} disabled={busy} className="pill text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-50">Disconnect</button>
                   </>
                 )}
               </div>
             )}
 
             {revealed && (
-              <div className="text-xs bg-charcoal-100 dark:bg-charcoal-800 rounded p-2 break-all">
+              <div className="text-xs bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-2 break-all">
                 <p className="text-charcoal-500 dark:text-charcoal-400 mb-1">Access URL (treat like a password — read-only bank data):</p>
                 <p className="font-mono">{revealed}</p>
-                <button onClick={() => setRevealed(null)} className="text-orange-500 mt-1">Hide</button>
+                <button onClick={() => setRevealed(null)} className="text-orange-600 dark:text-orange-400 font-medium hover:underline mt-1">Hide</button>
               </div>
             )}
 
@@ -242,13 +242,13 @@ export default function PoolBankConnections({ pool, accountLabel }) {
                     Point each bank account at one of this pool&apos;s book accounts. Unmapped accounts are ignored.
                   </p>
                   {bankAccounts.map(a => (
-                    <div key={a.id} className="flex items-center gap-2">
+                    <div key={a.id} className="flex items-center gap-2 flex-wrap">
                       <div className="flex-1 min-w-0">
                         <p className="text-sm truncate">{a.org ? `${a.org} — ` : ''}{a.name}</p>
                         <p className="text-xs text-charcoal-500 dark:text-charcoal-400">Bank balance {fmtMoney(a.balance_cents, a.currency)}</p>
                       </div>
                       <select
-                        className="input w-48 shrink-0 text-sm"
+                        className="input w-full sm:w-48 shrink-0 text-sm"
                         value={selections[a.id] || ''}
                         onChange={e => setSelections({ ...selections, [a.id]: e.target.value })}
                       >
@@ -260,7 +260,7 @@ export default function PoolBankConnections({ pool, accountLabel }) {
                   {targetOptions().length === 0 && (
                     <p className="text-xs text-red-500">This pool has no books with an account yet — create one on the Finance page first.</p>
                   )}
-                  <button onClick={saveMapping} disabled={busy} className="btn-primary text-xs px-3 py-1.5">
+                  <button onClick={saveMapping} disabled={busy} className="btn-primary">
                     {busy ? 'Saving…' : 'Save mapping'}
                   </button>
                 </div>

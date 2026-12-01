@@ -1,11 +1,12 @@
 import { BLOCK_REGISTRY, isConfigurable } from './blockRegistry'
 import LockedBlockPlaceholder from './LockedBlockPlaceholder'
+import { Pencil, X } from 'lucide-react'
 
 export default function BlockRenderer({ block, onRemove, onEdit, onAction, editing, locked = false }) {
   const meta = BLOCK_REGISTRY[block.type]
   if (!meta) {
     return (
-      <div className="card h-full p-3 flex items-center justify-center text-xs text-charcoal-400">
+      <div className="card h-full p-3 flex items-center justify-center text-xs text-charcoal-500 dark:text-charcoal-400">
         Unknown block type
       </div>
     )
@@ -23,24 +24,24 @@ export default function BlockRenderer({ block, onRemove, onEdit, onAction, editi
       <div className="h-full w-full relative flex items-center justify-center">
         {block.ok ? <Comp data={block.data} actions={block.config?.actions} onAction={onAction} /> : <LockedBlockPlaceholder reason={block.locked_reason} />}
         {editing && !locked && (
-          <span className="absolute -top-2 -right-2 flex items-center gap-1 bg-white dark:bg-charcoal-800 border border-charcoal-200 dark:border-charcoal-600 rounded-full px-1.5 py-0.5 shadow shrink-0">
+          <span className="absolute -top-2 -right-2 flex items-center gap-0.5 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-700 rounded-full p-0.5 shadow-sm shrink-0">
             {isConfigurable(block.type) && (
               <button
                 onClick={() => onEdit(block)}
-                className="text-charcoal-400 hover:text-orange-500 text-[10px] leading-none"
+                className="btn-icon w-6 h-6 hover:!text-orange-500"
                 title="Edit block config"
                 aria-label="Edit block config"
               >
-                ✎
+                <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
             )}
             <button
               onClick={() => onRemove(block.id)}
-              className="text-charcoal-400 hover:text-red-500 text-[10px] leading-none"
+              className="btn-icon w-6 h-6 hover:!text-red-500"
               title="Remove block"
               aria-label="Remove block"
             >
-              ✕
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
             </button>
           </span>
         )}
@@ -75,29 +76,29 @@ export default function BlockRenderer({ block, onRemove, onEdit, onAction, editi
   return (
     <div className={showCard ? 'card h-full p-3 overflow-hidden flex flex-col' : 'h-full p-2 overflow-hidden flex flex-col'}>
       {(editing || showHeader) && (
-        <div className={`flex items-center justify-between mb-2 shrink-0 ${isListShape ? 'pb-2 border-b border-charcoal-200 dark:border-charcoal-700' : ''}`}>
-          <span className="text-xs font-semibold uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400 truncate flex items-center gap-1">
-            <span>{meta.icon}</span>{meta.label}
+        <div className={`flex items-center justify-between mb-2 shrink-0 ${isListShape ? 'pb-2 border-b border-charcoal-200 dark:border-charcoal-800' : ''}`}>
+          <span className="section-label min-w-0 truncate flex items-center gap-1.5">
+            <span className="shrink-0">{meta.icon}</span><span className="truncate">{meta.label}</span>
           </span>
           {editing && !locked && (
-            <span className="flex items-center gap-2 shrink-0">
+            <span className="flex items-center gap-0.5 shrink-0 -my-1 -mr-1">
               {isConfigurable(block.type) && (
                 <button
                   onClick={() => onEdit(block)}
-                  className="text-charcoal-400 hover:text-orange-500 text-xs"
+                  className="btn-icon w-7 h-7 hover:!text-orange-500"
                   title="Edit block config"
                   aria-label="Edit block config"
                 >
-                  ✎
+                  <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
               )}
               <button
                 onClick={() => onRemove(block.id)}
-                className="text-charcoal-400 hover:text-red-500 text-xs"
+                className="btn-icon w-7 h-7 hover:!text-red-500"
                 title="Remove block"
                 aria-label="Remove block"
               >
-                ✕
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
             </span>
           )}

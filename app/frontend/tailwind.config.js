@@ -4,7 +4,9 @@ import { LAYER_DIR } from './layer.paths.js'
 export default {
   // The private layer's modules use Tailwind classes too (see layer.paths.js).
   content: ['./index.html', './src/**/*.{js,jsx}', `${LAYER_DIR}/**/*.{js,jsx}`],
-  darkMode: 'class',
+  // 'selector' = :where(.dark, .dark *): the dark part adds no weight, so a plain
+  // colour class on a shared piece (btn-ghost text-red-600) still wins in dark mode.
+  darkMode: 'selector',
   theme: {
     extend: {
       // Loqva's Modern look (UI overhaul, 2026-11-30): every neutral is a CSS

@@ -52,7 +52,7 @@ export default function BulkConvertContactsModal({ contacts, onClose, onDone }) 
   return (
     <div className="modal-overlay">
       <div ref={cardRef} className="modal-card max-w-md p-5">
-        <h2 className="font-semibold mb-1">Convert to {poolLabel}</h2>
+        <h2 className="font-semibold text-lg mb-1">Convert to {poolLabel}</h2>
         <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
           Everyone with access to {poolLabel} will be able to see whichever contacts you convert.
         </p>
@@ -63,7 +63,7 @@ export default function BulkConvertContactsModal({ contacts, onClose, onDone }) 
           </label>
           <span className="text-xs text-charcoal-400">{selected.size} selected</span>
         </div>
-        <div className="max-h-64 overflow-y-auto border border-charcoal-200 dark:border-charcoal-700 rounded-lg divide-y divide-charcoal-100 dark:divide-charcoal-800">
+        <div className="max-h-64 overflow-y-auto border border-charcoal-200 dark:border-charcoal-800 rounded-lg divide-y divide-charcoal-200 dark:divide-charcoal-800">
           {contacts.map(c => (
             <label key={c.id} className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-charcoal-50 dark:hover:bg-charcoal-800">
               <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
@@ -73,7 +73,7 @@ export default function BulkConvertContactsModal({ contacts, onClose, onDone }) 
         </div>
         {error && <p className="text-sm text-red-500 mt-2">{error}</p>}
         <div className="flex gap-2 pt-4">
-          <button type="button" onClick={onClose} className="btn-ghost flex-1">Cancel</button>
+          <button type="button" onClick={onClose} className="btn-secondary flex-1">Cancel</button>
           <button type="button" onClick={submit} disabled={busy || selected.size === 0} className="btn-primary flex-1">
             {busy ? 'Converting…' : `Convert ${selected.size}`}
           </button>

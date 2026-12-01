@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { CircleHelp } from 'lucide-react'
 
 // Small ⓘ affordance placed next to a page title. Deep-links to that module's
 // section in the Help guide (Help.jsx scrolls to the matching #id).
@@ -11,9 +12,9 @@ export default function HelpButton({ section, className = '' }) {
       to={`/help#${section}`}
       title="How to use this"
       aria-label="How to use this"
-      className={`inline-flex items-center justify-center w-11 h-11 rounded-full text-charcoal-400 hover:text-orange-500 hover:bg-orange-500/10 transition-colors ${className}`}
+      className={`btn-icon w-11 h-11 ${className}`}
     >
-      ⓘ
+      <CircleHelp className="w-4 h-4" strokeWidth={1.75} />
     </Link>
   )
 }

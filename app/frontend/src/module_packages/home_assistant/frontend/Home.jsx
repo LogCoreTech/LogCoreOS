@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import HelpButton from '../../../components/HelpButton'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import { home as homeApi } from './api'
+import { Play, Star } from 'lucide-react'
 
 const DOMAIN_TABS = [
   { id: 'all',       label: 'All' },
@@ -23,7 +24,7 @@ function friendlyName(entity) {
 
 function stateColor(state) {
   if (state === 'on') return 'text-orange-500 dark:text-orange-400'
-  if (state === 'off') return 'text-charcoal-400 dark:text-charcoal-500'
+  if (state === 'off') return 'text-charcoal-500 dark:text-charcoal-400'
   return 'text-charcoal-500 dark:text-charcoal-400'
 }
 
@@ -91,15 +92,15 @@ function EntityTile({ entity, isFav, onToggleFav, onCall }) {
       {/* Favourite star */}
       <button
         onClick={() => onToggleFav(entity.entity_id)}
-        className="absolute top-2 right-2 text-sm opacity-50 hover:opacity-100"
+        className={`btn-icon w-8 h-8 absolute top-1 right-1 ${isFav ? '!text-orange-500' : ''}`}
         title={isFav ? 'Remove from favourites' : 'Add to favourites'}
         aria-label={isFav ? 'Remove from favourites' : 'Add to favourites'}
       >
-        {isFav ? '★' : '☆'}
+        <Star className="w-4 h-4" strokeWidth={1.75} fill={isFav ? 'currentColor' : 'none'} />
       </button>
 
-      <p className="text-xs text-charcoal-400 dark:text-charcoal-500 uppercase tracking-wide pr-5">{domain}</p>
-      <p className="font-medium text-sm leading-tight pr-5">{friendlyName(entity)}</p>
+      <p className="section-label pr-7 truncate">{domain}</p>
+      <p className="font-medium text-sm text-fg leading-tight pr-7 break-words">{friendlyName(entity)}</p>
 
       {/* Light */}
       {domain === 'light' && (
@@ -128,7 +129,7 @@ function EntityTile({ entity, isFav, onToggleFav, onCall }) {
 
       {/* Binary sensor — read only */}
       {domain === 'binary_sensor' && (
-        <p className={`text-sm font-semibold ${localState === 'on' ? 'text-green-500' : 'text-charcoal-400 dark:text-charcoal-500'}`}>
+        <p className={`text-sm font-semibold ${localState === 'on' ? 'text-green-600 dark:text-green-500' : 'text-charcoal-500 dark:text-charcoal-400'}`}>
           {attrs.device_class ? (localState === 'on' ? 'detected' : 'clear') : localState}
         </p>
       )}
@@ -159,15 +160,15 @@ function EntityTile({ entity, isFav, onToggleFav, onCall }) {
       {/* Cover */}
       {domain === 'cover' && (
         <div className="flex gap-1">
-          <button onClick={() => coverAction('open_cover')}  className="btn-ghost text-xs flex-1">Open</button>
-          <button onClick={() => coverAction('stop_cover')}  className="btn-ghost text-xs flex-1">Stop</button>
-          <button onClick={() => coverAction('close_cover')} className="btn-ghost text-xs flex-1">Close</button>
+          <button onClick={() => coverAction('open_cover')}  className="btn-secondary text-xs flex-1 min-w-0 px-1 py-1.5">Open</button>
+          <button onClick={() => coverAction('stop_cover')}  className="btn-secondary text-xs flex-1 min-w-0 px-1 py-1.5">Stop</button>
+          <button onClick={() => coverAction('close_cover')} className="btn-secondary text-xs flex-1 min-w-0 px-1 py-1.5">Close</button>
         </div>
       )}
 
       {/* Lock */}
       {domain === 'lock' && (
-        <button onClick={lockToggle} className={`text-left text-sm font-semibold ${localState === 'locked' ? 'text-green-500' : 'text-red-500'}`}>
+        <button onClick={lockToggle} className={`text-left text-sm font-semibold ${localState === 'locked' ? 'text-green-600 dark:text-green-500' : 'text-red-500'}`}>
           {localState}
         </button>
       )}
@@ -197,13 +198,13 @@ function ScenesPanel({ scenes, onActivate }) {
   if (!scenes.length) return null
   return (
     <div>
-      <h3 className="text-sm font-semibold text-charcoal-500 dark:text-charcoal-400 mb-2 uppercase tracking-wide">Scenes</h3>
+      <h3 className="section-label mb-2">Scenes</h3>
       <div className="flex flex-wrap gap-2">
         {scenes.map(s => (
           <button
             key={s.entity_id}
             onClick={() => onActivate(s.entity_id)}
-            className="btn-ghost text-sm"
+            className="pill"
           >
             {friendlyName(s)}
           </button>
@@ -219,12 +220,15 @@ function AutomationsPanel({ automations, onTrigger }) {
   if (!automations.length) return null
   return (
     <div>
-      <h3 className="text-sm font-semibold text-charcoal-500 dark:text-charcoal-400 mb-2 uppercase tracking-wide">Automations</h3>
-      <div className="space-y-1">
+      <h3 className="section-label mb-2">Automations</h3>
+      <div className="card overflow-hidden">
         {automations.map(a => (
-          <div key={a.entity_id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-charcoal-50 dark:bg-charcoal-800">
-            <span className="text-sm">{friendlyName(a)}</span>
-            <button onClick={() => onTrigger(a.entity_id)} className="btn-ghost text-xs shrink-0">▶ Run</button>
+          <div key={a.entity_id} className="row justify-between">
+            <span className="text-sm min-w-0 break-words">{friendlyName(a)}</span>
+            <button onClick={() => onTrigger(a.entity_id)} className="pill shrink-0">
+              <Play className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden />
+              Run
+            </button>
           </div>
         ))}
       </div>
@@ -315,7 +319,7 @@ export default function Home() {
   if (loading) {
     return (
       <div className="max-w-2xl mx-auto p-4">
-        <p className="text-charcoal-400 dark:text-charcoal-500">Loading devices…</p>
+        <p className="text-charcoal-500 dark:text-charcoal-400">Loading devices…</p>
       </div>
     )
   }
@@ -323,10 +327,10 @@ export default function Home() {
   if (error) {
     return (
       <div className="max-w-2xl mx-auto p-4 space-y-3">
-        <h1 className="text-2xl font-bold">Home Assistant</h1>
+        <h1 className="page-title">Home Assistant</h1>
         <div className="card p-4">
           <p className="text-red-500 text-sm">{error}</p>
-          <p className="text-charcoal-400 dark:text-charcoal-500 text-sm mt-2">
+          <p className="text-charcoal-500 dark:text-charcoal-400 text-sm mt-2">
             Configure your Home Assistant URL and token in <strong>Admin → Hosting</strong>.
           </p>
         </div>
@@ -337,8 +341,8 @@ export default function Home() {
   if (!entities.length) {
     return (
       <div className="max-w-2xl mx-auto p-4 space-y-3">
-        <h1 className="text-2xl font-bold">Home Assistant</h1>
-        <div className="card p-4 text-center text-charcoal-400 dark:text-charcoal-500">
+        <h1 className="page-title">Home Assistant</h1>
+        <div className="card p-4 text-center text-charcoal-500 dark:text-charcoal-400">
           <p className="text-3xl mb-2">💡</p>
           <p>No devices found. Connect Home Assistant in <strong>Admin → Hosting</strong>.</p>
         </div>
@@ -348,7 +352,9 @@ export default function Home() {
 
   return (
     <div className="max-w-2xl mx-auto p-4 space-y-4">
-      <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Home Assistant</h1><HelpButton section="home-assistant" /></span>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">Home Assistant</h1><HelpButton section="home-assistant" /></span>
+      </div>
 
       {/* Toast */}
       {toast && (
@@ -359,16 +365,14 @@ export default function Home() {
       )}
 
       {/* Domain tabs */}
-      <div className="flex gap-1 overflow-x-auto pb-1">
+      <div className="tabs" role="tablist">
         {DOMAIN_TABS.map(t => (
           <button
             key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors
-              ${tab === t.id
-                ? 'bg-orange-500 text-white'
-                : 'bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-600 dark:text-charcoal-300 hover:bg-charcoal-200 dark:hover:bg-charcoal-700'
-              }`}
+            className={`tab${tab === t.id ? ' tab-on' : ''}`}
           >
             {t.label}
           </button>
@@ -389,7 +393,7 @@ export default function Home() {
           ))}
         </div>
       ) : (
-        <p className="text-charcoal-400 dark:text-charcoal-500 text-sm">No devices in this category.</p>
+        <p className="text-charcoal-500 dark:text-charcoal-400 text-sm">No devices in this category.</p>
       )}
 
       {/* Scenes */}
@@ -398,7 +402,6 @@ export default function Home() {
       {/* HA Automations */}
       <AutomationsPanel automations={haAutomations} onTrigger={handleTriggerAutomation} />
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

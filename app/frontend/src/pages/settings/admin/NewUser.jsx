@@ -54,7 +54,7 @@ export default function NewUser() {
       <SettingsPageHeader title="Add User" backTo="/settings/admin/users" backLabel="Users & Roles" />
 
       <form onSubmit={submitCreate} className="card p-5 space-y-3">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium mb-1">Full name</label>
             <input
@@ -97,7 +97,7 @@ export default function NewUser() {
           {selectedContact ? (
             <div className="input text-sm flex items-center justify-between gap-2">
               <span className="truncate min-w-0">🧑 {selectedContact.name}</span>
-              <button type="button" onClick={() => setSelectedContact(null)} className="text-charcoal-400 hover:text-red-500 text-xs shrink-0">Change</button>
+              <button type="button" onClick={() => setSelectedContact(null)} className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline shrink-0">Change</button>
             </div>
           ) : (
             <>
@@ -109,13 +109,13 @@ export default function NewUser() {
                 className="input text-sm"
               />
               {contactQuery.trim() && filteredContacts.length > 0 && (
-                <div className="mt-1 border border-charcoal-200 dark:border-charcoal-700 rounded-lg divide-y divide-charcoal-100 dark:divide-charcoal-800 max-h-40 overflow-y-auto">
+                <div className="mt-1 border border-charcoal-200 dark:border-charcoal-800 rounded-lg divide-y divide-charcoal-200 dark:divide-charcoal-800 max-h-40 overflow-y-auto">
                   {filteredContacts.map(c => (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => { setSelectedContact(c); setContactQuery('') }}
-                      className="w-full text-left px-3 py-1.5 text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800"
+                      className="w-full min-h-[40px] text-left px-3 py-2 text-sm hover:bg-charcoal-50 dark:hover:bg-charcoal-800"
                     >
                       🧑 {c.name}
                     </button>
@@ -157,12 +157,11 @@ export default function NewUser() {
 
         {error && <p className="text-sm text-red-500">{error}</p>}
 
-        <button type="submit" disabled={creating} className="btn-primary w-full text-sm">
+        <button type="submit" disabled={creating} className="btn-primary w-full">
           {creating ? 'Creating…' : 'Create User'}
         </button>
       </form>
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { X } from 'lucide-react'
 import { tasks as tasksApi } from '../module_packages/tasks/frontend/api'
 import { priorities as prioritiesApi, tags as tagsApi, get } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -239,9 +240,9 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
   return (
     <div className="modal-overlay">
       <div ref={cardRef} className="modal-card p-5 max-w-sm">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-semibold">{editing ? 'Edit Task' : 'Add Task'}</h2>
-          <button onClick={attemptClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <h2 className="font-semibold min-w-0 truncate">{editing ? 'Edit Task' : 'Add Task'}</h2>
+          <button onClick={attemptClose} aria-label="Close" className="btn-icon -my-2 -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         <form onSubmit={submit} className="space-y-4">
@@ -293,7 +294,7 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
                     onClick={() => set('type', t)}
                     className={`flex-1 py-1.5 rounded-md text-xs font-medium capitalize transition-colors ${
                       form.type === t
-                        ? 'bg-orange-500 text-white'
+                        ? 'bg-orange-500 text-on-accent'
                         : 'bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300'
                     }`}
                   >
@@ -381,11 +382,11 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
                     <button
                       type="button"
                       onClick={() => set('due_time', '')}
-                      className="text-charcoal-400 hover:text-red-500 transition-colors ml-0.5 text-sm"
+                      className="shrink-0 text-charcoal-400 hover:text-red-500 transition-colors ml-0.5"
                       title="Clear time"
                       aria-label="Clear time"
                     >
-                      ✕
+                      <X className="w-4 h-4" strokeWidth={1.75} />
                     </button>
                   )}
                 </div>
@@ -436,10 +437,10 @@ export default function TaskModal({ task, categories: propCategories, defaultTyp
 
           {error && <p className="text-red-500 text-sm">{error}</p>}
 
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1">
             {editing && onDelete && (
               <button type="button" onClick={handleDelete} disabled={loading}
-                className="px-3 py-2 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
+                className="btn-ghost text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20">
                 Delete
               </button>
             )}

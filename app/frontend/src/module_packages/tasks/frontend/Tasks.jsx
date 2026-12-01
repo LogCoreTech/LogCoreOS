@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ArrowUpDown, X } from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
 import EmptyState from '../../../components/EmptyState'
@@ -220,8 +221,8 @@ export default function Tasks() {
     <div className="w-full max-w-2xl mx-auto space-y-5 overflow-x-hidden">
       <PullToRefreshIndicator {...pull} />
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Tasks</h1><HelpButton section="tasks" /><TrashLink module="tasks" /></span>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">Tasks</h1><HelpButton section="tasks" /><TrashLink module="tasks" /></span>
         <div className="flex gap-2 shrink-0">
           <button
             onClick={() => (bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true))}
@@ -231,9 +232,10 @@ export default function Tasks() {
           </button>
           <button
             onClick={() => setShowReorder(true)}
+            aria-label="Reorder today"
             className="btn-ghost text-sm whitespace-nowrap"
           >
-            ⇅ <span className="hidden sm:inline">Reorder </span>Today
+            <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /><span className="hidden sm:inline">Reorder today</span>
           </button>
           <button onClick={() => { setEditTask(null); setShowModal(true) }} className="btn-primary whitespace-nowrap">
             + Add
@@ -257,7 +259,7 @@ export default function Tasks() {
             onClick={() => changeFilter(f)}
             className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
               filter === f
-                ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
                 : 'text-charcoal-500 dark:text-charcoal-400'
             }`}
           >
@@ -269,9 +271,10 @@ export default function Tasks() {
       {tagFilter && (
         <button
           onClick={() => setTagFilter(null)}
-          className="inline-flex items-center gap-1.5 bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 text-xs px-2.5 py-1 rounded-full"
+          aria-label={`Clear tag filter ${tagFilter}`}
+          className="pill pill-on max-w-full"
         >
-          Tag: {tagFilter} <span className="font-bold">✕</span>
+          <span className="truncate">Tag: {tagFilter}</span> <X className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </button>
       )}
 
@@ -285,7 +288,7 @@ export default function Tasks() {
               onClick={() => changeSortMode(m.id)}
               className={`flex-1 py-1 rounded-md text-xs font-medium transition-colors ${
                 sortMode === m.id
-                  ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                  ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
                   : 'text-charcoal-500 dark:text-charcoal-400'
               }`}
             >
@@ -340,8 +343,8 @@ export default function Tasks() {
 
       {/* Reorder Today modal */}
       {showReorder && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-end md:items-center justify-center p-4">
-          <div ref={reorderCardRef} className="card p-5 w-full max-w-sm">
+        <div className="modal-overlay">
+          <div ref={reorderCardRef} className="modal-card p-5 max-w-sm">
             <h3 className="font-semibold mb-1">Reorder Today&apos;s Priorities</h3>
             <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-4">
               Use the arrows or drag to change order for today only. Resets tomorrow.
@@ -357,11 +360,11 @@ export default function Tasks() {
                   className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${
                     dragIdx === i
                       ? 'border-orange-500 bg-orange-500/10'
-                      : 'border-charcoal-200 dark:border-charcoal-700 bg-white dark:bg-charcoal-800'
+                      : 'border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900'
                   }`}
                 >
                   <span className="text-charcoal-400 text-xs w-4 shrink-0">{i+1}</span>
-                  <span className="flex-1 text-sm">{cat}</span>
+                  <span className="flex-1 min-w-0 truncate text-sm">{cat}</span>
                   <div className="flex flex-col shrink-0">
                     <button
                       type="button"
@@ -400,8 +403,6 @@ export default function Tasks() {
         />
       )}
 
-      {/* Clears the fixed mobile footer nav so the last task is never hidden behind it */}
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }
@@ -425,7 +426,7 @@ function TaskCard({ task, catColor, today, onDone, onOpen, onTagClick, selectabl
       <button
         onClick={e => { e.stopPropagation(); onDone() }}
         aria-label={task.status === 'done' ? 'Mark as not done' : 'Mark as done'}
-        className={`mt-0.5 shrink-0 w-5 h-5 rounded transition-colors flex items-center justify-center text-white text-xs ${
+        className={`mt-0.5 shrink-0 w-5 h-5 rounded transition-colors flex items-center justify-center text-on-accent text-xs ${
           task.status === 'done'
             ? 'bg-orange-500 hover:bg-orange-400'
             : 'border-2 border-charcoal-300 dark:border-charcoal-600 hover:border-orange-500 hover:bg-orange-500'
@@ -463,7 +464,7 @@ function TaskCard({ task, catColor, today, onDone, onOpen, onTagClick, selectabl
               <span
                 key={t}
                 onClick={e => { e.stopPropagation(); onTagClick(t) }}
-                className="inline-flex items-center bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 text-[11px] px-1.5 py-0.5 rounded-full hover:bg-orange-200 dark:hover:bg-orange-900/70 cursor-pointer"
+                className="inline-flex items-center bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[11px] px-1.5 py-0.5 rounded-full hover:bg-orange-500/20 cursor-pointer"
               >
                 {t}
               </span>

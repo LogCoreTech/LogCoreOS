@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Plus, X } from 'lucide-react'
 import { admin as adminApi } from '../../../lib/api'
 import { useToast } from '../../../lib/toast'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
@@ -98,7 +99,7 @@ function ToolAccessPicker({ catalog, access, overrides, onChange }) {
   }
 
   return (
-    <div className="divide-y divide-charcoal-100 dark:divide-charcoal-800 border border-charcoal-200 dark:border-charcoal-700 rounded-lg">
+    <div className="divide-y divide-charcoal-200 dark:divide-charcoal-800 border border-charcoal-200 dark:border-charcoal-800 rounded-lg">
       {catalog.map(group => {
         const level = access[group.id] || 'none'
         const custom = group.tools.some(t => t.name in overrides)
@@ -123,7 +124,7 @@ function ToolAccessPicker({ catalog, access, overrides, onChange }) {
                 value={level}
                 onChange={e => setLevel(group.id, e.target.value)}
                 aria-label={`${group.label} access`}
-                className="input text-base w-36 shrink-0"
+                className="input text-base w-32 sm:w-36 shrink-0"
               >
                 {LEVELS.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
               </select>
@@ -188,8 +189,8 @@ function KeyRow({ k, catalog, onEdit, onRevoke }) {
       </div>
       {live && (
         <div className="flex flex-col gap-1 shrink-0">
-          <button onClick={() => onEdit(k)} className="btn-ghost text-sm">Edit tools</button>
-          <button onClick={() => onRevoke(k)} className="btn-ghost text-sm text-red-500">
+          <button onClick={() => onEdit(k)} className="btn-ghost">Edit tools</button>
+          <button onClick={() => onRevoke(k)} className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300">
             {k.status === 'pending' ? 'Cancel' : 'Revoke'}
           </button>
         </div>
@@ -369,8 +370,8 @@ export default function McpAccess() {
 
       {data?.requests?.length > 0 && (
         <div className="card">
-          <h2 className="font-semibold p-4 border-b border-charcoal-100 dark:border-charcoal-800">MCP requests</h2>
-          <div className="divide-y divide-charcoal-100 dark:divide-charcoal-800">
+          <h2 className="font-semibold p-4 border-b border-charcoal-200 dark:border-charcoal-800">MCP requests</h2>
+          <div className="divide-y divide-charcoal-200 dark:divide-charcoal-800">
             {data.requests.map(r => (
               <div key={r.id} className="p-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -379,8 +380,8 @@ export default function McpAccess() {
                   <p className="text-xs text-charcoal-400">asked {formatDate(r.created_at)}</p>
                 </div>
                 <div className="flex flex-col gap-1 shrink-0">
-                  <button onClick={() => openCreate(r.user_id)} disabled={!enabled} className="btn-primary text-sm">Set up</button>
-                  <button onClick={() => dismissRequest(r)} className="btn-ghost text-sm">Dismiss</button>
+                  <button onClick={() => openCreate(r.user_id)} disabled={!enabled} className="btn-secondary">Set up</button>
+                  <button onClick={() => dismissRequest(r)} className="btn-ghost">Dismiss</button>
                 </div>
               </div>
             ))}
@@ -389,13 +390,14 @@ export default function McpAccess() {
       )}
 
       <div className="card">
-        <div className="flex items-center justify-between p-4 border-b border-charcoal-100 dark:border-charcoal-800">
+        <div className="flex items-center justify-between gap-3 p-4 border-b border-charcoal-200 dark:border-charcoal-800">
           <h2 className="font-semibold">Keys</h2>
-          <button onClick={() => openCreate()} disabled={!enabled || !data} className="btn-primary text-sm">
-            + Set up
+          <button onClick={() => openCreate()} disabled={!enabled || !data} className="btn-primary shrink-0">
+            <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            Set up
           </button>
         </div>
-        <div className="divide-y divide-charcoal-100 dark:divide-charcoal-800">
+        <div className="divide-y divide-charcoal-200 dark:divide-charcoal-800">
           {!data ? (
             <p className="text-sm text-charcoal-400 p-4">Loading…</p>
           ) : keys.length === 0 ? (
@@ -408,12 +410,14 @@ export default function McpAccess() {
 
       {(modal === 'create' || modal === 'edit') && (
         <div className="modal-overlay">
-          <div ref={modalCardRef} className="modal-card p-5 max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold">
+          <div ref={modalCardRef} className="modal-card px-5 pt-3 md:pt-5 max-w-lg">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h2 className="font-display text-lg font-semibold min-w-0">
                 {modal === 'edit' ? `Edit “${editing?.name}”` : 'Set up MCP access'}
               </h2>
-              <button onClick={closeModal} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+              <button onClick={closeModal} aria-label="Close" className="btn-icon -mr-2 shrink-0">
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
             </div>
 
             <div className="space-y-4 mb-3">
@@ -521,7 +525,6 @@ export default function McpAccess() {
         />
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

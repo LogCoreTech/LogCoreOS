@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
 import { homes as homesApi } from './api'
 import HomeDetail from './HomeDetail'
 import HelpButton from '../../../components/HelpButton'
@@ -54,10 +55,10 @@ function NewHomeModal({ onClose, onCreated, canCreatePool, poolLabel }) {
   return (
     <Portal>
       <div className="modal-overlay" onClick={onClose}>
-        <div ref={cardRef} className="modal-card max-w-md" onClick={e => e.stopPropagation()}>
+        <div ref={cardRef} className="modal-card max-w-md p-5" onClick={e => e.stopPropagation()}>
           <div className="flex items-center justify-between gap-2 mb-4">
-            <h2 className="font-semibold">New Home</h2>
-            <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-600">✕</button>
+            <h2 className="font-semibold text-lg">New Home</h2>
+            <button onClick={onClose} aria-label="Close" className="btn-icon w-8 h-8 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
           </div>
           <form onSubmit={submit} className="space-y-3">
             {error && <p className="text-sm text-red-500 dark:text-red-400">{error}</p>}
@@ -88,7 +89,7 @@ function NewHomeModal({ onClose, onCreated, canCreatePool, poolLabel }) {
                     className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${
                       form.ownership_type === t
                         ? 'border-orange-500 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                        : 'border-charcoal-200 dark:border-charcoal-700 text-charcoal-600 dark:text-charcoal-300'
+                        : 'border-charcoal-200 dark:border-charcoal-800 text-charcoal-600 dark:text-charcoal-300'
                     }`}
                   >
                     {t === 'rent' ? '🔑 Rent' : '🏡 Own'}
@@ -116,7 +117,7 @@ function NewHomeModal({ onClose, onCreated, canCreatePool, poolLabel }) {
             <p className="text-xs text-charcoal-400">More details (lease dates, purchase price, linked contact) can be added after creation.</p>
             <div className="flex gap-2 pt-1">
               <button type="submit" disabled={saving || !form.name.trim()} className="btn-primary">{saving ? 'Creating…' : 'Create Home'}</button>
-              <button type="button" onClick={onClose} className="btn-ghost">Cancel</button>
+              <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
             </div>
           </form>
         </div>
@@ -217,8 +218,8 @@ export default function Homes() {
   return (
     <div className="w-full max-w-3xl mx-auto space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <span className="flex items-center gap-2">
-          <h1 className="text-2xl font-bold">Homes</h1>
+        <span className="flex items-center gap-2 min-w-0">
+          <h1 className="page-title">Homes</h1>
           <HelpButton section="homes" />
         </span>
         <button onClick={() => setShowCreate(true)} className="btn-primary">＋ New Home</button>
@@ -239,11 +240,7 @@ export default function Homes() {
               <button
                 key={h.id}
                 onClick={() => setSelectedId(h.id)}
-                className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
-                  selectedId === h.id
-                    ? 'border-orange-500 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                    : 'border-charcoal-200 dark:border-charcoal-700 text-charcoal-600 dark:text-charcoal-300'
-                }`}
+                className={`pill max-w-full ${selectedId === h.id ? 'pill-on' : ''}`}
               >
                 {h.icon || '🏘️'} {h.name}
                 {h._owner === 'household' && ' 🏠'}

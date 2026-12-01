@@ -32,8 +32,8 @@ const STATE_LABEL = {
 
 const STATE_BADGE = {
   not_installed: 'bg-charcoal-100 text-charcoal-600 dark:bg-charcoal-800 dark:text-charcoal-300',
-  pending_install: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
-  pending_uninstall: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
+  pending_install: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
+  pending_uninstall: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
   active: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400',
   always_active: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400',
   coming_soon: 'bg-charcoal-100 text-charcoal-500 dark:bg-charcoal-800 dark:text-charcoal-400',
@@ -185,14 +185,14 @@ export default function ModStore() {
       </p>
 
       {pendingRestart && (
-        <div className="card p-4 flex items-center justify-between gap-3 border-orange-300 dark:border-orange-700">
-          <p className="text-sm text-orange-700 dark:text-orange-300">
+        <div className="card p-4 flex items-center justify-between gap-3 flex-wrap border-orange-500/50">
+          <p className="text-sm text-orange-600 dark:text-orange-400 min-w-0">
             Changes are pending — restart to apply them.
           </p>
           <button
             onClick={() => doRestart(false)}
             disabled={restarting}
-            className="btn-primary text-xs shrink-0 disabled:opacity-50"
+            className="btn-primary shrink-0"
           >
             {restarting ? 'Restarting…' : 'Restart Now'}
           </button>
@@ -207,7 +207,7 @@ export default function ModStore() {
 
       {loading && catalog.length === 0 ? (
         <div className="space-y-2">
-          {[1, 2, 3].map(i => <div key={i} className="h-16 bg-charcoal-100 dark:bg-charcoal-800 rounded animate-pulse" />)}
+          {[1, 2, 3].map(i => <div key={i} className="h-16 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg animate-pulse" />)}
         </div>
       ) : catalog.length === 0 ? (
         <p className="text-sm text-charcoal-500 dark:text-charcoal-400">No modules in the catalog yet.</p>
@@ -264,7 +264,7 @@ export default function ModStore() {
                   <button
                     onClick={() => handleInstall(entry)}
                     disabled={busy}
-                    className="btn-ghost text-xs shrink-0 disabled:opacity-50"
+                    className="pill shrink-0 disabled:opacity-50"
                   >
                     {busy ? 'Installing…' : 'Install'}
                   </button>
@@ -273,7 +273,7 @@ export default function ModStore() {
                   <button
                     onClick={() => handleUninstall(entry)}
                     disabled={busy}
-                    className="btn-ghost text-xs shrink-0 disabled:opacity-50"
+                    className="pill shrink-0 disabled:opacity-50"
                   >
                     {busy ? 'Uninstalling…' : 'Uninstall'}
                   </button>
@@ -284,7 +284,6 @@ export default function ModStore() {
         </div>
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
 
       {confirmState && (
         <ConfirmDialog

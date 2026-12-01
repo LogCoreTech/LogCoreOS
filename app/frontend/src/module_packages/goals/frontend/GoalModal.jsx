@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ChevronDown, ChevronRight, Pencil, X } from 'lucide-react'
 import { goals as goalsApi } from './api'
 import { tags as tagsApi } from '../../../lib/api'
 import TaskModal from '../../../components/TaskModal'
@@ -276,10 +277,10 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
   return (
     <Portal>
       <div className="modal-overlay" onClick={attemptClose}>
-        <div ref={cardRef} className="modal-card p-5 max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div ref={cardRef} className="modal-card p-5 max-w-lg" onClick={e => e.stopPropagation()}>
           <div className="flex items-center justify-between gap-2 mb-4">
             <h2 className="font-semibold min-w-0 flex-1 truncate">{goalId ? (editing ? 'Edit Goal' : goal?.title) : 'New Goal'}</h2>
-            <button onClick={attemptClose} aria-label="Close" className="shrink-0 text-charcoal-400 hover:text-charcoal-600">✕</button>
+            <button onClick={attemptClose} aria-label="Close" className="btn-icon -my-2 -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
           </div>
 
           {loading ? (
@@ -346,7 +347,7 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
               {goal.tags?.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {goal.tags.map(t => (
-                    <span key={t} className="inline-flex items-center bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 text-xs px-2 py-0.5 rounded-full">
+                    <span key={t} className="inline-flex items-center bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs px-2 py-0.5 rounded-full">
                       {t}
                     </span>
                   ))}
@@ -354,10 +355,10 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
               )}
 
               {/* Progress */}
-              <div className="bg-charcoal-50 dark:bg-charcoal-800 rounded-lg p-3">
+              <div className="bg-charcoal-50 dark:bg-charcoal-950 border border-charcoal-200 dark:border-charcoal-800 rounded-lg p-3">
                 <div className="flex items-center justify-between text-sm mb-2">
                   <span className="font-medium capitalize">{progress.source === 'metric' ? 'Metric progress' : progress.source === 'rollup' ? 'Combined progress' : 'Progress'}</span>
-                  <span className="text-orange-500 font-semibold">{progress.pct}%</span>
+                  <span className="text-orange-600 dark:text-orange-400 font-semibold tabular-nums">{progress.pct}%</span>
                 </div>
                 <ProgressBar pct={progress.pct} />
                 {detail.on_pace && (
@@ -376,7 +377,7 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                         value={manualValue}
                         onChange={e => setManualValue(e.target.value)}
                       />
-                      <button className="btn-ghost text-xs px-2" onClick={logManual}>Log</button>
+                      <button className="btn-secondary shrink-0 px-3 py-1" onClick={logManual}>Log</button>
                     </div>
                     <div className="mt-3">
                       <div className="flex justify-center mb-2">
@@ -388,7 +389,7 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                               onClick={() => setMetricView(v)}
                               className={`px-2.5 py-0.5 rounded-full font-medium capitalize transition-colors ${
                                 metricView === v
-                                  ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                                  ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
                                   : 'text-charcoal-500 dark:text-charcoal-400'
                               }`}
                             >
@@ -428,13 +429,13 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
 
               {/* Subgoals */}
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-charcoal-400">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                  <h3 className="section-label">
                     Subgoals ({detail.subgoals.length})
                   </h3>
                   <div className="flex gap-2">
-                    <button className="text-xs text-orange-500 hover:underline" onClick={() => setShowSubgoalLink(true)}>Link existing</button>
-                    <button className="text-xs text-orange-500 hover:underline" onClick={() => setShowSubgoalCreate(true)}>+ Subgoal</button>
+                    <button className="pill" onClick={() => setShowSubgoalLink(true)}>Link existing</button>
+                    <button className="pill" onClick={() => setShowSubgoalCreate(true)}>+ Subgoal</button>
                   </div>
                 </div>
                 {detail.subgoals.length === 0 ? (
@@ -442,31 +443,31 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                 ) : (
                   <div className="space-y-1.5">
                     {detail.subgoals.map(sg => (
-                      <button key={sg.id} onClick={() => onOpenGoal(sg.id)} className="w-full text-left text-sm flex items-center justify-between p-2 rounded-lg border border-charcoal-200 dark:border-charcoal-700 hover:border-orange-400">
-                        <span className={sg.status === 'done' ? 'line-through text-charcoal-400' : ''}>{sg.title}</span>
-                        <span className="text-xs text-charcoal-400 shrink-0 ml-2">›</span>
+                      <button key={sg.id} onClick={() => onOpenGoal(sg.id)} className="w-full text-left text-sm flex items-center justify-between p-2 rounded-lg border border-charcoal-200 dark:border-charcoal-800 hover:border-orange-400">
+                        <span className={`min-w-0 break-words ${sg.status === 'done' ? 'line-through text-charcoal-400' : ''}`}>{sg.title}</span>
+                        <ChevronRight className="w-4 h-4 text-charcoal-400 shrink-0 ml-2" strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     ))}
                   </div>
                 )}
                 {showSubgoalLink && (
                   <div className="flex gap-2 items-end mt-2">
-                    <div className="flex-1"><GoalPicker label="Pick a goal to move under this one" value={linkGoalId} onChange={setLinkGoalId} excludeId={goalId} pool={pool} /></div>
-                    <button className="btn-ghost text-xs px-2 py-2" onClick={linkExistingGoal}>Link</button>
-                    <button className="btn-ghost text-xs px-2 py-2" onClick={() => { setShowSubgoalLink(false); setLinkGoalId(null) }} aria-label="Cancel">✕</button>
+                    <div className="flex-1 min-w-0"><GoalPicker label="Pick a goal to move under this one" value={linkGoalId} onChange={setLinkGoalId} excludeId={goalId} pool={pool} /></div>
+                    <button className="btn-secondary shrink-0 px-3" onClick={linkExistingGoal}>Link</button>
+                    <button className="btn-ghost shrink-0 px-2" onClick={() => { setShowSubgoalLink(false); setLinkGoalId(null) }} aria-label="Cancel"><X className="w-4 h-4" strokeWidth={1.75} /></button>
                   </div>
                 )}
               </div>
 
               {/* Linked tasks */}
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-charcoal-400">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                  <h3 className="section-label">
                     Linked tasks ({detail.linked_tasks.length})
                   </h3>
                   <div className="flex gap-2">
-                    <button className="text-xs text-orange-500 hover:underline" onClick={() => setShowTaskLink(true)}>Link existing</button>
-                    <button className="text-xs text-orange-500 hover:underline" onClick={() => setShowTaskCreate(true)}>+ Task</button>
+                    <button className="pill" onClick={() => setShowTaskLink(true)}>Link existing</button>
+                    <button className="pill" onClick={() => setShowTaskCreate(true)}>+ Task</button>
                   </div>
                 </div>
                 {detail.linked_tasks.length === 0 ? (
@@ -474,9 +475,9 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                 ) : (
                   <ul className="space-y-1.5">
                     {detail.linked_tasks.map(t => (
-                      <li key={t.id} className="text-sm p-2 rounded-lg border border-charcoal-200 dark:border-charcoal-700">
+                      <li key={t.id} className="text-sm p-2 rounded-lg border border-charcoal-200 dark:border-charcoal-800">
                         <div className="flex items-center justify-between">
-                          <span className={t.status === 'done' ? 'line-through text-charcoal-400' : ''}>
+                          <span className={`min-w-0 break-words ${t.status === 'done' ? 'line-through text-charcoal-400' : ''}`}>
                             {t.title}{t.type === 'recurring' && <span className="text-xs text-charcoal-400 ml-1">(recurring — {t.recurring_rate ?? 0}% / 30d)</span>}
                           </span>
                           <button onClick={() => unlinkTask(t.id)} className="text-xs text-charcoal-400 hover:text-red-500 shrink-0 ml-2">Unlink</button>
@@ -494,9 +495,11 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                             <button
                               type="button"
                               onClick={() => toggleHistory(t.id)}
-                              className="text-[11px] text-orange-500 hover:underline mt-1"
+                              className="inline-flex items-center gap-0.5 text-[11px] text-orange-600 dark:text-orange-400 hover:underline mt-1"
                             >
-                              {expandedHistory.has(t.id) ? '▾ Hide history' : '▸ Show history'}
+                              {expandedHistory.has(t.id)
+                                ? <><ChevronDown className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />Hide history</>
+                                : <><ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />Show history</>}
                             </button>
                             {expandedHistory.has(t.id) && (
                               <div className="mt-2">
@@ -515,9 +518,9 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                 <TaskLinkPicker pool={pool} value={linkTaskId} onChange={setLinkTaskId} onLink={linkExistingTask} onCancel={() => { setShowTaskLink(false); setLinkTaskId(null) }} />
               )}
 
-              <div className="flex justify-between pt-2 border-t border-charcoal-100 dark:border-charcoal-800">
-                <button onClick={() => setShowDelete(true)} className="text-sm text-red-500 hover:text-red-600">Delete</button>
-                <button onClick={() => setEditing(true)} className="btn-ghost text-sm">Edit</button>
+              <div className="flex justify-between gap-2 pt-3 border-t border-charcoal-200 dark:border-charcoal-800">
+                <button onClick={() => setShowDelete(true)} className="btn-ghost text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20">Delete</button>
+                <button onClick={() => setEditing(true)} className="btn-primary"><Pencil className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />Edit</button>
               </div>
             </div>
           )}
@@ -546,8 +549,8 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
 
           {showDelete && (
             <Portal>
-              <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-                <div ref={deleteCardRef} className="card p-5 w-full max-w-sm space-y-3">
+              <div className="modal-overlay">
+                <div ref={deleteCardRef} className="modal-card p-5 max-w-sm space-y-3">
                   <h2 className="font-semibold">Delete Goal?</h2>
                   {detail.subgoals.length > 0 && (
                     <label className="flex items-start gap-2 text-sm">
@@ -563,7 +566,7 @@ export default function GoalModal({ goalId, categories, onClose, onChanged, onOp
                   )}
                   <div className="flex gap-2 pt-2">
                     <button onClick={() => setShowDelete(false)} className="btn-ghost flex-1">Cancel</button>
-                    <button onClick={doDelete} className="flex-1 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-sm font-medium transition-colors">Delete</button>
+                    <button onClick={doDelete} className="flex-1 inline-flex items-center justify-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-4 py-2 rounded-[calc(var(--card-radius)*0.75)] transition-colors">Delete</button>
                   </div>
                 </div>
               </div>
@@ -604,11 +607,11 @@ function TaskLinkPicker({ pool, value, onChange, onLink, onCancel }) {
 
   return (
     <div className="flex gap-2 items-end">
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         {listFn && <TaskPicker label="Pick a task" value={value} onChange={onChange} listFn={listFn} />}
       </div>
-      <button className="btn-ghost text-xs px-2 py-2" onClick={onLink}>Link</button>
-      <button className="btn-ghost text-xs px-2 py-2" onClick={onCancel} aria-label="Cancel">✕</button>
+      <button className="btn-secondary shrink-0 px-3" onClick={onLink}>Link</button>
+      <button className="btn-ghost shrink-0 px-2" onClick={onCancel} aria-label="Cancel"><X className="w-4 h-4" strokeWidth={1.75} /></button>
     </div>
   )
 }

@@ -16,7 +16,7 @@ const ICONS = {
 
 export default function LockedBlockPlaceholder({ reason }) {
   return (
-    <div className="h-full flex flex-col items-center justify-center text-center gap-1 text-charcoal-400 dark:text-charcoal-500 p-3">
+    <div className="h-full flex flex-col items-center justify-center text-center gap-1 text-charcoal-500 dark:text-charcoal-400 p-3">
       <span className="text-xl">{ICONS[reason] || '🔒'}</span>
       <p className="text-xs">{MESSAGES[reason] || 'Unavailable'}</p>
     </div>

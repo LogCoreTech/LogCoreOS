@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Download } from 'lucide-react'
 import { auth as authApi, user as userApi } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
@@ -147,16 +148,16 @@ export default function Account() {
               <p className="text-xs text-charcoal-500 dark:text-charcoal-400">Email</p>
               <p className="text-sm font-medium truncate">{email}</p>
             </div>
-            <button onClick={() => setModal('email')} className="btn-ghost text-sm shrink-0">
+            <button onClick={() => setModal('email')} className="btn-secondary shrink-0">
               Update Email
             </button>
           </div>
-          <div className="flex items-center justify-between gap-3 border-t border-charcoal-100 dark:border-charcoal-800 pt-3">
+          <div className="flex items-center justify-between gap-3 border-t border-charcoal-200 dark:border-charcoal-800 pt-3">
             <div className="min-w-0">
               <p className="text-xs text-charcoal-500 dark:text-charcoal-400">Password</p>
               <p className="text-sm font-medium tracking-widest">••••••••</p>
             </div>
-            <button onClick={() => setModal('password')} className="btn-ghost text-sm shrink-0">
+            <button onClick={() => setModal('password')} className="btn-secondary shrink-0">
               Reset Password
             </button>
           </div>
@@ -170,28 +171,30 @@ export default function Account() {
 
       {/* Timezone */}
       <div className="card p-5">
-        <div className="flex items-center justify-between mb-1">
+        <div className="flex items-center justify-between gap-3 mb-1">
           <h2 className="font-semibold">Timezone</h2>
-          {tzSaved && <span className="text-green-500 text-sm">Saved ✓</span>}
+          {tzSaved && <span className="text-green-600 dark:text-green-400 text-sm">Saved ✓</span>}
         </div>
         <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
           Used for due dates, task scoring, and morning digests. Set to your local zone.
         </p>
-        <div className="flex gap-2 mb-4">
+        <div className="flex flex-wrap gap-2 mb-4">
           <input
             type="text"
             value={timezone}
             onChange={e => setTimezone(e.target.value)}
             placeholder="e.g. America/Chicago"
-            className="input flex-1"
+            className="input flex-1 min-w-[10rem]"
           />
-          <button
-            onClick={() => { const tz = detectTz(); if (tz) setTimezone(tz) }}
-            className="btn-ghost text-xs px-3 whitespace-nowrap"
-          >
-            Detect
-          </button>
-          <button onClick={saveTimezone} className="btn-primary px-4">Save</button>
+          <div className="flex gap-2 shrink-0">
+            <button
+              onClick={() => { const tz = detectTz(); if (tz) setTimezone(tz) }}
+              className="btn-secondary px-3 whitespace-nowrap"
+            >
+              Detect
+            </button>
+            <button onClick={saveTimezone} className="btn-primary">Save</button>
+          </div>
         </div>
         <label className="flex items-start gap-3 cursor-pointer">
           <input
@@ -219,7 +222,7 @@ export default function Account() {
         <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
           View and edit your Brain files directly — memory, profile, notes, and more.
         </p>
-        <button onClick={() => navigate('/brain')} className="btn-primary">
+        <button onClick={() => navigate('/brain')} className="btn-secondary">
           Open Brain Editor
         </button>
       </div>
@@ -230,9 +233,10 @@ export default function Account() {
         <button
           onClick={handleExport}
           disabled={exporting}
-          className="btn-ghost w-full text-left text-sm"
+          className="btn-secondary"
         >
-          {exporting ? 'Preparing download…' : '⬇ Export Brain (zip)'}
+          <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          {exporting ? 'Preparing download…' : 'Export Brain (zip)'}
         </button>
         <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-2">
           If you ever used the old Business workspace, its folder is included here — LogCore no
@@ -243,9 +247,10 @@ export default function Account() {
             <button
               onClick={handleTeamExport}
               disabled={exportingTeam}
-              className="btn-ghost w-full text-left text-sm mt-3"
+              className="btn-secondary mt-3"
             >
-              {exportingTeam ? 'Preparing download…' : '⬇ Export old Team data (zip)'}
+              <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              {exportingTeam ? 'Preparing download…' : 'Export old Team data (zip)'}
             </button>
             <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-2">
               The old shared Team pool&apos;s data — admins only.
@@ -333,7 +338,6 @@ export default function Account() {
         </SimpleFormModal>
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

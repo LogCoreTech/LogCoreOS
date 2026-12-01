@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
 import { push as pushApi, suggestions as sugApi } from '../../lib/api'
 import HelpButton from '../../components/HelpButton'
 import SettingsPageHeader from '../../components/settings/SettingsPageHeader'
@@ -189,9 +190,9 @@ export default function Notifications() {
 
       {/* Push Notifications */}
       <div className="card p-5">
-        <h2 className="font-semibold mb-1">
+        <h2 className="font-semibold mb-1 flex items-center gap-1">
           Push Notifications
-          <HelpButton section="notifications" className="ml-1 align-middle" />
+          <HelpButton section="notifications" className="-my-2" />
         </h2>
         <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
           Receive morning digests and task reminders directly in your browser or on your device.
@@ -208,15 +209,15 @@ export default function Notifications() {
             </div>
             <div className="flex flex-wrap gap-2">
               {pushStatus !== 'subscribed' ? (
-                <button onClick={subscribePush} disabled={pushLoading} className="btn-primary text-sm disabled:opacity-50">
+                <button onClick={subscribePush} disabled={pushLoading} className="btn-primary">
                   {pushLoading ? 'Enabling…' : 'Enable Push Notifications'}
                 </button>
               ) : (
                 <>
-                  <button onClick={testPush} disabled={pushLoading} className="btn-ghost text-sm disabled:opacity-50">
+                  <button onClick={testPush} disabled={pushLoading} className="btn-secondary">
                     {pushLoading ? '…' : 'Send Test'}
                   </button>
-                  <button onClick={unsubscribePush} disabled={pushLoading} className="text-sm text-red-500 hover:text-red-600 font-medium disabled:opacity-50">
+                  <button onClick={unsubscribePush} disabled={pushLoading} className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300">
                     Disable on this device
                   </button>
                 </>
@@ -225,8 +226,8 @@ export default function Notifications() {
             {pushMsg && <p className="text-xs text-charcoal-500">{pushMsg}</p>}
 
             {devices.length > 0 && (
-              <div className="pt-2 border-t border-charcoal-200 dark:border-charcoal-700 space-y-2">
-                <p className="text-xs font-medium text-charcoal-500 dark:text-charcoal-400">
+              <div className="pt-2 border-t border-charcoal-200 dark:border-charcoal-800 space-y-2">
+                <p className="section-label">
                   Devices with push enabled ({devices.length})
                 </p>
                 {devices.map(d => (
@@ -248,21 +249,21 @@ export default function Notifications() {
                         <button
                           onClick={() => saveRename(d.id)}
                           disabled={savingRename}
-                          className="text-xs text-orange-500 hover:text-orange-600 font-medium disabled:opacity-50 shrink-0"
+                          className="pill pill-on shrink-0 disabled:opacity-50"
                         >
                           {savingRename ? '…' : 'Save'}
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="text-xs text-charcoal-400 hover:text-charcoal-500 shrink-0"
+                          className="pill shrink-0"
                         >
                           Cancel
                         </button>
                       </div>
                     ) : (
                       <>
-                        <div className="min-w-0">
-                          <span className="truncate">{d.label}</span>
+                        <div className="min-w-0 truncate">
+                          <span>{d.label}</span>
                           {d.created_at && (
                             <span className="text-xs text-charcoal-400 dark:text-charcoal-500 ml-2">
                               added {new Date(d.created_at).toLocaleDateString()}
@@ -272,14 +273,14 @@ export default function Notifications() {
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             onClick={() => startRename(d)}
-                            className="text-xs text-charcoal-500 hover:text-orange-500 font-medium"
+                            className="pill"
                           >
                             Rename
                           </button>
                           <button
                             onClick={() => removeDevice(d.id)}
                             disabled={removingId === d.id}
-                            className="text-xs text-red-500 hover:text-red-600 font-medium disabled:opacity-50"
+                            className="pill text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-50"
                           >
                             {removingId === d.id ? '…' : 'Remove'}
                           </button>
@@ -316,7 +317,7 @@ export default function Notifications() {
             const cfg = sugConfig[id] || {}
             const delivery = cfg.delivery || []
             return (
-              <div key={id} className="border border-charcoal-200 dark:border-charcoal-700 rounded-xl p-3 space-y-2">
+              <div key={id} className="border border-charcoal-200 dark:border-charcoal-800 rounded-lg p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <span className="text-sm font-medium">{label}</span>
@@ -329,7 +330,7 @@ export default function Notifications() {
                       checked={cfg.enabled !== false}
                       onChange={e => updateSug(id, { enabled: e.target.checked })}
                     />
-                    <div className="w-9 h-5 bg-charcoal-200 dark:bg-charcoal-600 peer-checked:bg-orange-500 rounded-full transition-colors" />
+                    <div className="w-9 h-5 bg-charcoal-300 dark:bg-charcoal-700 peer-checked:bg-orange-500 rounded-full transition-colors" />
                     <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform peer-checked:translate-x-4" />
                   </label>
                 </div>
@@ -397,7 +398,7 @@ export default function Notifications() {
                   <button
                     onClick={() => runSug(id)}
                     disabled={sugRunning[id]}
-                    className="ml-auto text-xs px-2.5 py-1 rounded-lg border border-charcoal-200 dark:border-charcoal-600 text-charcoal-500 hover:text-orange-500 hover:border-orange-400 transition-colors disabled:opacity-50"
+                    className="pill ml-auto disabled:opacity-50"
                   >
                     {sugRunning[id] ? '…' : sugFlash[id] ? 'Sent ✓' : 'Run now'}
                   </button>
@@ -409,7 +410,7 @@ export default function Notifications() {
           {/* Custom suggestions */}
           {sugConfig.custom?.length > 0 && (
             <div className="space-y-2 pt-1">
-              <p className="text-xs font-medium text-charcoal-500 dark:text-charcoal-400">Custom (AI-created)</p>
+              <p className="section-label">Custom (AI-created)</p>
               {sugConfig.custom.map(s => {
                 const schedLabel = s.schedule === 'interval'
                   ? `Every ${s.interval_days} day${s.interval_days !== 1 ? 's' : ''} at ${s.hour}:00`
@@ -417,14 +418,14 @@ export default function Notifications() {
                   ? `Every ${s.day_of_week} at ${s.hour}:00`
                   : `Daily at ${s.hour}:00`
                 return (
-                  <div key={s.id} className="border border-charcoal-200 dark:border-charcoal-700 rounded-xl p-3">
+                  <div key={s.id} className="border border-charcoal-200 dark:border-charcoal-800 rounded-lg p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{s.name}</p>
                         <p className="text-xs text-charcoal-400 dark:text-charcoal-500">{schedLabel}</p>
-                        <div className="flex gap-1 mt-1">
+                        <div className="flex flex-wrap gap-1 mt-1">
                           {(s.delivery || []).map(d => (
-                            <span key={d} className="text-xs bg-charcoal-100 dark:bg-charcoal-700 px-1.5 py-0.5 rounded">
+                            <span key={d} className="text-xs bg-charcoal-100 dark:bg-charcoal-800 px-1.5 py-0.5 rounded">
                               {d === 'in_app' ? 'in-app' : d}
                             </span>
                           ))}
@@ -438,21 +439,23 @@ export default function Notifications() {
                             checked={s.enabled !== false}
                             onChange={e => updateSug(s.id, { enabled: e.target.checked })}
                           />
-                          <div className="w-9 h-5 bg-charcoal-200 dark:bg-charcoal-600 peer-checked:bg-orange-500 rounded-full transition-colors" />
+                          <div className="w-9 h-5 bg-charcoal-300 dark:bg-charcoal-700 peer-checked:bg-orange-500 rounded-full transition-colors" />
                           <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform peer-checked:translate-x-4" />
                         </label>
                         <button
                           onClick={() => runSug(s.id)}
                           disabled={sugRunning[s.id]}
-                          className="text-xs px-2 py-1 rounded border border-charcoal-200 dark:border-charcoal-600 text-charcoal-500 hover:text-orange-500 hover:border-orange-400 transition-colors disabled:opacity-50"
+                          className="pill disabled:opacity-50"
                         >
                           {sugRunning[s.id] ? '…' : sugFlash[s.id] ? '✓' : 'Run'}
                         </button>
                         <button
                           onClick={() => deleteCustomSug(s.id)}
                           aria-label="Delete"
-                          className="text-xs text-red-400 hover:text-red-500"
-                        >✕</button>
+                          className="btn-icon w-8 h-8 hover:text-red-600 dark:hover:text-red-400"
+                        >
+                          <X className="w-4 h-4" strokeWidth={1.75} />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -467,7 +470,6 @@ export default function Notifications() {
         </div>
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

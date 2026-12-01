@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ChevronDown, ChevronLeft, ChevronRight, FolderPlus, MoreHorizontal, Plus } from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
 import SimpleFormModal from '../../../components/SimpleFormModal'
@@ -81,8 +82,8 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
               className={selectActive ? 'inline-flex' : 'hidden md:inline-flex'}
             />
           )}
-          <span className="text-charcoal-400 dark:text-charcoal-500 text-xs w-3 shrink-0">
-            {isOpen ? '▼' : '▶'}
+          <span className="text-charcoal-400 dark:text-charcoal-500 w-3.5 shrink-0" aria-hidden="true">
+            {isOpen ? <ChevronDown className="w-3.5 h-3.5" strokeWidth={2} /> : <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />}
           </span>
           <span className="text-base leading-none shrink-0">{isOpen ? '📂' : '📁'}</span>
           <span className={`flex-1 text-sm font-medium truncate ${node.archived ? 'line-through text-charcoal-400' : ''}`}>{node.name}</span>
@@ -90,11 +91,11 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
           {node.scope === 'family' && <span className="text-[10px] shrink-0 text-blue-500" title={node._owner && node._owner !== 'household' ? `Family note from ${node._owner}` : 'Family: everyone sees this'}>🏠</span>}
           <button
             onClick={e => { e.stopPropagation(); onAction('folderMenu', node) }}
-            className="opacity-0 group-hover:opacity-100 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 px-1 text-xs shrink-0 transition-opacity"
+            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-charcoal-400 hover:text-fg rounded p-0.5 hover:bg-charcoal-200 dark:hover:bg-charcoal-700 shrink-0 transition-opacity"
             title="Folder options"
             aria-label={`Folder options for ${node.name}`}
           >
-            ···
+            <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
         {isOpen && node.children?.map(child => (
@@ -126,7 +127,7 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
       style={{ paddingLeft: `${8 + indent}px`, touchAction: dragActive ? 'none' : undefined }}
       className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer group transition-colors ${
         isSelected
-          ? 'bg-orange-500/15 border border-orange-500/30 text-orange-700 dark:text-orange-300'
+          ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 font-medium'
           : 'hover:bg-charcoal-100 dark:hover:bg-charcoal-800'
       }`}
       onClick={() => onSelectNote(node.path)}
@@ -145,11 +146,11 @@ function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onTogg
       {node.scope === 'family' && <span className="text-[10px] shrink-0 text-blue-500" title={node._owner && node._owner !== 'household' ? `Family note from ${node._owner}` : 'Family: everyone sees this'}>🏠</span>}
       <button
         onClick={e => { e.stopPropagation(); onAction('noteMenu', node) }}
-        className="opacity-0 group-hover:opacity-100 text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 px-1 text-xs shrink-0 transition-opacity"
+        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-charcoal-400 hover:text-fg rounded p-0.5 hover:bg-charcoal-200 dark:hover:bg-charcoal-700 shrink-0 transition-opacity"
         title="Note options"
         aria-label={`Note options for ${node.name}`}
       >
-        ···
+        <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
       </button>
     </div>
   )
@@ -168,8 +169,8 @@ function ContextMenu({ node, onClose, onRename, onMove, onDelete, onScope, onArc
   const own = !node._owner
   const canManage = own || node._access === 'edit'
   const isFamily = node.scope === 'family'
-  const btn = 'w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-700'
-  const danger = 'w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400'
+  const btn = 'w-full text-left px-3 py-2.5 md:py-2 text-sm text-fg rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-800 transition-colors'
+  const danger = 'w-full text-left px-3 py-2.5 md:py-2 text-sm rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400 transition-colors'
   const scopeButton = own && (
     <button onClick={() => { onClose(); onScope(node, isFamily ? 'private' : 'family') }} className={btn}>
       {isFamily ? '🔒 Make it mine only' : '🏠 Share with family'}
@@ -199,7 +200,7 @@ function ContextMenu({ node, onClose, onRename, onMove, onDelete, onScope, onArc
   // how a menu/dropdown is expected to behave everywhere else.
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card p-1 w-48" onClick={e => e.stopPropagation()}>{items}</div>
+      <div ref={cardRef} className="modal-card p-2 md:max-w-[14rem]" onClick={e => e.stopPropagation()}>{items}</div>
     </div>
   )
 }
@@ -662,36 +663,34 @@ export default function Notes() {
   const sidebar = (
     <div className="flex flex-col h-full">
       {/* Sidebar header */}
-      <div className="flex items-center gap-1.5 px-3 py-3 border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
-        <span className="font-semibold text-sm flex-1 min-w-0 flex items-center gap-1">Notes<HelpButton section="notes" /><TrashLink module="notes" /></span>
+      <div className="flex items-center gap-1.5 px-3 py-2.5 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
+        <span className="font-display font-semibold text-base text-fg flex-1 min-w-0 flex items-center gap-1">Notes<HelpButton section="notes" /><TrashLink module="notes" /></span>
         <button
           onClick={() => (bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true))}
-          className="text-xs px-2 py-1 rounded-md border border-charcoal-300 dark:border-charcoal-600 hover:bg-charcoal-100 dark:hover:bg-charcoal-700 transition-colors md:hidden"
+          className="btn-ghost text-xs px-2 py-1 md:hidden"
         >
           {bulkSelect.active ? 'Cancel' : 'Select'}
         </button>
         <button
           onClick={() => { setModalInput(''); openModal('newNote') }}
-          className="text-xs px-2 py-1 rounded-md bg-orange-500 hover:bg-orange-600 text-white font-medium transition-colors"
+          className="btn-primary text-xs px-2.5 py-1 gap-1"
           title="New note"
         >
-          + Note
+          <Plus className="w-3.5 h-3.5" strokeWidth={2} /> Note
         </button>
         <button
           onClick={() => { setModalInput(''); openModal('newFolder') }}
-          className="text-xs px-2 py-1 rounded-md border border-charcoal-300 dark:border-charcoal-600 hover:bg-charcoal-100 dark:hover:bg-charcoal-700 transition-colors"
+          className="btn-secondary text-xs px-2.5 py-1 gap-1"
           title="New folder"
         >
-          + Folder
+          <FolderPlus className="w-3.5 h-3.5" strokeWidth={1.75} /> Folder
         </button>
       </div>
 
       <div className="px-3 pt-2">
         <button
           onClick={() => setShowArchived(s => !s)}
-          className={`text-xs px-2 py-1 rounded-md transition-colors ${
-            showArchived ? 'bg-charcoal-600 text-white' : 'bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-500 dark:text-charcoal-400'
-          }`}
+          className={`pill h-7 text-xs ${showArchived ? 'pill-on' : ''}`}
         >
           {showArchived ? 'Archived shown' : 'Show archived'}
         </button>
@@ -724,7 +723,7 @@ export default function Notes() {
             <button
               type="button"
               onClick={() => { setModalInput(''); openModal('newNote') }}
-              className="mt-3 text-xs font-medium text-orange-500 hover:text-orange-600"
+              className="btn-ghost mt-3 text-xs font-medium !text-orange-500 hover:!text-orange-600"
             >
               + New Note
             </button>
@@ -762,12 +761,12 @@ export default function Notes() {
   const editor = note ? (
     <div className="flex flex-col h-full min-w-0">
       {/* Editor toolbar */}
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
         <button
           onClick={() => { setShowSidebar(true); if (window.innerWidth < 768) setNote(null) }}
-          className="text-sm text-charcoal-500 hover:text-charcoal-800 dark:hover:text-charcoal-200 shrink-0 md:hidden"
+          className="btn-ghost -ml-2 px-2 py-1 gap-1 shrink-0 md:hidden"
         >
-          ← Back
+          <ChevronLeft className="w-4 h-4" strokeWidth={1.75} /> Back
         </button>
         <p className="flex-1 text-xs text-charcoal-400 dark:text-charcoal-500 truncate font-mono min-w-0">
           {note.path}
@@ -791,14 +790,14 @@ export default function Notes() {
           auto-height block. */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
         {!readOnly && (
-          <div className="px-4 py-2 border-b border-charcoal-200 dark:border-charcoal-700">
+          <div className="px-4 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
             <TagInput value={note.tags || []} onChange={saveTags} suggestions={tagSuggestions} placeholder="Add a tag…" />
           </div>
         )}
         {readOnly && (note.tags || []).length > 0 && (
-          <div className="flex flex-wrap gap-1.5 px-4 py-2 border-b border-charcoal-200 dark:border-charcoal-700">
+          <div className="flex flex-wrap gap-1.5 px-4 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
             {note.tags.map(tag => (
-              <span key={tag} className="text-xs px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">
+              <span key={tag} className="text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400">
                 {tag}
               </span>
             ))}
@@ -824,20 +823,22 @@ export default function Notes() {
     <div className="flex-1 flex items-center justify-center text-charcoal-400 dark:text-charcoal-500">
       <div className="text-center">
         <p className="text-4xl mb-3">📝</p>
-        <p className="font-medium">Select a note to edit</p>
+        <p className="font-medium text-fg">Select a note to edit</p>
         <p className="text-sm mt-1">or create a new one in the sidebar.</p>
       </div>
     </div>
   )
 
   return (
-    <div className="h-[calc(100dvh-8rem)] md:h-[calc(100dvh-3rem)] flex overflow-hidden -mx-4 -mt-4 md:-mx-6 md:-mt-6">
+    // Fills what the frame leaves under the Notes | Journal tabs (flex-1 in
+    // <main>'s column, like Chat), bleeding to the side edges only.
+    <div className="flex-1 min-h-[24rem] flex overflow-hidden -mx-4 min-[900px]:-mx-8 border-t border-charcoal-200 dark:border-charcoal-800">
       {/* Sidebar */}
       <div className={`
         ${showSidebar ? 'flex' : 'hidden'} md:flex
         flex-col w-full md:w-64 lg:w-72 shrink-0
-        border-r border-charcoal-200 dark:border-charcoal-700
-        bg-charcoal-50 dark:bg-charcoal-900
+        border-r border-charcoal-200 dark:border-charcoal-800
+        bg-charcoal-50 dark:bg-charcoal-950
       `}>
         {sidebar}
       </div>

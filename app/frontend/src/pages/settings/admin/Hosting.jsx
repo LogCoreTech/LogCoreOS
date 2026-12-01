@@ -166,9 +166,9 @@ function HostingSection() {
             <div className="flex items-center justify-between mb-1">
               <label className="block text-sm font-medium">nginx Config</label>
               <button type="button" onClick={() => navigator.clipboard.writeText(nginxConfig)}
-                className="text-xs text-orange-500 hover:underline">Copy</button>
+                className="pill">Copy</button>
             </div>
-            <pre className="bg-charcoal-900 text-charcoal-100 text-xs rounded p-3 overflow-x-auto whitespace-pre">{nginxConfig}</pre>
+            <pre className="bg-charcoal-900 dark:bg-black text-charcoal-100 text-xs rounded-lg p-3 overflow-x-auto whitespace-pre">{nginxConfig}</pre>
             <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-1">
               Paste into your nginx config, then run <span className="font-mono">nginx -t && systemctl reload nginx</span>.
             </p>
@@ -181,7 +181,7 @@ function HostingSection() {
           </p>
         )}
 
-        <button type="submit" disabled={saving || needsDomain} className="btn-primary w-full disabled:opacity-50">
+        <button type="submit" disabled={saving || needsDomain} className="btn-primary w-full">
           {saving ? 'Saving…' : 'Save Hosting Settings'}
         </button>
 
@@ -190,7 +190,7 @@ function HostingSection() {
             type="button"
             onClick={applyTunnel}
             disabled={applying}
-            className="btn-ghost w-full border border-orange-500 text-orange-500 hover:bg-orange-500 hover:text-white disabled:opacity-50"
+            className="btn-secondary w-full"
           >
             {applying ? 'Restarting tunnel…' : 'Apply & Restart Tunnel'}
           </button>
@@ -201,7 +201,7 @@ function HostingSection() {
             <span>✓</span>
             <span>
               App will be accessible at{' '}
-              <a href={form.domain_url} target="_blank" rel="noopener noreferrer" className="text-orange-500 underline">
+              <a href={form.domain_url} target="_blank" rel="noopener noreferrer" className="text-orange-600 dark:text-orange-400 underline">
                 {form.domain_url}
               </a>
               . Make sure your tunnel or proxy passes the <span className="font-mono">X-Forwarded-For</span> header.
@@ -300,11 +300,11 @@ function HomeAssistantSection() {
             type="button"
             onClick={testConn}
             disabled={testing}
-            className="btn-ghost text-sm flex-1 disabled:opacity-50"
+            className="btn-secondary flex-1"
           >
             {testing ? 'Testing…' : 'Test Connection'}
           </button>
-          <button type="submit" disabled={saving} className="btn-primary text-sm flex-1 disabled:opacity-50">
+          <button type="submit" disabled={saving} className="btn-primary flex-1">
             {saving ? 'Saving…' : 'Save Config'}
           </button>
         </div>
@@ -339,7 +339,6 @@ export default function Hosting() {
       <HostingSection />
       {homeInstalled ? <HomeAssistantSection /> : <HomeAssistantNotInstalled />}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

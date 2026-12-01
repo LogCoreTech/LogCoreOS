@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { X } from 'lucide-react'
 import { finance as financeApi } from './api'
 import { toCents, centsToInput, todayStr } from '../../../components/finance/money'
 import ContactPicker from '../../../components/contacts/ContactPicker'
@@ -237,8 +238,8 @@ export default function TransactionModal({ book, tx, allowedKinds, allBooks, onC
 
   return (
     <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card max-w-md w-full p-5">
-        <h3 className="font-semibold mb-4">{editing ? 'Edit transaction' : 'Add transaction'}</h3>
+      <div ref={cardRef} className="modal-card max-w-md p-5">
+        <h3 className="font-semibold text-lg mb-4">{editing ? 'Edit transaction' : 'Add transaction'}</h3>
 
         <form onSubmit={submit} className="space-y-3">
           {/* Expense / Income / Transfer toggle (contribute caps can limit the options) */}
@@ -248,7 +249,7 @@ export default function TransactionModal({ book, tx, allowedKinds, allBooks, onC
                 key={k} type="button" onClick={() => { setKind(k); setCategory('') }}
                 className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
                   kind === k
-                    ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                    ? 'bg-white dark:bg-charcoal-700 text-fg'
                     : 'text-charcoal-500 dark:text-charcoal-400'
                 }`}
               >
@@ -367,14 +368,14 @@ export default function TransactionModal({ book, tx, allowedKinds, allBooks, onC
                           setReceipts(receipts.filter(x => x.id !== r.id))
                         } catch (err) { setError(err.message) }
                       }}
-                      className="text-red-500 shrink-0"
+                      className="btn-icon w-8 h-8 text-red-500 hover:text-red-600 shrink-0"
                       aria-label="Remove receipt"
-                    >×</button>
+                    ><X className="w-4 h-4" strokeWidth={1.75} /></button>
                   </div>
                 ))}
                 <input
                   type="file" accept="image/jpeg,image/png,image/webp,image/avif,application/pdf"
-                  className="text-xs text-charcoal-500 dark:text-charcoal-400"
+                  className="text-xs text-charcoal-500 dark:text-charcoal-400 max-w-full"
                   onChange={async e => {
                     const file = e.target.files?.[0]
                     if (!file) return
@@ -391,9 +392,9 @@ export default function TransactionModal({ book, tx, allowedKinds, allBooks, onC
 
           {error && <p className="text-sm text-red-500">{error}</p>}
 
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1">
             {editing && (
-              <button type="button" onClick={remove} disabled={busy} className="btn-ghost text-red-500">
+              <button type="button" onClick={remove} disabled={busy} className="btn-ghost text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
                 Delete
               </button>
             )}
@@ -405,7 +406,7 @@ export default function TransactionModal({ book, tx, allowedKinds, allBooks, onC
             <div className="flex-1" />
             <button type="button" onClick={attemptClose} disabled={busy} className="btn-ghost">Cancel</button>
             {!editing && kind !== 'transfer' && (
-              <button type="button" onClick={e => submit(e, true)} disabled={busy} className="btn-ghost text-xs sm:text-sm">
+              <button type="button" onClick={e => submit(e, true)} disabled={busy} className="btn-ghost">
                 Save & add another
               </button>
             )}

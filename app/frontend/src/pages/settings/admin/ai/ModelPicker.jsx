@@ -46,7 +46,7 @@ export default function ModelPicker({ providerId, staticModels, allowFetch, form
         <select
           value={isOther ? OTHER : value || ''}
           onChange={e => onChange(e.target.value === OTHER ? '' : e.target.value)}
-          className="input flex-1"
+          className="input flex-1 min-w-0"
         >
           <option value="" disabled>Select a model…</option>
           {list.map(m => (
@@ -59,7 +59,7 @@ export default function ModelPicker({ providerId, staticModels, allowFetch, form
             type="button"
             onClick={loadModels}
             disabled={loading}
-            className="btn-ghost text-xs shrink-0 disabled:opacity-50"
+            className="btn-secondary px-3 whitespace-nowrap shrink-0"
           >
             {loading ? 'Loading…' : 'Load Models'}
           </button>

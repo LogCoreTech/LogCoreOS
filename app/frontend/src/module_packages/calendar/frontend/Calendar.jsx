@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
 import { calendar as calendarApi } from './api'
@@ -12,11 +13,11 @@ import CalendarGrid from '../../../components/CalendarGrid'
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December']
 
 const PRI_ON = {
-  High:   'bg-orange-500 text-white border-orange-500',
+  High:   'bg-orange-500 text-on-accent border-orange-500',
   Medium: 'bg-yellow-400 text-charcoal-900 border-yellow-400',
-  Low:    'bg-charcoal-400 text-white border-charcoal-400',
+  Low:    'bg-charcoal-300 dark:bg-charcoal-600 text-charcoal-700 dark:text-charcoal-200 border-charcoal-300 dark:border-charcoal-600',
 }
-const PRI_OFF = 'bg-transparent text-charcoal-500 dark:text-charcoal-400 border-charcoal-300 dark:border-charcoal-600'
+const PRI_OFF = 'bg-transparent text-charcoal-500 dark:text-charcoal-400 border-charcoal-300 dark:border-charcoal-700 hover:text-fg'
 
 // One calendar, three views (owner, 2026-11-30: "turn family and personal calendar
 // into one module with View toggle"). The Family page links here with ?view=family.
@@ -152,44 +153,29 @@ export default function Calendar() {
   return (
     <div className="w-full max-w-4xl mx-auto space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Calendar</h1><HelpButton section="calendar" /><TrashLink module="calendar" /></span>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex gap-1">
-            {['High', 'Medium', 'Low'].map(p => (
-              <button
-                key={p}
-                onClick={() => togglePriority(p)}
-                className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ${
-                  shownPriorities.includes(p) ? PRI_ON[p] : PRI_OFF
-                }`}
-              >
-                {p}
-              </button>
-            ))}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">Calendar</h1><HelpButton section="calendar" /><TrashLink module="calendar" /></span>
+        {!readOnly && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => { setEditTask(null); setShowModal(true) }}
+              className="btn-secondary"
+            >
+              + Task
+            </button>
+            <button
+              onClick={() => { setEditEvent(null); setShowEventModal(true) }}
+              className="btn-primary"
+            >
+              + Event
+            </button>
           </div>
-          {!readOnly && (
-            <>
-              <button
-                onClick={() => { setEditEvent(null); setShowEventModal(true) }}
-                className="btn-primary"
-              >
-                + Event
-              </button>
-              <button
-                onClick={() => { setEditTask(null); setShowModal(true) }}
-                className="btn-ghost"
-              >
-                + Task
-              </button>
-            </>
-          )}
-        </div>
+        )}
       </div>
 
       {/* View: Mine / Family / All */}
       {poolModuleVisible && (
-        <div role="radiogroup" aria-label="Calendar view" className="grid grid-cols-3 gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
+        <div role="radiogroup" aria-label="Calendar view" className="tabs">
           {VIEWS.map(v => (
             <button
               key={v.id}
@@ -197,11 +183,7 @@ export default function Calendar() {
               role="radio"
               aria-checked={view === v.id}
               onClick={() => setView(v.id)}
-              className={`min-h-[36px] rounded-md text-sm font-medium transition-colors ${
-                view === v.id
-                  ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
-                  : 'text-charcoal-500 dark:text-charcoal-400'
-              }`}
+              className={`tab ${view === v.id ? 'tab-on' : ''}`}
             >
               {v.label}
             </button>
@@ -209,19 +191,33 @@ export default function Calendar() {
         </div>
       )}
 
-      {/* Month nav */}
-      <div className="flex items-center justify-between">
-        <button onClick={prev} aria-label="Previous month" className="btn-ghost px-3 py-1.5 text-sm">‹</button>
-        <div className="flex items-center gap-3">
-          <span className="font-semibold text-base">{MONTHS[month]} {year}</span>
+      {/* Which task priorities show */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="section-label">Tasks</span>
+        {['High', 'Medium', 'Low'].map(p => (
           <button
-            onClick={goToday}
-            className="text-xs px-2 py-0.5 rounded border border-orange-400 text-orange-500 hover:bg-orange-50 dark:hover:bg-orange-900/20 transition-colors"
+            key={p}
+            onClick={() => togglePriority(p)}
+            aria-pressed={shownPriorities.includes(p)}
+            className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ${
+              shownPriorities.includes(p) ? PRI_ON[p] : PRI_OFF
+            }`}
           >
+            {p}
+          </button>
+        ))}
+      </div>
+
+      {/* Month nav */}
+      <div className="flex items-center justify-between gap-2">
+        <button onClick={prev} aria-label="Previous month" className="btn-icon shrink-0"><ChevronLeft className="w-5 h-5" strokeWidth={1.75} /></button>
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="font-display font-semibold text-lg truncate">{MONTHS[month]} {year}</span>
+          <button onClick={goToday} className="pill shrink-0">
             Today
           </button>
         </div>
-        <button onClick={next} aria-label="Next month" className="btn-ghost px-3 py-1.5 text-sm">›</button>
+        <button onClick={next} aria-label="Next month" className="btn-icon shrink-0"><ChevronRight className="w-5 h-5" strokeWidth={1.75} /></button>
       </div>
 
       {/* Calendar grid — full-bleed on mobile, card on desktop */}
@@ -246,8 +242,6 @@ export default function Calendar() {
         />
       </div>
 
-      {/* Clears the fixed mobile footer nav so the bottom of the grid/day panel is never hidden behind it */}
-      <div className="h-20 md:hidden" aria-hidden="true" />
 
       {showModal && (
         <TaskModal

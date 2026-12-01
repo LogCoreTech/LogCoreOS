@@ -97,8 +97,8 @@ export default function SimpleFinPanel({ books, isAdmin, onClose }) {
 
   return (
     <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card max-w-lg w-full p-5 space-y-4 overflow-y-auto">
-        <h3 className="font-semibold">🏦 Bank sync</h3>
+      <div ref={cardRef} className="modal-card max-w-lg p-5 space-y-4">
+        <h3 className="font-semibold text-lg">🏦 Bank sync</h3>
 
         {!status ? (
           <div className="h-16 animate-pulse bg-charcoal-100 dark:bg-charcoal-800 rounded-lg" />
@@ -124,7 +124,7 @@ export default function SimpleFinPanel({ books, isAdmin, onClose }) {
           </>
         ) : (
           <>
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
               <div className="w-2 h-2 rounded-full bg-green-500" />
               <span>Connected</span>
               {status.last_sync && (
@@ -149,15 +149,15 @@ export default function SimpleFinPanel({ books, isAdmin, onClose }) {
                   Point each bank account at a book account. Unmapped accounts are ignored.
                 </p>
                 {bankAccounts.map(a => (
-                  <div key={a.id} className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
+                  <div key={a.id} className="flex flex-wrap items-center gap-2">
+                    <div className="flex-1 min-w-[8rem]">
                       <p className="text-sm truncate">{a.org ? `${a.org} — ` : ''}{a.name}</p>
-                      <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
+                      <p className="text-xs text-charcoal-500 dark:text-charcoal-400 tabular-nums">
                         Bank balance {fmtMoney(a.balance_cents, a.currency)}
                       </p>
                     </div>
                     <select
-                      className="input w-52 shrink-0"
+                      className="input sm:w-52 shrink-0"
                       value={selections[a.id] || ''}
                       onChange={e => setSelections({ ...selections, [a.id]: e.target.value })}
                     >
@@ -180,7 +180,7 @@ export default function SimpleFinPanel({ books, isAdmin, onClose }) {
         {error && <p className="text-sm text-red-500">{error}</p>}
 
         <div className="flex gap-2">
-          <button onClick={onClose} className="btn-ghost flex-1">Close</button>
+          <button onClick={onClose} className="btn-secondary flex-1">Close</button>
           {status?.connected && bankAccounts?.length > 0 && (
             <button onClick={saveMapping} disabled={busy} className="btn-primary flex-1">
               {busy ? 'Saving…' : 'Save mapping'}

@@ -7,7 +7,7 @@ import { tasks as tasksApi } from '../../module_packages/tasks/frontend/api'
 import { ACTION_MODULE_BY_KIND, buttonColorClasses } from './actionKinds'
 
 function Empty({ text }) {
-  return <p className="text-sm text-charcoal-400 dark:text-charcoal-500">{text}</p>
+  return <p className="text-sm text-charcoal-500 dark:text-charcoal-400">{text}</p>
 }
 
 // Runs a curated status preset (blockRegistry.js's ACTION_PRESETS_BY_KIND)
@@ -126,7 +126,7 @@ export function AiUsageMeBlock({ data }) {
   return (
     <div className="text-sm space-y-1">
       <p>{u.used_messages} message{u.used_messages === 1 ? '' : 's'} · {u.used_tokens?.toLocaleString?.() ?? u.used_tokens} tokens</p>
-      <p className="text-charcoal-400 text-xs">{u.period} period{u.pct != null ? ` — ${Math.round(u.pct * 100)}% of limit` : ''}</p>
+      <p className="text-charcoal-500 dark:text-charcoal-400 text-xs">{u.period} period{u.pct != null ? ` — ${Math.round(u.pct * 100)}% of limit` : ''}</p>
     </div>
   )
 }
@@ -137,13 +137,13 @@ export function AiUsageMeBlock({ data }) {
 export function TodayGlanceBlock({ data }) {
   if (!data) return <Empty text="No task data." />
   const { done, total } = data
-  if (total === 0) return <p className="text-sm text-charcoal-400">Nothing due today.</p>
+  if (total === 0) return <p className="text-sm text-charcoal-500 dark:text-charcoal-400">Nothing due today.</p>
   return (
     <div className="text-center">
-      <p className="text-3xl font-semibold">
+      <p className="font-display text-3xl font-semibold text-fg">
         {done}/{total}
       </p>
-      <p className="text-xs text-charcoal-400 mt-1">done today</p>
+      <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-1">done today</p>
     </div>
   )
 }
@@ -156,7 +156,7 @@ export function AiUsageOverviewBlock({ data }) {
       {rows.slice(0, 6).map(r => (
         <div key={r.user_id || r.name} className="flex items-center justify-between text-sm">
           <span className="truncate">{r.name}</span>
-          <span className="text-charcoal-400 shrink-0 ml-2">{r.used_tokens?.toLocaleString?.() ?? r.used_tokens} tok</span>
+          <span className="text-charcoal-500 dark:text-charcoal-400 shrink-0 ml-2">{r.used_tokens?.toLocaleString?.() ?? r.used_tokens} tok</span>
         </div>
       ))}
     </div>
@@ -182,15 +182,15 @@ export function TextBlock({ data }) {
 export function LinkButtonBlock({ data }) {
   if (!data?.url) return <Empty text="No link configured." />
   return (
-    <a href={data.url} target="_blank" rel="noopener noreferrer" className="btn-primary inline-block text-sm">
+    <a href={data.url} target="_blank" rel="noopener noreferrer" className="btn-primary">
       {data.label || 'Open link'}
     </a>
   )
 }
 
 export function HeadingDividerBlock({ data }) {
-  if (data?.style === 'divider') return <hr className="border-charcoal-200 dark:border-charcoal-700" />
-  return <h3 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">{data?.text}</h3>
+  if (data?.style === 'divider') return <hr className="border-charcoal-200 dark:border-charcoal-800" />
+  return <h3 className="section-label">{data?.text}</h3>
 }
 
 export function NavButtonBlock({ data }) {

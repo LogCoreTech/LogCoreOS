@@ -8,7 +8,7 @@ export default function HomeHero({ home }) {
 
   return (
     <div className="card p-5 flex items-center gap-4 bg-gradient-to-br from-orange-50 to-transparent dark:from-orange-900/10">
-      <span className="w-16 h-16 rounded-2xl bg-orange-500 text-white flex items-center justify-center text-3xl shrink-0">
+      <span className="w-16 h-16 rounded-xl bg-orange-500 text-on-accent flex items-center justify-center text-3xl shrink-0">
         {home.icon || '🏘️'}
       </span>
       <div className="min-w-0 flex-1">

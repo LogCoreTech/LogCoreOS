@@ -39,7 +39,7 @@ export default function WelcomeBackPopup() {
     <div className="modal-overlay" onClick={dismiss}>
       <div
         ref={cardRef}
-        className="modal-card max-w-sm text-center"
+        className="modal-card max-w-sm text-center px-5 pt-3 md:pt-5"
         role="dialog"
         aria-modal="true"
         aria-labelledby="welcome-back-title"
@@ -48,7 +48,7 @@ export default function WelcomeBackPopup() {
         <p className="text-3xl mb-2" aria-hidden>
           👋
         </p>
-        <h2 id="welcome-back-title" className="font-semibold mb-2">
+        <h2 id="welcome-back-title" className="font-display text-lg font-semibold mb-2">
           Welcome back!
         </h2>
         {state.summary ? (
@@ -62,7 +62,7 @@ export default function WelcomeBackPopup() {
         )}
         <button
           onClick={dismiss}
-          className="min-h-[44px] px-6 py-2 rounded-lg text-sm font-medium text-white bg-orange-500 hover:bg-orange-400"
+          className="btn-primary min-h-[44px] px-6"
         >
           Let&apos;s go
         </button>

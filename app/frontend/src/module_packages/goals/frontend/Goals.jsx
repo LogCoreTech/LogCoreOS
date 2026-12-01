@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
 import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
+import EmptyState from '../../../components/EmptyState'
 import { goals as goalsApi } from './api'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
 import { priorities as prioritiesApi } from '../../../lib/api'
@@ -129,22 +131,22 @@ export default function Goals() {
   const pull = usePullToRefresh(load)
 
   return (
-    <div className="space-y-4">
+    <div className="w-full max-w-3xl mx-auto space-y-4">
       <PullToRefreshIndicator {...pull} />
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2">
-          <h1 className="text-2xl font-bold">Goals</h1>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="flex items-center gap-2 min-w-0">
+          <h1 className="page-title">Goals</h1>
           <HelpButton section="goals" />
           <TrashLink module="goals" />
         </span>
-        <button onClick={() => setShowCreate(true)} className="btn-primary text-sm">
+        <button onClick={() => setShowCreate(true)} className="btn-primary shrink-0 whitespace-nowrap">
           + Add Goal
         </button>
       </div>
 
       {/* ME / pool tabs */}
       {poolAvailable && (
-        <div role="tablist" aria-label="Goals view" className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
+        <div role="tablist" aria-label="Goals view" className="tabs">
           {[['me', 'ME'], ['pool', poolLabel]].map(([t, label], i, arr) => (
             <button
               key={t}
@@ -159,11 +161,7 @@ export default function Goals() {
                 onActivate: setTab,
                 refs: tabRefs,
               })}
-              className={`flex-1 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                tab === t
-                  ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
-                  : 'text-charcoal-500 dark:text-charcoal-400'
-              }`}
+              className={`tab ${tab === t ? 'tab-on' : ''}`}
             >
               {label}
             </button>
@@ -171,15 +169,16 @@ export default function Goals() {
         </div>
       )}
 
-      {/* Timeline filter */}
-      <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 overflow-x-auto">
+      {/* Timeline + status filters: side by side when there is room */}
+      <div className="flex flex-col sm:flex-row gap-2">
+      <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 sm:flex-[2] min-w-0">
         {[['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year'], ['all', 'All']].map(([tf, label]) => (
           <button
             key={tf}
             onClick={() => setTimeframe(tf)}
-            className={`flex-1 py-1 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`flex-1 py-1 px-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               timeframe === tf
-                ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
                 : 'text-charcoal-500 dark:text-charcoal-400'
             }`}
           >
@@ -189,14 +188,14 @@ export default function Goals() {
       </div>
 
       {/* Status tabs */}
-      <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
+      <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 sm:flex-1 min-w-0">
         {['pending', 'done', 'all'].map(f => (
           <button
             key={f}
             onClick={() => setFilter(f)}
             className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
               filter === f
-                ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
                 : 'text-charcoal-500 dark:text-charcoal-400'
             }`}
           >
@@ -204,30 +203,28 @@ export default function Goals() {
           </button>
         ))}
       </div>
+      </div>
 
       {tagFilter && (
         <button
           onClick={() => setTagFilter(null)}
-          className="inline-flex items-center gap-1.5 bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 text-xs px-2.5 py-1 rounded-full"
+          aria-label={`Clear tag filter ${tagFilter}`}
+          className="pill pill-on max-w-full"
         >
-          Tag: {tagFilter} <span className="font-bold">✕</span>
+          <span className="truncate">Tag: {tagFilter}</span> <X className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </button>
       )}
 
       {loading && filtered.length === 0 ? (
         <div className="space-y-2">
-          {[1, 2, 3].map(i => <div key={i} className="h-16 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg animate-pulse" />)}
+          {[1, 2, 3].map(i => <div key={i} className="h-16 card animate-pulse" />)}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="py-8 text-center text-charcoal-500 dark:text-charcoal-400">
-          <p className="text-3xl mb-2">🎯</p>
-          <p className="font-medium text-sm">
-            {tabGoals.length === 0 ? (tab === 'pool' ? `No ${poolLabel.toLowerCase()} goals yet` : 'No goals yet') : 'Nothing here'}
-          </p>
-          {tabGoals.length === 0 && (
-            <p className="text-xs mt-1">Set a goal to start tracking your progress.</p>
-          )}
-        </div>
+        <EmptyState
+          icon="🎯"
+          title={tabGoals.length === 0 ? (tab === 'pool' ? `No ${poolLabel.toLowerCase()} goals yet` : 'No goals yet') : 'Nothing here'}
+          description={tabGoals.length === 0 ? 'Set a goal to start tracking your progress.' : undefined}
+        />
       ) : (
         // Each top-level goal gets its OWN card (owner ask, 2026-08-30:
         // "make the each of the top level goals have its own card? so
@@ -265,7 +262,6 @@ export default function Goals() {
         />
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }
@@ -287,13 +283,13 @@ function GoalRow({ goal, depth, childrenMap, tasksByGoal, expanded, onToggle, on
 
   return (
     <>
-      <div className={`flex items-center gap-2 py-2 px-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800 transition-colors ${pad} ${overdue ? 'border-l-2 border-red-500/40' : ''}`}>
+      <div className={`flex items-center gap-2 py-2 px-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors ${pad} ${overdue ? 'border-l-2 border-red-500/40' : ''}`}>
         <button
           onClick={() => hasKids && onToggle(goal.id)}
           aria-label={isOpen ? 'Collapse' : 'Expand'}
-          className={`w-6 text-xl leading-none text-charcoal-400 shrink-0 ${hasKids ? 'hover:text-orange-500' : 'opacity-0'}`}
+          className={`w-6 h-6 flex items-center justify-center text-charcoal-400 shrink-0 ${hasKids ? 'hover:text-orange-500' : 'opacity-0'}`}
         >
-          {isOpen ? '▼' : '▶'}
+          {isOpen ? <ChevronDown className="w-4 h-4" strokeWidth={1.75} /> : <ChevronRight className="w-4 h-4" strokeWidth={1.75} />}
         </button>
         <button onClick={() => onOpen(goal)} className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0 text-left">
           <span className={`badge ${color} shrink-0`}>{goal.category || 'Uncategorized'}</span>
@@ -306,13 +302,13 @@ function GoalRow({ goal, depth, childrenMap, tasksByGoal, expanded, onToggle, on
             <span
               key={t}
               onClick={e => { e.stopPropagation(); onTagClick(t) }}
-              className="inline-flex items-center bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 text-[10px] px-1.5 py-0.5 rounded-full hover:bg-orange-200 dark:hover:bg-orange-900/70 shrink-0"
+              className="inline-flex items-center bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] px-1.5 py-0.5 rounded-full hover:bg-orange-500/20 shrink-0"
             >
               {t}
             </span>
           ))}
         </button>
-        <button onClick={() => onOpen(goal)} className="shrink-0 text-sm font-semibold text-orange-500">
+        <button onClick={() => onOpen(goal)} className="shrink-0 text-sm font-semibold tabular-nums text-orange-600 dark:text-orange-400">
           {goal.progress?.pct ?? 0}%
         </button>
       </div>
@@ -352,7 +348,7 @@ function TaskLeafRow({ task, depth, onOpen }) {
   return (
     <button
       onClick={onOpen}
-      className={`w-full flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800 transition-colors text-left ${pad}`}
+      className={`w-full flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors text-left ${pad}`}
     >
       <span className="w-4 shrink-0" aria-hidden="true" />
       <span className="shrink-0">{done ? '✅' : '⬜'}</span>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 // Generic, dumb month/year calendar for visualizing dated history data
 // (a task's completion_log, a goal's manual-metric log, ...). Knows nothing
@@ -93,9 +94,9 @@ export default function HistoryCalendar({ entriesByDate = {}, legend }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-1.5">
-        <button type="button" onClick={() => step(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous year'} className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200 px-1">‹</button>
+        <button type="button" onClick={() => step(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous year'} className="text-charcoal-400 hover:text-fg px-1"><ChevronLeft className="w-4 h-4" strokeWidth={1.75} /></button>
         <span className="text-xs font-medium">{periodLabel}</span>
-        <button type="button" onClick={() => step(1)} aria-label={view === 'month' ? 'Next month' : 'Next year'} className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200 px-1">›</button>
+        <button type="button" onClick={() => step(1)} aria-label={view === 'month' ? 'Next month' : 'Next year'} className="text-charcoal-400 hover:text-fg px-1"><ChevronRight className="w-4 h-4" strokeWidth={1.75} /></button>
       </div>
 
       <div className="flex justify-center mb-2">
@@ -107,7 +108,7 @@ export default function HistoryCalendar({ entriesByDate = {}, legend }) {
               onClick={() => setView(v)}
               className={`px-2.5 py-0.5 rounded-full font-medium capitalize transition-colors ${
                 view === v
-                  ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
+                  ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
                   : 'text-charcoal-500 dark:text-charcoal-400'
               }`}
             >

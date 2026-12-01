@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { UserPlus } from 'lucide-react'
 import { admin as adminApi } from '../../../lib/api'
 import MenuRow from '../../../components/settings/MenuRow'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
@@ -27,11 +28,11 @@ export default function Users() {
     <div className="max-w-lg mx-auto space-y-6">
       <SettingsPageHeader title="Users & Roles" backTo="/settings/admin" backLabel="Admin Settings" />
 
-      <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
-        <MenuRow icon="➕" label="Add User" subtitle="Create a new account" to="/settings/admin/users/new" />
+      <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
+        <MenuRow icon={UserPlus} label="Add User" subtitle="Create a new account" to="/settings/admin/users/new" />
       </div>
 
-      <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
+      <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
         {loading && users.length === 0 ? (
           <p className="text-sm text-charcoal-400 p-4">Loading…</p>
         ) : users.length === 0 ? (
@@ -41,7 +42,7 @@ export default function Users() {
             <MenuRow
               key={u.id}
               icon={
-                <span className="w-7 h-7 rounded-full bg-orange-500 text-white flex items-center justify-center text-xs font-semibold">
+                <span className="w-7 h-7 rounded-full bg-orange-500 text-on-accent flex items-center justify-center text-xs font-semibold">
                   {initials(u.name)}
                 </span>
               }
@@ -58,7 +59,6 @@ export default function Users() {
         )}
       </div>
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

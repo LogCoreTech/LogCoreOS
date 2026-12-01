@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, History, X } from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
 import { journal as journalApi } from './api'
@@ -113,14 +114,14 @@ export default function Journal() {
   return (
     <div className="max-w-2xl mx-auto w-full flex flex-col flex-1 min-h-0">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4 shrink-0">
-        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Journal</h1><HelpButton section="journal" /><TrashLink module="journal" /></span>
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-4 shrink-0">
+        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">Journal</h1><HelpButton section="journal" /><TrashLink module="journal" /></span>
         <button
           onClick={() => setShowHistory(true)}
-          className="btn-ghost text-xs px-3 py-1.5"
+          className="btn-secondary"
           title="Browse past entries"
         >
-          🗂 History
+          <History className="w-4 h-4" strokeWidth={1.75} /> History
         </button>
       </div>
 
@@ -128,14 +129,14 @@ export default function Journal() {
           instead of stacking as separate cards with gaps between them. */}
       <div className="card flex-1 min-h-0 flex flex-col overflow-hidden p-0">
         {/* Date navigator */}
-        <div className="flex items-center gap-2 p-3 border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
-          <button onClick={() => goDate(-1)} aria-label="Previous day" className="btn-ghost px-3 py-1 text-sm shrink-0">‹</button>
+        <div className="flex items-center gap-1 p-2 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
+          <button onClick={() => goDate(-1)} aria-label="Previous day" className="btn-icon shrink-0"><ChevronLeft className="w-5 h-5" strokeWidth={1.75} /></button>
           <div className="flex-1 text-center min-w-0">
-            <p className="font-medium text-sm truncate">{displayDate}</p>
+            <p className="font-medium text-sm text-fg truncate">{displayDate}</p>
             {date !== today && (
               <button
                 onClick={() => setDate(today)}
-                className="text-xs text-orange-500 hover:underline"
+                className="text-xs font-medium text-orange-500 hover:underline"
               >
                 Back to Today
               </button>
@@ -145,20 +146,20 @@ export default function Journal() {
             onClick={() => goDate(1)}
             disabled={date >= today}
             aria-label="Next day"
-            className="btn-ghost px-3 py-1 text-sm shrink-0 disabled:opacity-30"
+            className="btn-icon shrink-0 disabled:opacity-30 disabled:pointer-events-none"
           >
-            ›
+            <ChevronRight className="w-5 h-5" strokeWidth={1.75} />
           </button>
           <input
             type="date"
             value={date}
             max={today}
             onChange={e => e.target.value && setDate(e.target.value)}
-            className="text-xs text-charcoal-400 bg-transparent cursor-pointer shrink-0"
+            className="text-xs text-charcoal-500 dark:text-charcoal-400 bg-transparent cursor-pointer shrink-0 pr-1"
           />
         </div>
 
-        <div className="px-3 py-2 border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
+        <div className="px-3 py-2 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
           <TagInput value={entryTags} onChange={saveTags} suggestions={tagSuggestions} placeholder="Add a tag…" />
         </div>
 
@@ -186,47 +187,45 @@ export default function Journal() {
         )}
 
         {/* Save */}
-        <div className="p-3 border-t border-charcoal-200 dark:border-charcoal-700 shrink-0">
+        <div className="p-3 border-t border-charcoal-200 dark:border-charcoal-800 shrink-0">
           <button
             onClick={save}
             disabled={saving || loading}
-            className={`btn-primary w-full ${saved ? 'bg-green-500' : ''}`}
+            className={`btn-primary w-full ${saved ? '!bg-green-600 !text-white' : ''}`}
           >
             {saving ? 'Saving…' : saved ? 'Saved ✓' : 'Save Entry'}
           </button>
         </div>
       </div>
 
-      {/* Clears the fixed mobile footer nav so the panel bottom is never hidden behind it */}
-      <div className="h-20 md:hidden shrink-0" aria-hidden="true" />
 
       {/* History drawer */}
       {showHistory && (
         <div className="fixed inset-0 z-50 flex">
           <div className="flex-1 bg-black/40" onClick={() => setShowHistory(false)} />
-          <div ref={historyCardRef} className="w-80 md:w-96 h-full bg-white dark:bg-charcoal-900 border-l border-charcoal-200 dark:border-charcoal-700 flex flex-col shadow-xl">
-            <div className="flex items-center justify-between px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-charcoal-200 dark:border-charcoal-700 shrink-0">
-              <h3 className="text-sm font-semibold">Journal History</h3>
+          <div ref={historyCardRef} className="w-80 max-w-[85vw] md:w-96 h-full bg-white dark:bg-charcoal-900 border-l border-charcoal-200 dark:border-charcoal-800 flex flex-col shadow-xl">
+            <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
+              <h3 className="section-label">Journal History</h3>
               <button
                 onClick={() => setShowHistory(false)}
                 aria-label="Close"
-                className="text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200 text-lg leading-none"
+                className="btn-icon -mr-2"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto">
               {entries.length === 0 ? (
                 <p className="text-sm text-charcoal-400 dark:text-charcoal-500 text-center py-10">No entries yet.</p>
               ) : (
-                <div className="divide-y divide-charcoal-100 dark:divide-charcoal-800">
+                <div className="divide-y divide-charcoal-200 dark:divide-charcoal-800">
                   {entries.map(e => (
                     <button
                       key={e.date}
                       onClick={() => jumpTo(e.date)}
                       className={`w-full text-left px-4 py-3 transition-colors ${
                         e.date === date
-                          ? 'bg-orange-500 text-white'
+                          ? 'bg-orange-500/10 text-fg shadow-[inset_3px_0_0_rgb(var(--accent-500))]'
                           : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-800'
                       }`}
                     >

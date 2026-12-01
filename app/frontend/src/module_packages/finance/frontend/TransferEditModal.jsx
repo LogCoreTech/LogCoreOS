@@ -74,10 +74,10 @@ export default function TransferEditModal({ book, tx, onClose, onSaved, onDelete
 
   return (
     <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card max-w-md w-full p-5">
-        <h3 className="font-semibold mb-4">⇄ Edit transfer</h3>
+      <div ref={cardRef} className="modal-card max-w-md p-5">
+        <h3 className="font-semibold text-lg mb-4">⇄ Edit transfer</h3>
 
-        <div className="text-sm space-y-1 mb-4 p-3 rounded-lg bg-charcoal-50 dark:bg-charcoal-800">
+        <div className="text-sm space-y-1 mb-4 p-3 rounded-lg bg-charcoal-50 dark:bg-charcoal-800 break-words">
           <p><span className="text-charcoal-500 dark:text-charcoal-400">From:</span> {fromLabel}</p>
           <p><span className="text-charcoal-500 dark:text-charcoal-400">To:</span> {toLabel}</p>
           <p className="text-xs text-charcoal-400 dark:text-charcoal-500">
@@ -107,8 +107,8 @@ export default function TransferEditModal({ book, tx, onClose, onSaved, onDelete
 
           {error && <p className="text-sm text-red-500">{error}</p>}
 
-          <div className="flex gap-2 pt-1">
-            <button type="button" onClick={remove} disabled={busy} className="btn-ghost text-red-500">Delete</button>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button type="button" onClick={remove} disabled={busy} className="btn-ghost text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">Delete</button>
             <div className="flex-1" />
             <button type="button" onClick={onClose} disabled={busy} className="btn-ghost">Cancel</button>
             <button type="submit" disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save'}</button>

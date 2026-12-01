@@ -16,7 +16,7 @@ export default function TaggedItemRow({ item }) {
   return (
     <button
       onClick={() => navigate(deepLinkUrl(item._module, item.record_id))}
-      className="w-full flex items-start gap-3 p-3 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800 text-left transition-colors"
+      className="row w-full items-start text-left"
     >
       <span className="text-lg shrink-0" aria-hidden>{mod?.icon || '📄'}</span>
       <div className="min-w-0 flex-1">

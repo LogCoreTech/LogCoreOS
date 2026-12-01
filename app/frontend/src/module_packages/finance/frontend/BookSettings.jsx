@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import { Archive, ArchiveRestore, Trash2, X } from 'lucide-react'
 import { finance as financeApi } from './api'
 import { fmtMoney, toCents } from '../../../components/finance/money'
 import ConfirmDialog from '../../../components/ConfirmDialog'
@@ -173,8 +174,8 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
 
   return (
     <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card max-w-lg w-full p-5 space-y-5 overflow-y-auto">
-        <h3 className="font-semibold">Book settings</h3>
+      <div ref={cardRef} className="modal-card max-w-lg p-5 space-y-5">
+        <h3 className="font-semibold text-lg">Book settings</h3>
 
         {/* Book meta */}
         <div className="grid grid-cols-[1fr_4rem_5rem] gap-2">
@@ -194,62 +195,62 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
 
         {/* Accounts */}
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-widest text-charcoal-500 dark:text-charcoal-400 mb-2">Accounts</h4>
+          <h4 className="section-label mb-2">Accounts</h4>
           <div className="space-y-2">
             {accounts.map(a => (
               <div key={a.id} className={`flex items-center gap-2 text-sm ${a.archived ? 'opacity-50' : ''}`}>
                 <span className="flex-1 min-w-0 truncate">{a.name}</span>
-                <span className="badge bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300 capitalize">{a.type}</span>
-                <span className="text-xs text-charcoal-500 dark:text-charcoal-400 shrink-0">
+                <span className="badge bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-600 dark:text-charcoal-300 capitalize shrink-0">{a.type}</span>
+                <span className="text-xs text-charcoal-500 dark:text-charcoal-400 tabular-nums shrink-0 hidden min-[380px]:inline">
                   opens {fmtMoney(a.opening_balance_cents, currency)}
                 </span>
-                <button onClick={() => toggleAccountArchived(a)} className="btn-ghost text-xs px-2" title={a.archived ? 'Unarchive' : 'Archive'} aria-label={a.archived ? 'Unarchive' : 'Archive'}>
-                  {a.archived ? '↩' : '🗄'}
+                <button onClick={() => toggleAccountArchived(a)} className="btn-icon w-8 h-8 shrink-0" title={a.archived ? 'Unarchive' : 'Archive'} aria-label={a.archived ? 'Unarchive' : 'Archive'}>
+                  {a.archived ? <ArchiveRestore className="w-4 h-4" strokeWidth={1.75} /> : <Archive className="w-4 h-4" strokeWidth={1.75} />}
                 </button>
-                <button onClick={() => removeAccount(a)} className="btn-ghost text-xs px-2 text-red-500" title="Delete" aria-label="Delete">×</button>
+                <button onClick={() => removeAccount(a)} className="btn-icon w-8 h-8 shrink-0 text-red-500 hover:text-red-600" title="Delete" aria-label="Delete"><Trash2 className="w-4 h-4" strokeWidth={1.75} /></button>
               </div>
             ))}
             {accounts.length === 0 && (
               <p className="text-xs text-charcoal-500 dark:text-charcoal-400">No accounts yet — add one to start logging transactions.</p>
             )}
           </div>
-          <div className="flex gap-2 mt-2">
-            <input className="input flex-1" placeholder="Account name" value={newAcct.name}
+          <div className="flex flex-wrap gap-2 mt-2">
+            <input className="input flex-1 min-w-[8rem]" placeholder="Account name" value={newAcct.name}
               onChange={e => setNewAcct({ ...newAcct, name: e.target.value })} maxLength={60} />
             <select className="input w-28" value={newAcct.type} onChange={e => setNewAcct({ ...newAcct, type: e.target.value })}>
               {ACCOUNT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
             </select>
             <input className="input w-24" placeholder="0.00" inputMode="decimal" value={newAcct.opening}
               onChange={e => setNewAcct({ ...newAcct, opening: e.target.value })} title="Opening balance" />
-            <button onClick={addAccount} disabled={busy} aria-label="Add account" className="btn-ghost shrink-0">＋</button>
+            <button onClick={addAccount} disabled={busy} aria-label="Add account" className="btn-secondary px-3 shrink-0">＋</button>
           </div>
         </div>
 
         {/* Categories */}
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-widest text-charcoal-500 dark:text-charcoal-400 mb-2">Categories</h4>
+          <h4 className="section-label mb-2">Categories</h4>
           <div className="flex flex-wrap gap-1.5 mb-2">
             {categories.map(c => (
               <span key={c.name} className={`badge inline-flex items-center gap-1 ${
                 c.kind === 'income'
                   ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
-                  : 'bg-charcoal-100 text-charcoal-700 dark:bg-charcoal-700 dark:text-charcoal-300'
+                  : 'bg-charcoal-100 text-charcoal-700 dark:bg-charcoal-800 dark:text-charcoal-300'
               }`}>
                 {c.name}
                 <button onClick={() => setCategories(categories.filter(x => x.name !== c.name))}
-                  className="hover:text-red-500 leading-none" title="Remove (transactions become uncategorized)" aria-label="Remove category">×</button>
+                  className="hover:text-red-500 leading-none" title="Remove (transactions become uncategorized)" aria-label="Remove category"><X className="w-3 h-3" strokeWidth={2} /></button>
               </span>
             ))}
           </div>
-          <div className="flex gap-2">
-            <input className="input flex-1" placeholder="New category" value={newCat}
+          <div className="flex flex-wrap gap-2">
+            <input className="input flex-1 min-w-[8rem]" placeholder="New category" value={newCat}
               onChange={e => setNewCat(e.target.value)} maxLength={40}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addCategory() } }} />
             <select className="input w-28" value={newCatKind} onChange={e => setNewCatKind(e.target.value)}>
               <option value="expense">expense</option>
               <option value="income">income</option>
             </select>
-            <button onClick={addCategory} aria-label="Add category" className="btn-ghost shrink-0">＋</button>
+            <button onClick={addCategory} aria-label="Add category" className="btn-secondary px-3 shrink-0">＋</button>
           </div>
           <p className="text-[11px] text-charcoal-400 dark:text-charcoal-500 mt-1">
             Category changes apply when you hit Save. Removing one relabels its transactions to Uncategorized.
@@ -258,12 +259,12 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
 
         {/* CSV import */}
         <div>
-          <h4 className="text-xs font-semibold uppercase tracking-widest text-charcoal-500 dark:text-charcoal-400 mb-2">Import CSV</h4>
+          <h4 className="section-label mb-2">Import CSV</h4>
           <p className="text-[11px] text-charcoal-400 dark:text-charcoal-500 mb-2">
             Import a bank statement export. Re-importing the same file skips rows it already has.
           </p>
           <input type="file" accept=".csv,text/csv" onChange={pickCsv}
-            className="text-xs text-charcoal-500 dark:text-charcoal-400" />
+            className="text-xs text-charcoal-500 dark:text-charcoal-400 max-w-full" />
           {csvPreview && (
             <div className="mt-3 space-y-2">
               <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
@@ -292,7 +293,7 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
                   onChange={e => setCsvMap({ ...csvMap, invert_amounts: e.target.checked })} />
                 Flip signs (my bank exports spending as positive numbers)
               </label>
-              <button onClick={importCsv} disabled={csvBusy} className="btn-primary w-full">
+              <button onClick={importCsv} disabled={csvBusy} className="btn-secondary w-full">
                 {csvBusy ? 'Importing…' : `Import ${csvPreview.total_rows} rows`}
               </button>
               {csvResult && (
@@ -306,17 +307,17 @@ export default function BookSettings({ book, onClose, onChanged, onDeletedBook }
         </div>
 
         {/* Danger zone */}
-        <div className="flex items-center gap-2 pt-1 border-t border-charcoal-200 dark:border-charcoal-700">
-          <button onClick={archiveBook} className="btn-ghost text-xs">
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-charcoal-200 dark:border-charcoal-800">
+          <button onClick={archiveBook} className="btn-ghost">
             {book.archived ? 'Unarchive book' : 'Archive book'}
           </button>
-          <button onClick={deleteBook} className="btn-ghost text-xs text-red-500">Delete book</button>
+          <button onClick={deleteBook} className="btn-ghost text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">Delete book</button>
         </div>
 
         {error && <p className="text-sm text-red-500">{error}</p>}
 
         <div className="flex gap-2">
-          <button onClick={onClose} className="btn-ghost flex-1">Close</button>
+          <button onClick={onClose} className="btn-secondary flex-1">Close</button>
           <button onClick={saveBook} disabled={busy} className="btn-primary flex-1">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>

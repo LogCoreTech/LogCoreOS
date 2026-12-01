@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
+import { X } from 'lucide-react'
 import { mcpAccess } from '../../lib/api'
 import { useToast } from '../../lib/toast'
 import useEscapeToClose from '../../lib/useEscapeToClose'
@@ -27,7 +28,7 @@ function ToolList({ tools }) {
     ;(groups[t.label] ||= []).push(t)
   }
   return (
-    <div className="space-y-2 max-h-72 overflow-y-auto border border-charcoal-200 dark:border-charcoal-700 rounded-lg p-2.5">
+    <div className="space-y-2 max-h-72 overflow-y-auto border border-charcoal-200 dark:border-charcoal-800 rounded-lg p-2.5">
       {Object.entries(groups).map(([label, list]) => (
         <div key={label}>
           <p className="text-sm font-medium">{label}</p>
@@ -175,12 +176,12 @@ export default function McpAccessSection() {
                 Set up by {k.created_by_name} · {k.granted_tools.length} tools · waiting for you
               </p>
             </div>
-            <button onClick={() => setModal({ type: 'review', key: k })} className="btn-primary text-sm shrink-0">Review</button>
+            <button onClick={() => setModal({ type: 'review', key: k })} className="btn-primary shrink-0">Review</button>
           </div>
         ))}
 
         {active.map(k => (
-          <div key={k.id} className="flex items-start justify-between gap-3 border-t border-charcoal-100 dark:border-charcoal-800 pt-3 first:border-0 first:pt-0">
+          <div key={k.id} className="flex items-start justify-between gap-3 border-t border-charcoal-200 dark:border-charcoal-800 pt-3 first:border-0 first:pt-0">
             <div className="min-w-0">
               <p className="text-sm font-medium truncate">{k.name}</p>
               <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
@@ -193,8 +194,8 @@ export default function McpAccessSection() {
               )}
             </div>
             <div className="flex flex-col gap-1 shrink-0">
-              <button onClick={() => setModal({ type: 'tools', key: k })} className="btn-ghost text-sm">Tools</button>
-              <button onClick={() => setRevoking(k)} className="btn-ghost text-sm text-red-500">Revoke</button>
+              <button onClick={() => setModal({ type: 'tools', key: k })} className="btn-ghost">Tools</button>
+              <button onClick={() => setRevoking(k)} className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300">Revoke</button>
             </div>
           </div>
         ))}
@@ -203,27 +204,29 @@ export default function McpAccessSection() {
           data.has_open_request ? (
             <p className="text-sm text-charcoal-500 dark:text-charcoal-400">Your request is with the admins.</p>
           ) : (
-            <button onClick={() => setModal({ type: 'request' })} disabled={!data.enabled} className="btn-ghost text-sm">
+            <button onClick={() => setModal({ type: 'request' })} disabled={!data.enabled} className="btn-secondary">
               Request MCP access
             </button>
           )
         )}
       </div>
 
-      {/* Portaled: this section is a .card (backdrop-filter), which would
-          otherwise trap a fixed overlay inside its own box — same reason
-          ConfirmDialog portals (see its 2026-09-05 note). */}
+      {/* Portaled so no ancestor (a filtered or transformed box) can trap
+          the fixed overlay — same reason ConfirmDialog portals (see its
+          2026-09-05 note). */}
       {modal && createPortal(
         <div className="modal-overlay">
-          <div ref={cardRef} className="modal-card p-5 max-w-md max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold">
+          <div ref={cardRef} className="modal-card px-5 pt-3 md:pt-5 max-w-md">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h2 className="font-display text-lg font-semibold min-w-0">
                 {modal.type === 'review' && (newKey || copied ? 'Your MCP key' : `Review “${modal.key.name}”`)}
                 {modal.type === 'change' && `More tools for “${modal.key.name}”`}
                 {modal.type === 'tools' && `“${modal.key.name}” can use`}
                 {modal.type === 'request' && 'Request MCP access'}
               </h2>
-              <button onClick={close} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+              <button onClick={close} aria-label="Close" className="btn-icon -mr-2 shrink-0">
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
             </div>
 
             {modal.type === 'review' && !newKey && !copied && (

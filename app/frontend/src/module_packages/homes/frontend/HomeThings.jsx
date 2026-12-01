@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Pencil, X } from 'lucide-react'
 import { homes as homesApi } from './api'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 
@@ -31,10 +32,10 @@ function warrantyNote(until) {
 function Modal({ title, onClose, children }) {
   return (
     <div className="modal-overlay">
-      <div className="modal-card p-5 max-w-sm w-full">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold">{title}</h3>
-          <button onClick={onClose} aria-label="Close" className="text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+      <div className="modal-card p-5 max-w-sm">
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <h3 className="font-semibold text-lg min-w-0">{title}</h3>
+          <button onClick={onClose} aria-label="Close" className="btn-icon w-8 h-8 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
         {children}
       </div>
@@ -82,10 +83,10 @@ function ThingForm({ home, pool, thing, onClose, onSaved }) {
         </div>
         <input className="input" placeholder="Serial number" value={f.serial} onChange={e => set('serial', e.target.value)} maxLength={120} />
         <div className="grid grid-cols-2 gap-2">
-          <label className="text-xs text-charcoal-500">Bought on
+          <label className="text-xs text-charcoal-500 dark:text-charcoal-400">Bought on
             <input type="date" className="input mt-1" value={f.purchased_on} onChange={e => set('purchased_on', e.target.value)} />
           </label>
-          <label className="text-xs text-charcoal-500">Warranty until
+          <label className="text-xs text-charcoal-500 dark:text-charcoal-400">Warranty until
             <input type="date" className="input mt-1" value={f.warranty_until} onChange={e => set('warranty_until', e.target.value)} />
           </label>
         </div>
@@ -94,7 +95,7 @@ function ThingForm({ home, pool, thing, onClose, onSaved }) {
         <p className="text-[11px] text-charcoal-400">You&apos;ll get a reminder a month before the warranty ends.</p>
         {error && <p className="text-sm text-red-500">{error}</p>}
         <div className="flex gap-2">
-          <button type="button" onClick={onClose} className="btn-ghost flex-1">Cancel</button>
+          <button type="button" onClick={onClose} className="btn-secondary flex-1">Cancel</button>
           <button type="submit" disabled={busy || !f.name.trim()} className="btn-primary flex-1">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
@@ -137,17 +138,17 @@ function ProjectForm({ home, pool, project, onClose, onSaved }) {
           <input className="input" inputMode="decimal" placeholder="Budget ($)" value={f.budget} onChange={e => set('budget', e.target.value)} />
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <label className="text-xs text-charcoal-500">Started
+          <label className="text-xs text-charcoal-500 dark:text-charcoal-400">Started
             <input type="date" className="input mt-1" value={f.started_on} onChange={e => set('started_on', e.target.value)} />
           </label>
-          <label className="text-xs text-charcoal-500">Finished
+          <label className="text-xs text-charcoal-500 dark:text-charcoal-400">Finished
             <input type="date" className="input mt-1" value={f.finished_on} onChange={e => set('finished_on', e.target.value)} />
           </label>
         </div>
         <textarea className="input resize-none" rows={2} placeholder="Notes" value={f.notes} onChange={e => set('notes', e.target.value)} maxLength={2000} />
         {error && <p className="text-sm text-red-500">{error}</p>}
         <div className="flex gap-2">
-          <button type="button" onClick={onClose} className="btn-ghost flex-1">Cancel</button>
+          <button type="button" onClick={onClose} className="btn-secondary flex-1">Cancel</button>
           <button type="submit" disabled={busy || !f.name.trim()} className="btn-primary flex-1">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
@@ -164,7 +165,7 @@ export function ThingsTab({ home, pool, canEdit, onChanged }) {
     <div className="space-y-3">
       {canEdit && (
         <div className="flex justify-end">
-          <button onClick={() => setEditing('new')} className="btn-primary text-sm">+ Thing</button>
+          <button onClick={() => setEditing('new')} className="btn-secondary">+ Thing</button>
         </div>
       )}
       {things.length === 0 ? (
@@ -172,11 +173,11 @@ export function ThingsTab({ home, pool, canEdit, onChanged }) {
           Keep track of appliances and systems here: where they are, model and serial, and when the warranty runs out.
         </div>
       ) : (
-        <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
+        <div className="card">
           {things.map(t => {
             const w = warrantyNote(t.warranty_until)
             return (
-              <div key={t.id} className="p-3 flex items-start gap-3">
+              <div key={t.id} className="row items-start">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium break-words">{t.name}{t.room && <span className="text-charcoal-500 dark:text-charcoal-400 font-normal"> · {t.room}</span>}</p>
                   <p className="text-xs text-charcoal-500 dark:text-charcoal-400 break-words">{[t.brand, t.model, t.serial && `SN ${t.serial}`].filter(Boolean).join(' · ') || t.kind}</p>
@@ -184,15 +185,15 @@ export function ThingsTab({ home, pool, canEdit, onChanged }) {
                 </div>
                 {canEdit && (
                   <div className="flex gap-1 shrink-0">
-                    <button onClick={() => setEditing(t)} aria-label={`Edit ${t.name}`} className="text-charcoal-400 hover:text-orange-500 p-1 text-xs">✎</button>
+                    <button onClick={() => setEditing(t)} aria-label={`Edit ${t.name}`} className="btn-icon w-8 h-8"><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
                     <button
                       onClick={() => setConfirm({
                         title: 'Remove thing', message: `Remove "${t.name}" from this home?`, confirmLabel: 'Remove', danger: true,
                         onConfirm: async () => { setConfirm(null); await homesApi.removeThing(home.id, t.id, pool); onChanged() },
                       })}
                       aria-label={`Remove ${t.name}`}
-                      className="text-charcoal-400 hover:text-red-500 p-1 text-xs"
-                    >✕</button>
+                      className="btn-icon w-8 h-8 hover:text-red-500"
+                    ><X className="w-4 h-4" strokeWidth={1.75} /></button>
                   </div>
                 )}
               </div>
@@ -225,7 +226,7 @@ export function ProjectsTab({ home, pool, canEdit, onChanged }) {
     <div className="space-y-3">
       {canEdit && (
         <div className="flex justify-end">
-          <button onClick={() => setEditing('new')} className="btn-primary text-sm">+ Project</button>
+          <button onClick={() => setEditing('new')} className="btn-secondary">+ Project</button>
         </div>
       )}
       {projects.length === 0 ? (
@@ -248,19 +249,19 @@ export function ProjectsTab({ home, pool, canEdit, onChanged }) {
                   </div>
                   {canEdit && (
                     <div className="flex gap-1 shrink-0">
-                      <button onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`} className="text-charcoal-400 hover:text-orange-500 p-1 text-xs">✎</button>
+                      <button onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`} className="btn-icon w-8 h-8"><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
                       <button
                         onClick={() => setConfirm({
                           title: 'Delete project', message: `Delete "${p.name}"? Its expenses stay in Finance.`, confirmLabel: 'Delete', danger: true,
                           onConfirm: async () => { setConfirm(null); await homesApi.removeProject(home.id, p.id, pool); onChanged() },
                         })}
                         aria-label={`Delete ${p.name}`}
-                        className="text-charcoal-400 hover:text-red-500 p-1 text-xs"
-                      >✕</button>
+                        className="btn-icon w-8 h-8 hover:text-red-500"
+                      ><X className="w-4 h-4" strokeWidth={1.75} /></button>
                     </div>
                   )}
                 </div>
-                <div className="mt-2 text-xs flex justify-between gap-2">
+                <div className="mt-2 text-xs flex justify-between gap-2 tabular-nums">
                   <span>Spent {money(used)}</span>
                   <span className="text-charcoal-500 dark:text-charcoal-400">{p.budget_cents != null ? `of ${money(p.budget_cents)}` : 'no budget set'}</span>
                 </div>

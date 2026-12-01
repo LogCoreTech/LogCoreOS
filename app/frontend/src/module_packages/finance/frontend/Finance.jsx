@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { Landmark, Settings } from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
 import TrashLink from '../../../components/TrashLink'
 import SelectCheckbox from '../../../components/SelectCheckbox'
@@ -118,24 +119,24 @@ export default function Finance() {
   return (
     <div className="w-full max-w-3xl mx-auto space-y-5 overflow-x-hidden">
       <PullToRefreshIndicator {...pull} />
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <span className="flex flex-wrap items-center gap-2 min-w-0">
-          <h1 className="text-2xl font-bold">Finance</h1>
+          <h1 className="page-title">Finance</h1>
           <HelpButton section="finance" />
           <TrashLink module="finance" />
-          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary text-sm whitespace-nowrap md:hidden">＋ New book</button>}
+          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap md:hidden">＋ New book</button>}
         </span>
-        <div className="flex flex-wrap gap-2 min-w-0">
-          <button onClick={() => setShowBank(true)} className="btn-ghost text-sm whitespace-nowrap">🏦 Bank</button>
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
+          <button onClick={() => setShowBank(true)} className="btn-ghost whitespace-nowrap"><Landmark className="w-4 h-4" strokeWidth={1.75} />Bank</button>
           {active?.archived && canEdit && (
-            <button onClick={unarchiveBook} className="btn-ghost text-sm">Unarchive</button>
+            <button onClick={unarchiveBook} className="btn-ghost whitespace-nowrap">Unarchive</button>
           )}
           {active && canEdit && !active.archived && (
-            <button onClick={() => setShowSettings(true)} className="btn-ghost text-sm">⚙ Settings</button>
+            <button onClick={() => setShowSettings(true)} className="btn-ghost whitespace-nowrap"><Settings className="w-4 h-4" strokeWidth={1.75} />Settings</button>
           )}
           <button
             onClick={() => setShowArchived(s => !s)}
-            className="btn-ghost text-sm whitespace-nowrap"
+            className="btn-ghost whitespace-nowrap"
             title={showArchived ? 'Hide archived books' : 'Show archived books'}
           >
             {showArchived ? 'Hide archived' : 'Show archived'}
@@ -143,9 +144,9 @@ export default function Finance() {
           {/* Books are tucked away (owner, 2026-11-30: keep them, "it won't be needed
               likely"): the big button only starts the first book; after that a
               quiet one makes another. */}
-          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap hidden md:inline-block">＋ New book</button>}
+          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap hidden md:inline-flex">＋ New book</button>}
           {canMakeBooks && books.length > 0 && (
-            <button onClick={() => setShowNewBook(true)} className="btn-ghost text-sm whitespace-nowrap" title="Start another money book">＋ Book</button>
+            <button onClick={() => setShowNewBook(true)} className="btn-ghost whitespace-nowrap" title="Start another money book">＋ Book</button>
           )}
         </div>
       </div>
@@ -157,11 +158,7 @@ export default function Finance() {
             <button
               key={b.id}
               onClick={() => selectBook(b.id)}
-              className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
-                active?.id === b.id
-                  ? 'border-orange-500 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                  : 'border-charcoal-200 dark:border-charcoal-700 text-charcoal-600 dark:text-charcoal-300'
-              } ${b.archived ? 'opacity-50' : ''}`}
+              className={`pill max-w-full ${active?.id === b.id ? 'pill-on' : ''} ${b.archived ? 'opacity-50' : ''}`}
             >
               {b.icon} {b.name}
               {b.archived && ' 🗄'}
@@ -182,7 +179,7 @@ export default function Finance() {
       ) : (
         <>
           {/* View tabs */}
-          <div role="tablist" aria-label="Book view" className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1">
+          <div role="tablist" aria-label="Book view" className="tabs">
             {['overview', 'transactions', 'budgets', 'recurring'].map((v, i, arr) => (
               <button
                 key={v}
@@ -197,11 +194,7 @@ export default function Finance() {
                   onActivate: setView,
                   refs: viewTabRefs,
                 })}
-                className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
-                  view === v
-                    ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
-                    : 'text-charcoal-500 dark:text-charcoal-400'
-                }`}
+                className={`tab capitalize ${view === v ? 'tab-on' : ''}`}
               >
                 {v}
               </button>
@@ -283,7 +276,6 @@ export default function Finance() {
         />
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }
@@ -327,12 +319,12 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
       {/* Balance summary */}
       <div className="card p-5">
         <div className="flex items-center justify-between mb-3 gap-2">
-          <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+          <h2 className="section-label">
             {book._owner === 'household' ? 'Family balance' : 'Balance'}
           </h2>
-          <div className="flex items-center gap-2">
-            {canEdit && <button onClick={onAddAccount} className="btn-ghost text-xs">＋ Account</button>}
-            <span className="text-xl font-bold">{fmtMoney(book.total_cents, book.currency)}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            {canEdit && <button onClick={onAddAccount} className="pill shrink-0">＋ Account</button>}
+            <span className="text-xl font-bold tabular-nums truncate">{fmtMoney(book.total_cents, book.currency)}</span>
           </div>
         </div>
         {accounts.length === 0 ? (
@@ -347,12 +339,12 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
         ) : (
           <div className="space-y-2">
             {accounts.map(a => (
-              <div key={a.id} className="flex items-center justify-between text-sm">
+              <div key={a.id} className="flex items-center justify-between gap-2 text-sm">
                 <span className="flex items-center gap-2 min-w-0">
                   <span className="truncate">{a.name}</span>
-                  <span className="badge bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-600 dark:text-charcoal-300 capitalize">{a.type}</span>
+                  <span className="badge bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-600 dark:text-charcoal-300 capitalize shrink-0">{a.type}</span>
                 </span>
-                <span className="font-medium shrink-0">{fmtMoney(book.balances?.[a.id], book.currency)}</span>
+                <span className="font-medium tabular-nums shrink-0">{fmtMoney(book.balances?.[a.id], book.currency)}</span>
               </div>
             ))}
           </div>
@@ -361,15 +353,15 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
 
       {/* This month */}
       <div className="card p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">This month</h2>
-          {canEdit && <button onClick={onAddTx} className="btn-ghost text-xs">＋ Add transaction</button>}
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+          <h2 className="section-label">This month</h2>
+          {canEdit && <button onClick={onAddTx} className="pill">＋ Add transaction</button>}
         </div>
         {!report ? (
           <p className="text-sm text-charcoal-500 dark:text-charcoal-400">No data yet.</p>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-3 text-center mb-4">
+            <div className="grid grid-cols-3 gap-3 text-center mb-4 tabular-nums">
               <div>
                 <p className="text-xs text-charcoal-500 dark:text-charcoal-400">Income</p>
                 <p className="font-semibold text-green-600 dark:text-green-400">{fmtMoney(report.income_cents, book.currency)}</p>
@@ -388,9 +380,9 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
             {topExpenses.length > 0 && (
               <div className="space-y-1.5">
                 {topExpenses.map(c => (
-                  <div key={c.category || '(uncategorized)'} className="flex items-center justify-between text-sm">
-                    <span className="text-charcoal-600 dark:text-charcoal-300">{c.category || 'Uncategorized'}</span>
-                    <span>{fmtMoney(c.expense_cents, book.currency)}</span>
+                  <div key={c.category || '(uncategorized)'} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="text-charcoal-600 dark:text-charcoal-300 truncate">{c.category || 'Uncategorized'}</span>
+                    <span className="tabular-nums shrink-0">{fmtMoney(c.expense_cents, book.currency)}</span>
                   </div>
                 ))}
               </div>
@@ -402,7 +394,7 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
       {/* Projected balance (hidden when balances are capped away server-side) */}
       {accounts.length > 0 && book.balances && (
         <div className="card p-5">
-          <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400 mb-3">
+          <h2 className="section-label mb-3">
             Projected balance
           </h2>
           <div className="flex gap-2 flex-wrap items-center mb-3">
@@ -418,7 +410,7 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
             </p>
           ) : (
             <>
-              <div className="flex items-baseline justify-between mb-2">
+              <div className="flex items-baseline justify-between gap-2 flex-wrap mb-2 tabular-nums">
                 <span className="text-sm text-charcoal-500 dark:text-charcoal-400">
                   {fmtMoney(projection.current_cents, book.currency)} today →
                 </span>
@@ -433,9 +425,9 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
               ) : (
                 <div className="space-y-1">
                   {projection.items.map((i, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-xs text-charcoal-500 dark:text-charcoal-400">
-                      <span>{i.date} · {i.name}{i.source === 'planned' ? ' (planned)' : ''}</span>
-                      <span className={i.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}>
+                    <div key={idx} className="flex items-center justify-between gap-2 text-xs text-charcoal-500 dark:text-charcoal-400">
+                      <span className="min-w-0 truncate">{i.date} · {i.name}{i.source === 'planned' ? ' (planned)' : ''}</span>
+                      <span className={`tabular-nums shrink-0 ${i.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
                         {fmtMoney(i.amount_cents, book.currency)}
                       </span>
                     </div>
@@ -534,7 +526,7 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
         </select>
         <button
           onClick={() => (bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true))}
-          className="btn-ghost text-sm md:hidden"
+          className="btn-ghost md:hidden"
         >
           {bulkSelect.active ? 'Cancel' : 'Select'}
         </button>
@@ -562,7 +554,7 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
           <p>No transactions{q || account || category !== '__all' ? ' match these filters' : ' yet'}.</p>
         </div>
       ) : (
-        <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-700/60">
+        <div className="card">
           {items.map(tx => {
             const isTransfer = !!tx.transfer_pair_id
             const editable = rowEditable(tx)
@@ -573,7 +565,7 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
             return (
               <div
                 key={tx.id}
-                className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-charcoal-50 dark:hover:bg-charcoal-800/60 transition-colors"
+                className="row"
               >
                 {selectable && (
                   <SelectCheckbox
@@ -601,7 +593,7 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
                       {isTransfer ? ` · ${tx.transfer_peer_account_name}` : (tx.category ? ` · ${tx.category}` : '')}
                     </p>
                   </div>
-                  <span className={`font-medium text-sm shrink-0 ${isTransfer ? 'text-charcoal-500 dark:text-charcoal-400' : tx.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
+                  <span className={`font-medium text-sm tabular-nums shrink-0 ${isTransfer ? 'text-charcoal-500 dark:text-charcoal-400' : tx.amount_cents > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
                     {fmtMoney(tx.amount_cents, book.currency)}
                   </span>
                 </button>
@@ -612,7 +604,7 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
       )}
 
       {items.length < total && (
-        <button onClick={() => setOffset(offset + LIMIT)} className="btn-ghost w-full text-sm">
+        <button onClick={() => setOffset(offset + LIMIT)} className="btn-ghost w-full">
           Load more ({total - items.length} left)
         </button>
       )}
@@ -671,8 +663,8 @@ function NewBookModal({ onClose, onCreated }) {
 
   return (
     <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card max-w-sm w-full p-5">
-        <h3 className="font-semibold mb-4">New book</h3>
+      <div ref={cardRef} className="modal-card max-w-sm p-5">
+        <h3 className="font-semibold text-lg mb-4">New book</h3>
         <form onSubmit={submit} className="space-y-3">
           <div className="grid grid-cols-[1fr_4rem] gap-2">
             <div>
@@ -696,7 +688,7 @@ function NewBookModal({ onClose, onCreated }) {
           <p className="text-[11px] text-charcoal-400 dark:text-charcoal-500">{hint}</p>
           {error && <p className="text-sm text-red-500">{error}</p>}
           <div className="flex gap-2 pt-1">
-            <button type="button" onClick={onClose} disabled={busy} className="btn-ghost flex-1">Cancel</button>
+            <button type="button" onClick={onClose} disabled={busy} className="btn-secondary flex-1">Cancel</button>
             <button type="submit" disabled={busy || !name.trim()} className="btn-primary flex-1">
               {busy ? 'Creating…' : 'Create'}
             </button>

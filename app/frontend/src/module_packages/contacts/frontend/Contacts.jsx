@@ -181,18 +181,18 @@ export default function Contacts() {
   return (
     <div className="w-full max-w-3xl mx-auto space-y-4">
       <PullToRefreshIndicator {...pull} />
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="flex items-center gap-2"><h1 className="text-2xl font-bold">Contacts</h1><HelpButton section="contacts" /><TrashLink module="contacts" /></span>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">Contacts</h1><HelpButton section="contacts" /><TrashLink module="contacts" /></span>
         <div className="flex flex-wrap gap-2 min-w-0">
           <button
             onClick={() => (bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true))}
-            className="btn-ghost text-sm md:hidden"
+            className="btn-ghost md:hidden"
           >
             {bulkSelect.active ? 'Cancel' : 'Select'}
           </button>
-          <button onClick={() => setShowArchived(s => !s)} className="btn-ghost text-sm">{showArchived ? 'Hide archived' : 'Show archived'}</button>
+          <button onClick={() => setShowArchived(s => !s)} className="btn-ghost">{showArchived ? 'Hide archived' : 'Show archived'}</button>
           {eligibleForConvert.length > 0 && (
-            <button onClick={() => setShowBulkConvert(true)} className="btn-ghost text-sm">
+            <button onClick={() => setShowBulkConvert(true)} className="btn-ghost">
               🏠 Share with family ({eligibleForConvert.length})
             </button>
           )}
@@ -227,38 +227,39 @@ export default function Contacts() {
             onCta={() => setModal({})}
           />
         ) : (
-          <div className="card p-8 text-center text-charcoal-500">
+          <div className="card p-8 text-center text-charcoal-500 dark:text-charcoal-400">
             <p className="text-4xl mb-2">👥</p>
             <p>No matches.</p>
           </div>
         )
       ) : (
         <div className="flex gap-2">
-          <div className="flex-1 min-w-0 space-y-2">
-            {mineMatch && <ContactRow contact={mineMatch} user={user} onOpen={openContact} />}
-            {letterGroups.map(g => (
-              <div key={g.letter} id={`contact-letter-${g.letter}`}>
-                <h2 className="sticky top-0 z-10 -mx-1 px-1 py-1 bg-charcoal-50/95 dark:bg-charcoal-900/95 backdrop-blur-sm text-xs font-semibold uppercase tracking-widest text-charcoal-500 dark:text-charcoal-400">
-                  {g.letter}
-                </h2>
-                <div className="space-y-2 mt-1">
-                  {g.contacts.map(c => (
-                    <ContactRow
-                      key={c.id}
-                      contact={c}
-                      user={user}
-                      onOpen={openContact}
-                      selectable={!c.self_of}
-                      selectActive={bulkSelect.active}
-                      selected={bulkSelect.isSelected(c)}
-                      onToggleSelect={() => bulkSelect.toggle(c)}
-                    />
-                  ))}
+          <div className="flex-1 min-w-0">
+            <div className="card">
+              {mineMatch && <ContactRow contact={mineMatch} user={user} onOpen={openContact} />}
+              {letterGroups.map(g => (
+                <div key={g.letter} id={`contact-letter-${g.letter}`}
+                  className="[&:first-child>h2]:border-t-0 [&:first-child>h2]:rounded-t-[calc(var(--card-radius)_-_1px)]">
+                  <h2 className="section-label sticky top-0 z-10 px-3 py-1.5 bg-charcoal-50 dark:bg-charcoal-950 border-y border-charcoal-200 dark:border-charcoal-800">
+                    {g.letter}
+                  </h2>
+                  <div>
+                    {g.contacts.map(c => (
+                      <ContactRow
+                        key={c.id}
+                        contact={c}
+                        user={user}
+                        onOpen={openContact}
+                        selectable={!c.self_of}
+                        selectActive={bulkSelect.active}
+                        selected={bulkSelect.isSelected(c)}
+                        onToggleSelect={() => bulkSelect.toggle(c)}
+                      />
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-            {/* Clears the fixed mobile footer nav so the last row is never hidden behind it */}
-            <div className="h-20 md:hidden" aria-hidden="true" />
+              ))}
+            </div>
           </div>
 
           {/* A-Z jump strip */}
@@ -325,17 +326,16 @@ export default function Contacts() {
 }
 
 function ContactRow({ contact: c, user, onOpen, selectable, selectActive, selected, onToggleSelect }) {
-  // `.card`'s backdrop-blur gives every row its own stacking context, so the
-  // presence popover's z-index only ever wins comparisons inside its own
-  // row — the next row (a later, un-elevated sibling stacking context) was
-  // painting over it regardless (owner report, 2026-08-18: popover
-  // "partially hidden by the contact below it"). Boosting *this* row's own
-  // stacking context above its siblings while its popover is open fixes it
-  // without introducing this codebase's first portal-based popover.
+  // Rows used to be blurred cards, each its own stacking context, so the
+  // presence popover's z-index only ever won inside its own row and the next
+  // row painted over it (owner report, 2026-08-18: popover "partially hidden
+  // by the contact below it"). Rows are plain `.row`s now (UI overhaul,
+  // 2026-11-30), but lifting the open row above its siblings stays: it costs
+  // nothing and keeps the popover on top whatever the row's styling becomes.
   const [popoverOpen, setPopoverOpen] = useState(false)
   return (
     <div
-      className={`card p-3 flex items-center gap-3 ${popoverOpen ? 'relative z-20' : ''} ${c.archived ? 'opacity-50' : ''}`}>
+      className={`row ${popoverOpen ? 'relative z-20' : ''} ${c.archived ? 'opacity-50' : ''}`}>
       {selectable && (
         <SelectCheckbox
           checked={selected}

@@ -34,7 +34,7 @@ function Section({ title, to, linkLabel, children }) {
   return (
     <section className="card p-4">
       <div className="flex items-center justify-between gap-2 mb-2">
-        <h2 className="font-semibold">{title}</h2>
+        <h2 className="font-semibold min-w-0 truncate">{title}</h2>
         {to && <Link to={to} className="text-xs text-orange-600 dark:text-orange-400 shrink-0">{linkLabel || 'Open'} →</Link>}
       </div>
       {children}
@@ -103,7 +103,7 @@ export default function Today() {
     <div className="w-full max-w-3xl mx-auto space-y-4">
       <PullToRefreshIndicator {...pull} />
       <div>
-        <h1 className="text-2xl font-bold">{greeting(data.name)}</h1>
+        <h1 className="page-title">{greeting(data.name)}</h1>
         <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-0.5">{longDate(data.date)}</p>
       </div>
       {error && <p className="text-sm text-red-500">{error}</p>}
@@ -111,7 +111,7 @@ export default function Today() {
       {t && (
         <Section title="To do" to="/tasks" linkLabel="All tasks">
           {nothingToDo ? <Empty>Nothing due. Enjoy the day.</Empty> : (
-            <ul className="divide-y divide-charcoal-100 dark:divide-charcoal-800">
+            <ul className="divide-y divide-charcoal-200 dark:divide-charcoal-800">
               {t.overdue.map(x => <TaskRow key={x.id} task={x} user={user} todayIso={data.date} onToggle={toggle} tone="late" />)}
               {t.today.map(x => <TaskRow key={x.id} task={x} user={user} todayIso={data.date} onToggle={toggle} />)}
               {t.important.map(x => <TaskRow key={x.id} task={x} user={user} todayIso={data.date} onToggle={toggle} />)}
@@ -169,7 +169,6 @@ export default function Today() {
       <p className="text-xs text-charcoal-400 dark:text-charcoal-500">
         Want your own layout? Build one in <Link to="/dashboards" className="text-orange-600 dark:text-orange-400">Dashboards</Link>.
       </p>
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Pencil, X } from 'lucide-react'
 import { contacts as contactsApi } from './api'
 import ContactAvatar from './ContactAvatar'
 import ProfilePageSection from './ProfilePageSection'
@@ -33,7 +34,7 @@ function ProfileSection({ title, items, hiddenBadge }) {
   if (populated.length === 0) return null
   return (
     <div>
-      <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1 flex items-center gap-1.5">
+      <div className="section-label mb-1 flex items-center gap-1.5">
         {title}{hiddenBadge}
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
@@ -62,7 +63,7 @@ function ProfileSection({ title, items, hiddenBadge }) {
 // hidden without opening edit mode.
 function HiddenBadge() {
   return (
-    <span className="badge bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-500 dark:text-charcoal-400 text-[10px] normal-case">
+    <span className="badge bg-charcoal-100 dark:bg-charcoal-700 text-charcoal-500 dark:text-charcoal-400 text-[10px] normal-case tracking-normal">
       hidden from others
     </span>
   )
@@ -110,30 +111,30 @@ export default function ContactDetail({ contact, user, onClose, onEdit, fullPage
   const hiddenSections = contact.hidden_sections || []
   const isHidden = key => isMe && hiddenSections.includes(key)
 
-  const cardShell = fullPage ? 'w-full max-w-2xl mx-auto p-4 md:p-0' : 'modal-card max-w-2xl w-full p-5 max-h-[90dvh] overflow-y-auto'
+  const cardShell = fullPage ? 'w-full max-w-2xl mx-auto p-4 md:p-0' : 'modal-card max-w-2xl p-5'
 
   return (
     <div className={fullPage ? '' : 'modal-overlay'}>
       <div ref={cardRef} className={cardShell}>
         {fullPage && (
-          <button onClick={onClose} className="text-sm text-charcoal-500 hover:text-orange-500 transition-colors mb-2">← Back</button>
+          <button onClick={onClose} className="btn-ghost -ml-3 mb-2">← Back</button>
         )}
         <div className="flex items-start justify-between gap-2 mb-3">
           <div className="flex items-center gap-3 min-w-0">
             <ContactAvatar contact={contact} size="w-12 h-12" textSize="text-2xl" />
             <div className="min-w-0">
-              <h3 className="font-semibold text-lg truncate">{contact.name}</h3>
+              <h3 className={`${fullPage ? 'page-title' : 'font-semibold text-lg'} truncate`}>{contact.name}</h3>
               <div className="flex gap-1 flex-wrap mt-1">
                 {isMe && <span className="badge bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300 font-semibold">ME</span>}
-                {contact.status && <span className="badge bg-charcoal-100 dark:bg-charcoal-700">{contact.status}</span>}
+                {contact.status && <span className="badge bg-charcoal-100 dark:bg-charcoal-800">{contact.status}</span>}
                 {(contact.tags || []).map(t => <span key={t} className="badge bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">{t}</span>)}
                 {contact._owner && <span className="badge bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{contact._owner === 'household' ? '🏠 Family' : contact._owner}</span>}
               </div>
             </div>
           </div>
-          <div className="flex gap-2 shrink-0">
-            {canEdit && <button onClick={onEdit} className="btn-ghost text-sm">✎ Edit</button>}
-            {!fullPage && <button onClick={onClose} aria-label="Close" className="btn-ghost text-sm">✕</button>}
+          <div className="flex items-center gap-1 shrink-0">
+            {canEdit && <button onClick={onEdit} className="btn-ghost"><Pencil className="w-4 h-4" strokeWidth={1.75} />Edit</button>}
+            {!fullPage && <button onClick={onClose} aria-label="Close" className="btn-icon"><X className="w-4 h-4" strokeWidth={1.75} /></button>}
           </div>
         </div>
 
@@ -154,7 +155,7 @@ export default function ContactDetail({ contact, user, onClose, onEdit, fullPage
 
           {(contact.marital_status || contact.pets || affiliated.length > 0) && (
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1 flex items-center gap-1.5">
+              <div className="section-label mb-1 flex items-center gap-1.5">
                 Family{isHidden('family') && <HiddenBadge />}
               </div>
               <div className="text-sm space-y-1">
@@ -165,7 +166,7 @@ export default function ContactDetail({ contact, user, onClose, onEdit, fullPage
                 <div className="flex gap-1 flex-wrap mt-1">
                   {affiliated.map(a => (
                     <button key={a.id} onClick={() => navigate(`/contacts?contact=${a.id}`)}
-                      className="badge bg-charcoal-100 dark:bg-charcoal-700 hover:underline">
+                      className="badge bg-charcoal-100 dark:bg-charcoal-800 hover:underline">
                       🧑 {a.name}
                     </button>
                   ))}
@@ -181,7 +182,7 @@ export default function ContactDetail({ contact, user, onClose, onEdit, fullPage
 
           {priorities.length > 0 && (
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1 flex items-center gap-1.5">
+              <div className="section-label mb-1 flex items-center gap-1.5">
                 Life Priorities{isHidden('priorities') && <HiddenBadge />}
               </div>
               <ol className="text-sm list-decimal list-inside space-y-0.5">
@@ -216,7 +217,7 @@ export default function ContactDetail({ contact, user, onClose, onEdit, fullPage
 
           {contact.notes && (
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-charcoal-400 mb-1">Notes</div>
+              <div className="section-label mb-1">Notes</div>
               <p className="text-sm whitespace-pre-wrap break-words text-charcoal-600 dark:text-charcoal-300">{contact.notes}</p>
             </div>
           )}
@@ -225,7 +226,7 @@ export default function ContactDetail({ contact, user, onClose, onEdit, fullPage
           {fin?.available && fin.tx_count > 0 && (
             <div className="card p-3 text-sm space-y-2">
               {fin?.available && (fin.tx_count > 0 || fin.spent_cents > 0 || fin.received_cents > 0) && (
-                <div className="flex gap-4 flex-wrap">
+                <div className="flex gap-4 flex-wrap tabular-nums">
                   <span>💸 Spent: <b>{money(fin.spent_cents)}</b></span>
                   <span>💰 Received: <b>{money(fin.received_cents)}</b></span>
                   <span className="text-charcoal-500">{fin.tx_count} transactions</span>
@@ -239,7 +240,6 @@ export default function ContactDetail({ contact, user, onClose, onEdit, fullPage
           {/* fullPage renders as normal page content inside <main>, which the
               fixed mobile footer nav floats over — without this the last
               section sits behind the footer until you force-scroll past it. */}
-          {fullPage && <div className="h-20 md:hidden" aria-hidden="true" />}
         </div>
       </div>
     </div>

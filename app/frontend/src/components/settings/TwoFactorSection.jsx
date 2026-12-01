@@ -29,11 +29,11 @@ function RecoveryCodesBox({ codes, onDone }) {
       <div className="grid grid-cols-2 gap-1 font-mono select-all">
         {codes.map(c => <span key={c}>{c}</span>)}
       </div>
-      <div className="flex gap-2 mt-3">
-        <button onClick={copyAll} className="btn-ghost text-sm">
+      <div className="flex gap-2 flex-wrap mt-3">
+        <button onClick={copyAll} className="btn-ghost">
           {copied ? '✓ Copied' : 'Copy all'}
         </button>
-        <button onClick={onDone} className="btn-primary text-sm">
+        <button onClick={onDone} className="btn-primary">
           I&apos;ve saved these — Done
         </button>
       </div>
@@ -66,7 +66,7 @@ function SetupFlow({ setupData, onEnabled, onCancel }) {
         <img
           src={setupData.qr_code}
           alt="Scan with your authenticator app"
-          className="w-48 h-48 rounded-lg border border-charcoal-200 dark:border-charcoal-700"
+          className="w-48 h-48 rounded-lg border border-charcoal-200 dark:border-charcoal-800"
         />
       </div>
       <div>
@@ -95,10 +95,10 @@ function SetupFlow({ setupData, onEnabled, onCancel }) {
         </div>
         {error && <p className="text-sm text-red-500">{error}</p>}
         <div className="flex gap-2">
-          <button type="submit" disabled={enabling || code.length < 6} className="btn-primary text-sm disabled:opacity-50">
+          <button type="submit" disabled={enabling || code.length < 6} className="btn-primary">
             {enabling ? 'Confirming…' : 'Confirm'}
           </button>
-          <button type="button" onClick={onCancel} className="btn-ghost text-sm">Cancel</button>
+          <button type="button" onClick={onCancel} className="btn-ghost">Cancel</button>
         </div>
       </form>
     </div>
@@ -216,17 +216,17 @@ export default function TwoFactorSection() {
 
           {!showDisable && !showRegen && (
             <div className="flex gap-2 flex-wrap">
-              <button onClick={() => setShowRegen(true)} className="btn-ghost text-sm">
+              <button onClick={() => setShowRegen(true)} className="btn-secondary">
                 Generate new recovery codes
               </button>
-              <button onClick={() => setShowDisable(true)} className="text-sm text-red-500 hover:text-red-600 font-medium">
+              <button onClick={() => setShowDisable(true)} className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300">
                 Disable 2FA
               </button>
             </div>
           )}
 
           {showRegen && (
-            <form onSubmit={regenerate} className="space-y-2 border-t border-charcoal-100 dark:border-charcoal-800 pt-3">
+            <form onSubmit={regenerate} className="space-y-2 border-t border-charcoal-200 dark:border-charcoal-800 pt-3">
               <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
                 This invalidates your existing recovery codes. Enter a code from your app to confirm.
               </p>
@@ -237,10 +237,10 @@ export default function TwoFactorSection() {
               />
               {regenError && <p className="text-sm text-red-500">{regenError}</p>}
               <div className="flex gap-2">
-                <button type="submit" disabled={regenerating} className="btn-primary text-sm disabled:opacity-50">
+                <button type="submit" disabled={regenerating} className="btn-primary">
                   {regenerating ? 'Generating…' : 'Generate'}
                 </button>
-                <button type="button" onClick={() => { setShowRegen(false); setRegenCode(''); setRegenError('') }} className="btn-ghost text-sm">
+                <button type="button" onClick={() => { setShowRegen(false); setRegenCode(''); setRegenError('') }} className="btn-ghost">
                   Cancel
                 </button>
               </div>
@@ -248,7 +248,7 @@ export default function TwoFactorSection() {
           )}
 
           {showDisable && (
-            <form onSubmit={disable} className="space-y-2 border-t border-charcoal-100 dark:border-charcoal-800 pt-3">
+            <form onSubmit={disable} className="space-y-2 border-t border-charcoal-200 dark:border-charcoal-800 pt-3">
               <div>
                 <label className="block text-sm font-medium mb-1">Current password</label>
                 <input
@@ -265,13 +265,13 @@ export default function TwoFactorSection() {
               </div>
               {disableError && <p className="text-sm text-red-500">{disableError}</p>}
               <div className="flex gap-2">
-                <button type="submit" disabled={disabling} className="text-sm text-red-500 hover:text-red-600 font-medium disabled:opacity-50">
+                <button type="submit" disabled={disabling} className="btn-ghost text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300">
                   {disabling ? 'Disabling…' : 'Confirm disable'}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setShowDisable(false); setDisablePassword(''); setDisableCode(''); setDisableError('') }}
-                  className="btn-ghost text-sm"
+                  className="btn-ghost"
                 >
                   Cancel
                 </button>
@@ -280,7 +280,7 @@ export default function TwoFactorSection() {
           )}
         </div>
       ) : (
-        <button onClick={startSetup} disabled={startingSetup} className="btn-primary text-sm disabled:opacity-50">
+        <button onClick={startSetup} disabled={startingSetup} className="btn-primary">
           {startingSetup ? 'Starting…' : 'Set up 2FA'}
         </button>
       )}

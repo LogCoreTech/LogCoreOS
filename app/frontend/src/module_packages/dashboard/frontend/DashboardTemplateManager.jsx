@@ -8,6 +8,7 @@ import { BLOCK_REGISTRY } from '../../../components/dashboard/blockRegistry'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
+import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
 
 const SUBJECT_TYPES = [
   { value: '', label: 'None — just a reusable block set' },
@@ -161,11 +162,11 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
 
   function Row({ t, actions }) {
     return (
-      <div className="flex items-center gap-2 p-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-800 transition-colors">
+      <div className="row px-2 py-2">
         <span className="text-lg w-7 text-center">{t.icon || '📊'}</span>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium truncate">{t.label}</p>
-          <p className="text-xs text-charcoal-400 truncate">
+          <p className="text-sm font-medium text-fg truncate">{t.label}</p>
+          <p className="text-xs text-charcoal-500 dark:text-charcoal-400 truncate">
             {(t.blocks || []).length} block{(t.blocks || []).length !== 1 ? 's' : ''}
             {t.subject_type ? ` · per-${t.subject_type}` : ''}
             {t._scope === 'shared' && t._owner ? ` · from ${t._owner}` : ''}
@@ -182,30 +183,30 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
 
   return (
     <div className="modal-overlay">
-      <div ref={cardRef} className="modal-card p-5 max-w-lg">
+      <div ref={cardRef} className="modal-card px-5 pt-5 max-w-lg">
         <div className="flex items-center justify-between gap-2 mb-4">
           <h2 className="font-semibold min-w-0 flex-1 truncate">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="shrink-0 text-charcoal-400 hover:text-charcoal-700 dark:hover:text-charcoal-200">✕</button>
+          <button onClick={onClose} aria-label="Close" className="btn-icon -mr-2 shrink-0"><X className="w-4 h-4" strokeWidth={1.75} /></button>
         </div>
 
         {view.mode === 'list' && (
           <div className="space-y-4">
             <div>
               <div className="flex items-center justify-between mb-1">
-                <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-500">My templates</p>
-                <button onClick={() => startNew('me')} className="btn-primary text-xs px-2.5 py-1">＋ New</button>
+                <p className="section-label">My templates</p>
+                <button onClick={() => startNew('me')} className="pill"><Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />New</button>
               </div>
               {own.length === 0 ? (
-                <p className="text-xs text-charcoal-400 py-2">
+                <p className="text-xs text-charcoal-500 dark:text-charcoal-400 py-2">
                   None yet. A template is a reusable dashboard block set — build it once, create as many
                   dashboards from it as you need, and editing the template updates all of them.
                 </p>
               ) : own.map(t => (
                 <Row key={t.id} t={t} actions={
                   <>
-                    <button onClick={() => startShare(t)} className="btn-ghost text-xs px-2 py-1">Share</button>
-                    <button onClick={() => startEdit(t)} className="btn-ghost text-xs px-2 py-1">Edit</button>
-                    <button onClick={() => remove(t)} aria-label="Remove" className="text-red-400 hover:text-red-500 text-xs px-1">✕</button>
+                    <button onClick={() => startShare(t)} className="btn-ghost text-xs px-2 py-1 shrink-0">Share</button>
+                    <button onClick={() => startEdit(t)} className="btn-ghost text-xs px-2 py-1 shrink-0">Edit</button>
+                    <button onClick={() => remove(t)} aria-label="Remove" className="btn-icon w-8 h-8 shrink-0 hover:!text-red-500"><X className="w-4 h-4" strokeWidth={1.75} /></button>
                   </>
                 } />
               ))}
@@ -213,29 +214,29 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-500">Global{isAdmin ? ' (admin)' : ''}</p>
+                <p className="section-label">Global{isAdmin ? ' (admin)' : ''}</p>
                 {isAdmin && (
-                  <button onClick={() => startNew('global')} className="btn-ghost text-xs px-2.5 py-1">＋ New</button>
+                  <button onClick={() => startNew('global')} className="pill"><Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />New</button>
                 )}
               </div>
               {global.length === 0 ? (
-                <p className="text-xs text-charcoal-400 py-2">No global templates.</p>
+                <p className="text-xs text-charcoal-500 dark:text-charcoal-400 py-2">No global templates.</p>
               ) : global.map(t => (
                 <Row key={t.id} t={t} actions={isAdmin ? (
                   <>
-                    <button onClick={() => startEdit(t)} className="btn-ghost text-xs px-2 py-1">Edit</button>
-                    <button onClick={() => remove(t)} aria-label="Remove" className="text-red-400 hover:text-red-500 text-xs px-1">✕</button>
+                    <button onClick={() => startEdit(t)} className="btn-ghost text-xs px-2 py-1 shrink-0">Edit</button>
+                    <button onClick={() => remove(t)} aria-label="Remove" className="btn-icon w-8 h-8 shrink-0 hover:!text-red-500"><X className="w-4 h-4" strokeWidth={1.75} /></button>
                   </>
-                ) : <span className="text-[10px] text-charcoal-400">available</span>} />
+                ) : <span className="text-xs text-charcoal-500 dark:text-charcoal-400 shrink-0">available</span>} />
               ))}
             </div>
 
             {shared.length > 0 && (
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-500 mb-1">Shared with me</p>
+                <p className="section-label mb-1">Shared with me</p>
                 {shared.map(t => (
                   <Row key={t.id} t={t} actions={
-                    <button onClick={() => leave(t)} className="text-red-400 hover:text-red-500 text-xs px-2 py-1">Leave</button>
+                    <button onClick={() => leave(t)} className="btn-ghost text-xs px-2 py-1 shrink-0 !text-red-600 dark:!text-red-400">Leave</button>
                   } />
                 ))}
               </div>
@@ -266,10 +267,10 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
                 placeholder="Pick people…"
               />
             </div>
-            <p className="text-[10px] text-charcoal-400">Each person gets a request to accept before the template appears for them.</p>
+            <p className="text-xs text-charcoal-500 dark:text-charcoal-400">Each person gets a request to accept before the template appears for them.</p>
             {error && <p className="text-red-500 text-sm">{error}</p>}
             <div className="flex gap-2 pt-1">
-              <button onClick={() => setView({ mode: 'list' })} className="btn-ghost flex-1">Back</button>
+              <button onClick={() => setView({ mode: 'list' })} className="btn-secondary flex-1">Back</button>
               <button onClick={saveShare} disabled={loading} className="btn-primary flex-1">{loading ? 'Saving…' : 'Save sharing'}</button>
             </div>
           </div>
@@ -291,13 +292,13 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
             <div>
               <label className="block text-sm font-medium mb-1">Subject</label>
               <select
-                className="input w-full"
+                className="input"
                 value={form.subject_type}
                 onChange={e => setForm(f => ({ ...f, subject_type: e.target.value }))}
               >
                 {SUBJECT_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
-              <p className="text-[10px] text-charcoal-400 mt-1">
+              <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-1">
                 Optional. When set, each dashboard made from this template picks one contact, and
                 any block field marked &quot;use this dashboard&apos;s own {form.subject_type || 'subject'}&quot;
                 shows that dashboard&apos;s own record instead of a fixed one.
@@ -306,7 +307,7 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
 
             {form.owner === 'global' && (
               <div>
-                <label className="block text-sm font-medium mb-1">Restrict to roles <span className="text-charcoal-400 font-normal">(empty = everyone)</span></label>
+                <label className="block text-sm font-medium mb-1">Restrict to roles <span className="text-charcoal-500 dark:text-charcoal-400 font-normal">(empty = everyone)</span></label>
                 <TagInput
                   value={form.restrict_roles}
                   onChange={rr => setForm(f => ({ ...f, restrict_roles: rr }))}
@@ -318,36 +319,37 @@ export default function DashboardTemplateManager({ templates, user, onClose, onC
             )}
 
             <div>
-              <label className="block text-sm font-medium mb-1">Blocks <span className="text-charcoal-400 font-normal">(shown in this order; every dashboard from this template stays synced to this set)</span></label>
+              <label className="block text-sm font-medium mb-1">Blocks <span className="text-charcoal-500 dark:text-charcoal-400 font-normal">(shown in this order; every dashboard from this template stays synced to this set)</span></label>
               <div className="space-y-1.5">
                 {form.blocks.map((b, i) => {
                   const meta = BLOCK_REGISTRY[b.type]
                   return (
-                    <div key={b.id || i} className="flex items-center gap-1.5 border border-charcoal-200 dark:border-charcoal-700 rounded-lg p-2">
+                    <div key={b.id || i} className="card flex items-center gap-1 p-2">
                       <span className="w-6 text-center shrink-0">{meta?.icon || '▫️'}</span>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm truncate">{meta?.label || b.type}</p>
-                        {blockUsesSubject(b) && <p className="text-[10px] text-orange-500">🔗 uses this dashboard&apos;s subject</p>}
+                        {blockUsesSubject(b) && <p className="text-xs text-orange-500">🔗 uses this dashboard&apos;s subject</p>}
                       </div>
-                      <button type="button" onClick={() => moveBlock(i, -1)} className="text-charcoal-400 hover:text-orange-500 px-0.5 shrink-0" title="Move up" aria-label="Move up">↑</button>
-                      <button type="button" onClick={() => moveBlock(i, 1)} className="text-charcoal-400 hover:text-orange-500 px-0.5 shrink-0" title="Move down" aria-label="Move down">↓</button>
-                      <button type="button" onClick={() => setBlockEditor({ index: i })} className="text-charcoal-400 hover:text-orange-500 px-1 shrink-0 text-xs">Edit</button>
-                      <button type="button" onClick={() => removeBlock(i)} aria-label="Remove block" className="text-red-400 hover:text-red-500 px-0.5 shrink-0">✕</button>
+                      <button type="button" onClick={() => moveBlock(i, -1)} className="btn-icon w-8 h-8 shrink-0" title="Move up" aria-label="Move up"><ArrowUp className="w-4 h-4" strokeWidth={1.75} /></button>
+                      <button type="button" onClick={() => moveBlock(i, 1)} className="btn-icon w-8 h-8 shrink-0" title="Move down" aria-label="Move down"><ArrowDown className="w-4 h-4" strokeWidth={1.75} /></button>
+                      <button type="button" onClick={() => setBlockEditor({ index: i })} className="btn-ghost text-xs px-2 py-1 shrink-0">Edit</button>
+                      <button type="button" onClick={() => removeBlock(i)} aria-label="Remove block" className="btn-icon w-8 h-8 shrink-0 hover:!text-red-500"><X className="w-4 h-4" strokeWidth={1.75} /></button>
                     </div>
                   )
                 })}
                 {form.blocks.length === 0 && (
-                  <p className="text-xs text-charcoal-400 py-1">No blocks yet.</p>
+                  <p className="text-xs text-charcoal-500 dark:text-charcoal-400 py-1">No blocks yet.</p>
                 )}
-                <button type="button" onClick={() => setBlockEditor({ index: null })} className="btn-ghost text-xs px-3 py-1.5">
-                  ＋ Add block
+                <button type="button" onClick={() => setBlockEditor({ index: null })} className="pill">
+                  <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />
+                  Add block
                 </button>
               </div>
             </div>
 
             {error && <p className="text-red-500 text-sm">{error}</p>}
             <div className="flex gap-2 pt-1">
-              <button type="button" onClick={() => setView({ mode: 'list' })} className="btn-ghost flex-1">Back</button>
+              <button type="button" onClick={() => setView({ mode: 'list' })} className="btn-secondary flex-1">Back</button>
               <button type="button" onClick={save} disabled={loading} className="btn-primary flex-1">
                 {loading ? 'Saving…' : 'Save Template'}
               </button>

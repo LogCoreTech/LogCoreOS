@@ -136,7 +136,7 @@ export default function Trash() {
         <div
           role="tablist"
           aria-label="Trash scope"
-          className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1"
+          className="tabs"
         >
           {tabs.map(([t, label], i, arr) => (
             <button
@@ -156,11 +156,7 @@ export default function Trash() {
                   refs: tabRefs,
                 })
               }
-              className={`flex-1 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                tab === t
-                  ? 'bg-white dark:bg-charcoal-600 text-charcoal-900 dark:text-gray-100 shadow-sm'
-                  : 'text-charcoal-500 dark:text-charcoal-400'
-              }`}
+              className={`tab ${tab === t ? 'tab-on' : ''}`}
             >
               {label}
             </button>
@@ -181,10 +177,10 @@ export default function Trash() {
       ) : (
         Object.entries(grouped).map(([mod, items]) => (
           <div key={mod} className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+            <h2 className="section-label px-1">
               {MODULE_LABELS[mod] || mod}
             </h2>
-            <div className="card divide-y divide-charcoal-100 dark:divide-charcoal-800">
+            <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
               {items.map((entry) => (
                 <div key={entry.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
@@ -199,7 +195,7 @@ export default function Trash() {
                       type="button"
                       onClick={() => handleRestore(entry)}
                       disabled={busyId === entry.id}
-                      className="btn-ghost text-sm"
+                      className="pill disabled:opacity-50"
                     >
                       Restore
                     </button>
@@ -207,7 +203,7 @@ export default function Trash() {
                       type="button"
                       onClick={() => confirmPurge(entry)}
                       disabled={busyId === entry.id}
-                      className="btn-ghost text-sm text-red-500 hover:text-red-600"
+                      className="pill text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-50"
                     >
                       Delete
                     </button>
@@ -230,7 +226,6 @@ export default function Trash() {
         />
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   )
 }

@@ -12,7 +12,7 @@ export default function FinanceActivityBlock({ data }) {
       {txs.map(tx => (
         <div key={tx.id} className="flex items-center justify-between text-sm">
           <span className="truncate">{tx.payee || tx.category || '(uncategorized)'}</span>
-          <span className={`shrink-0 ml-2 font-medium ${tx.amount_cents < 0 ? 'text-charcoal-600 dark:text-charcoal-300' : 'text-green-600 dark:text-green-400'}`}>
+          <span className={`shrink-0 ml-2 font-medium tabular-nums ${tx.amount_cents < 0 ? 'text-charcoal-600 dark:text-charcoal-300' : 'text-green-600 dark:text-green-400'}`}>
             {fmtMoney(tx.amount_cents)}
           </span>
         </div>

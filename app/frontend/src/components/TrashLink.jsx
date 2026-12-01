@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { Trash2 } from 'lucide-react'
 
 // Small 🗑 affordance placed next to a page's title, mirroring HelpButton's
 // own shape — quick access to this module's own trashed items (2026-09-05,
@@ -18,9 +19,9 @@ export default function TrashLink({ module, className = '' }) {
       to={`/trash?module=${module}`}
       title="View trash"
       aria-label="View trash"
-      className={`inline-flex items-center justify-center w-11 h-11 rounded-full text-charcoal-400 hover:text-orange-500 hover:bg-orange-500/10 transition-colors ${className}`}
+      className={`btn-icon w-11 h-11 ${className}`}
     >
-      🗑
+      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
     </Link>
   )
 }

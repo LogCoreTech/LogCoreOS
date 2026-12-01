@@ -18,6 +18,7 @@ import { dashboardTemplates as dashboardTemplatesApi, dashboards as dashboardsAp
 import { useAuth } from '../../../lib/auth'
 import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
+import { ChevronDown, Pencil, Check, Plus, Settings } from 'lucide-react'
 
 function greeting() {
   const h = new Date().getHours()
@@ -351,7 +352,7 @@ export default function Dashboard() {
       <div className="w-full max-w-5xl mx-auto">
         <div className="card p-8 text-center text-charcoal-500 dark:text-charcoal-400">
           <p className="text-2xl mb-2" aria-hidden>🔒</p>
-          <p className="font-medium text-charcoal-700 dark:text-charcoal-200">Dashboard is unavailable</p>
+          <p className="font-medium text-fg">Dashboard is unavailable</p>
           <p className="text-sm mt-1 max-w-sm mx-auto">
             An admin has turned off the Dashboard module for your account. Ask them if you think this is a mistake.
           </p>
@@ -363,21 +364,25 @@ export default function Dashboard() {
   return (
     <div className="w-full max-w-5xl mx-auto space-y-4">
       <PullToRefreshIndicator {...pull} />
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <span className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold">Good {greeting()}, {user?.name?.split(' ')[0]}</h1>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <span className="flex items-center gap-2 min-w-0">
+            <h1 className="page-title">Good {greeting()}, {user?.name?.split(' ')[0]}</h1>
             <HelpButton section="dashboard" />
             <TrashLink module="dashboard" />
           </span>
           <p className="text-charcoal-500 dark:text-charcoal-400 text-sm mt-0.5">{todayDate}</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button className="btn-ghost text-sm" onClick={() => setShowSwitcher(true)}>
-            {current ? `${current.icon} ${current.name}` : 'Dashboards'} ▾
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          <button className="btn-secondary min-w-0 max-w-full" onClick={() => setShowSwitcher(true)}>
+            <span className="truncate">{current ? `${current.icon} ${current.name}` : 'Dashboards'}</span>
+            <ChevronDown className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden />
           </button>
           {current && canEdit && (
-            <button className="btn-ghost text-sm" onClick={() => setEditing(e => !e)}>
+            <button className={editing ? 'btn-secondary' : 'btn-ghost'} onClick={() => setEditing(e => !e)}>
+              {editing
+                ? <Check className="w-4 h-4" strokeWidth={1.75} aria-hidden />
+                : <Pencil className="w-4 h-4" strokeWidth={1.75} aria-hidden />}
               {editing ? 'Done editing' : 'Edit Dashboard'}
             </button>
           )}
@@ -390,12 +395,15 @@ export default function Dashboard() {
 
       {loading && !current ? (
         <div className="space-y-3">
-          {[1, 2, 3].map(i => <div key={i} className="h-24 bg-charcoal-100 dark:bg-charcoal-700 rounded-lg animate-pulse" />)}
+          {[1, 2, 3].map(i => <div key={i} className="h-24 bg-charcoal-100 dark:bg-charcoal-800 rounded-[var(--card-radius)] animate-pulse" />)}
         </div>
       ) : !current ? (
         <div className="card p-8 text-center">
           <p className="text-charcoal-500 dark:text-charcoal-400 mb-3">You don&apos;t have any dashboards yet.</p>
-          <button className="btn-primary" onClick={() => setShowCreateModal(true)}>+ Create your first dashboard</button>
+          <button className="btn-primary" onClick={() => setShowCreateModal(true)}>
+            <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />
+            Create your first dashboard
+          </button>
         </div>
       ) : (
         <>
@@ -404,14 +412,20 @@ export default function Dashboard() {
           {editing && (
             <div className="flex items-center gap-2 flex-wrap">
               {!current.template_id && (
-                <button className="btn-primary text-sm" onClick={() => setShowPicker(true)}>+ Add Block</button>
+                <button className="btn-primary" onClick={() => setShowPicker(true)}>
+                  <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden />
+                  Add Block
+                </button>
               )}
               {pendingLayouts && (
-                <button className="btn-ghost text-sm" onClick={saveLayout} disabled={saving}>
+                <button className="btn-secondary" onClick={saveLayout} disabled={saving}>
                   {saving ? 'Saving…' : 'Save Layout'}
                 </button>
               )}
-              <button className="btn-ghost text-sm" onClick={() => setShowSettings(true)}>⚙ Settings</button>
+              <button className="btn-ghost" onClick={() => setShowSettings(true)}>
+                <Settings className="w-4 h-4" strokeWidth={1.75} aria-hidden />
+                Settings
+              </button>
             </div>
           )}
 
@@ -425,7 +439,7 @@ export default function Dashboard() {
               {(user?.disabledModules?.length || 0) > 0 ? (
                 <>
                   <p className="text-2xl mb-2" aria-hidden>🔒</p>
-                  <p className="font-medium text-charcoal-700 dark:text-charcoal-200">Nothing to show here yet</p>
+                  <p className="font-medium text-fg">Nothing to show here yet</p>
                   <p className="text-sm mt-1 max-w-sm mx-auto">
                     Your account has limited module access, so there&apos;s nothing to display by default.
                     Ask an admin if you think something&apos;s missing.
@@ -434,7 +448,7 @@ export default function Dashboard() {
               ) : (
                 <>
                   <p className="text-2xl mb-2" aria-hidden>📊</p>
-                  <p className="font-medium text-charcoal-700 dark:text-charcoal-200">Your dashboard is empty</p>
+                  <p className="font-medium text-fg">Your dashboard is empty</p>
                   <p className="text-sm mt-1">Click Edit Dashboard, then + Add Block to get started.</p>
                 </>
               )}
@@ -453,7 +467,6 @@ export default function Dashboard() {
         </>
       )}
 
-      <div className="h-20 md:hidden" aria-hidden="true" />
 
       {showPicker && <BlockPicker onAdd={addBlock} onClose={() => setShowPicker(false)} />}
 

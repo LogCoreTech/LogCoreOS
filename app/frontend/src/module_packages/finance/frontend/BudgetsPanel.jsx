@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Pencil } from 'lucide-react'
 import { finance as financeApi } from './api'
 import { fmtMoney, toCents, centsToInput, monthStr } from '../../../components/finance/money'
 
@@ -46,12 +47,12 @@ export default function BudgetsPanel({ book, canEdit }) {
 
   return (
     <div className="card p-5 space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold text-sm uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h2 className="section-label">
           Budgets — {month}
         </h2>
         {canEdit && !editing && (
-          <button onClick={startEdit} className="btn-ghost text-xs">✎ Set limits</button>
+          <button onClick={startEdit} className="pill"><Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />Set limits</button>
         )}
       </div>
 
@@ -62,9 +63,9 @@ export default function BudgetsPanel({ book, canEdit }) {
           </p>
           {expenseCategories.map(c => (
             <div key={c.name} className="flex items-center gap-2">
-              <span className="text-sm flex-1">{c.name}</span>
+              <span className="text-sm flex-1 min-w-0 truncate">{c.name}</span>
               <input
-                className="input w-28" inputMode="decimal" placeholder="—"
+                className="input w-28 shrink-0 tabular-nums" inputMode="decimal" placeholder="—"
                 value={limits[c.name] || ''}
                 onChange={e => setLimits({ ...limits, [c.name]: e.target.value })}
               />
@@ -72,7 +73,7 @@ export default function BudgetsPanel({ book, canEdit }) {
           ))}
           {error && <p className="text-sm text-red-500">{error}</p>}
           <div className="flex gap-2 pt-1">
-            <button onClick={() => setEditing(false)} className="btn-ghost flex-1">Cancel</button>
+            <button onClick={() => setEditing(false)} className="btn-secondary flex-1">Cancel</button>
             <button onClick={save} disabled={busy} className="btn-primary flex-1">{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </div>
@@ -87,13 +88,13 @@ export default function BudgetsPanel({ book, canEdit }) {
             const bar = s.pct >= 100 ? 'bg-red-500' : s.pct >= (book.budget_warn_pct || 80) ? 'bg-yellow-500' : 'bg-green-500'
             return (
               <div key={s.category}>
-                <div className="flex items-center justify-between text-sm mb-1">
-                  <span>{s.category}</span>
-                  <span className={s.pct >= 100 ? 'text-red-500 font-medium' : 'text-charcoal-500 dark:text-charcoal-400'}>
+                <div className="flex items-center justify-between gap-x-2 flex-wrap text-sm mb-1">
+                  <span className="min-w-0 truncate">{s.category}</span>
+                  <span className={`tabular-nums ${s.pct >= 100 ? 'text-red-500 font-medium' : 'text-charcoal-500 dark:text-charcoal-400'}`}>
                     {fmtMoney(s.spent_cents, book.currency)} / {fmtMoney(s.monthly_limit_cents, book.currency)} · {s.pct}%
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-charcoal-100 dark:bg-charcoal-700 overflow-hidden">
+                <div className="h-2 rounded-full bg-charcoal-100 dark:bg-charcoal-800 overflow-hidden">
                   <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />
                 </div>
               </div>

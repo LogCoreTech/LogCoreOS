@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import { X } from 'lucide-react'
 
 // GitHub-topics-style chip input. Type + Enter/comma → chip; Backspace on an
 // empty field removes the last chip; ✕ removes a chip.
@@ -51,16 +52,16 @@ export default function TagInput({
   return (
     <div className="relative">
       <div
-        className="input flex flex-wrap gap-1.5 items-center min-h-[2.25rem] cursor-text focus-within:ring-2 focus-within:ring-orange-500"
+        className="input flex flex-wrap gap-1.5 items-center min-h-[2.25rem] cursor-text focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/25"
         onClick={() => inputRef.current?.focus()}
       >
         {value.map((tag, i) => (
           <span
             key={tag + i}
-            className="inline-flex items-center gap-1 bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 text-xs px-2 py-0.5 rounded-full"
+            className="inline-flex items-center gap-1 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs px-2 py-0.5 rounded-full"
           >
             {tag}
-            <button type="button" onClick={() => removeAt(i)} aria-label="Remove tag" className="hover:text-red-500">✕</button>
+            <button type="button" onClick={() => removeAt(i)} aria-label="Remove tag" className="hover:text-red-500"><X className="w-3 h-3" strokeWidth={2} /></button>
           </span>
         ))}
         <input
@@ -84,7 +85,7 @@ export default function TagInput({
       {/* Inline (not absolute) so it can't be clipped by a scrolling modal —
           a complete, self-scrolling box capped at ~4 rows. */}
       {open && suggestions.length > 0 && matches.length > 0 && (
-        <div className="mt-1 max-h-32 overflow-y-auto border border-charcoal-200 dark:border-charcoal-700 rounded-lg">
+        <div className="mt-1 max-h-32 overflow-y-auto border border-charcoal-200 dark:border-charcoal-800 rounded-lg">
           {matches.slice(0, 30).map(s => (
             <button
               key={s}
