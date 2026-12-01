@@ -17,7 +17,7 @@ export const AREAS = [
   { id: 'plan',   label: 'Plan',   sections: ['tasks', 'calendar', 'goals'] },
   { id: 'notes',  label: 'Notes',  sections: ['notes', 'journal'] },
   { id: 'chat',   label: 'Chat',   sections: ['chat'] },
-  { id: 'family', label: 'Family', sections: ['family', 'contacts'] },
+  { id: 'family', label: 'Family', sections: ['family', 'contacts', 'homes'] }, // Homes here for now (owner, 2026-11-30)
   { id: 'money',  label: 'Money',  sections: ['finance'] },
 ]
 

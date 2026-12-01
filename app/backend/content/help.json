@@ -6,10 +6,10 @@
       "title": "Getting Started",
       "blurb": "LogCore is your private, self-hosted life operating system. Everything you add lives in your own Brain (plain files you own), and an AI layer can read it and help you act on it.",
       "howto": [
-        "Move between the six areas: Today, Plan (tasks, calendar, goals), Notes (notes and journal), Chat, Family (family and people) and Money. On a phone they're the bottom bar; on a computer, the sidebar. Inside an area, the tabs at the top switch between its parts.",
+        "Move between the six areas: Today, Plan (tasks, calendar, goals), Notes (notes and journal), Chat, Family (family, people and homes) and Money. On a phone they're the bottom bar; on a computer, the sidebar. Inside an area, the tabs at the top switch between its parts.",
         "Set your life priorities in Profile — LogCore uses them to score your tasks so the most important ones rise to the top.",
         "Open Chat and just talk to your AI: ask it to plan your week, add tasks, or explain any feature.",
-        "Tap your initials (top right) for everything else: Homes, Dashboards, your Profile, Settings, Help, Light/Dark/Auto and Sign out. On a computer, ☰ lists every page and lets you type to find one.",
+        "Tap your initials (top right) for everything else: Dashboards, your Profile, Settings, Help, Light/Dark/Auto and Sign out. On a computer, ☰ lists every page and lets you type to find one.",
         "Every module page has an ⓘ button next to its title — tap it to jump straight to that module's help.",
         "Search from the top bar (or press Ctrl/Cmd+K or /) to find anything at once: tasks, notes, goals, people, events, money and journal. + New starts a task, event, note, person, transaction or today's journal entry from any page."
       ],
