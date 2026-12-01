@@ -119,7 +119,8 @@ MODULE = ModuleManifest(
         "blurb": "Every task, event and goal is either Mine (only you see it) or Family (everyone does). The Family page shows everything that is shared.",
         "howto": [
             "When you add or edit a task, event or goal, pick Mine or Family.",
-            "Open Family for the family's task list; its Family calendar link opens the Calendar on the Family view.",
+            "Open Family to see everyone at a glance (how many family tasks each person has open, and a green dot when they're here now), the next thing on the family calendar (tap it to open the Calendar on the Family view), and the family's tasks: overdue first, then this week, then later.",
+            "Switch the task list between Open and Done; tap a task to open it, tap its circle to tick it off.",
             "Anyone can tick off a family task that is assigned to them.",
             "The person who added a family item, and any Parent, can change or remove it. Only the person who added it can make it private again.",
             "Assign a family task to someone and it shows up in their own Tasks and Calendar with a 🏠 badge.",

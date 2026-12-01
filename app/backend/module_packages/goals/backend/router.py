@@ -125,20 +125,26 @@ class MetricLog(BaseModel):
 
 
 def _annotate_with_progress(goals: list[dict], store_user: str, owner_label: str) -> list[dict]:
-    """Each goal with its progress, the older `_owner` list label, and (like
-    tasks and events) its `scope` and the `owner` who added it."""
+    """Each goal with its progress and on-pace check, the older `_owner` list
+    label, and (like tasks and events) its `scope` and the `owner` who added it."""
     user = {"name": store_user}
     scope = scope_of_store(store_user)
-    return [
-        {
-            **g,
-            "_owner": owner_label,
-            "scope": scope,
-            "owner": store_user if scope == "private" else (g.get("created_by") or ""),
-            "progress": goals_service.compute_progress(store_user, g, user, goals),
-        }
-        for g in goals
-    ]
+    out = []
+    for g in goals:
+        progress = goals_service.compute_progress(store_user, g, user, goals)
+        out.append(
+            {
+                **g,
+                "_owner": owner_label,
+                "scope": scope,
+                "owner": store_user if scope == "private" else (g.get("created_by") or ""),
+                "progress": progress,
+                # "on_pace" / "behind_pace" / None, the same check the goal's
+                # own page shows; the list's "4 / 5 on pace" summary counts it.
+                "on_pace": goals_service.on_pace(g, progress),
+            }
+        )
+    return out
 
 
 @router.get("")

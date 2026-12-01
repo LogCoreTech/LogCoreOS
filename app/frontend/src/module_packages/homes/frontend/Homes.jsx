@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { ChevronDown, House, Plus, X } from 'lucide-react'
 import { homes as homesApi } from './api'
 import HomeDetail from './HomeDetail'
 import HelpButton from '../../../components/HelpButton'
+import Sheet, { SheetRow } from '../../../components/frame/Sheet'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import { useAuth } from '../../../lib/auth'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
@@ -132,6 +133,8 @@ export default function Homes() {
   const [selectedId, setSelectedId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [showCreate, setShowCreate] = useState(false)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
   const [confirmState, setConfirmState] = useState(null)
   const [converting, setConverting] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -167,8 +170,9 @@ export default function Homes() {
     setSearchParams(searchParams, { replace: true })
   }, [loading, homes, searchParams, setSearchParams])
 
-  const selected = homes.find(h => h.id === selectedId) || null
+  const selected = homes.find(h => h.id === selectedId) || homes[0] || null
   const selectedIsPool = selected?._owner === 'household'
+  const canEditSelected = !!selected && (!selectedIsPool || canCreatePool)
 
   function handleCreated(created) {
     setShowCreate(false)
@@ -215,37 +219,49 @@ export default function Homes() {
     })
   }
 
+  // Module redesign (2026-11-30, mockups/homes.html): the page opens on the
+  // home itself. The home switcher at the top holds every home and "New home";
+  // "+ Add" (a thing, a project or a reminder) is the one filled button.
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-4">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <span className="flex items-center gap-2 min-w-0">
-          <h1 className="page-title">Homes</h1>
-          <HelpButton section="homes" />
-        </span>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">＋ New Home</button>
-      </div>
-
+    <div className="w-full max-w-3xl min-[900px]:max-w-5xl mx-auto space-y-3">
       {loading ? (
         <div className="space-y-3">{[1, 2].map(i => <div key={i} className="h-24 card animate-pulse" />)}</div>
       ) : homes.length === 0 ? (
-        <div className="card p-8 text-center text-charcoal-500 dark:text-charcoal-400">
-          <p className="text-4xl mb-2">🏘️</p>
-          <p className="mb-1">No homes yet.</p>
-          <p className="text-sm">Add one to start pulling its tasks, notes, and money together in one place.</p>
-        </div>
+        <>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <span className="flex items-center gap-2 min-w-0">
+              <h1 className="page-title">Homes</h1>
+              <HelpButton section="homes" />
+            </span>
+            <button onClick={() => setShowCreate(true)} className="btn-primary h-11 px-4"><Plus className="w-4 h-4" strokeWidth={2} />New home</button>
+          </div>
+          <div className="card p-8 text-center text-charcoal-500 dark:text-charcoal-400">
+            <p className="text-4xl mb-2">🏘️</p>
+            <p className="mb-1">No homes yet.</p>
+            <p className="text-sm">Add one to keep its things, projects, tasks, notes and money together in one place.</p>
+          </div>
+        </>
       ) : (
         <>
-          <div className="flex gap-2 flex-wrap">
-            {homes.map(h => (
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 min-w-0">
               <button
-                key={h.id}
-                onClick={() => setSelectedId(h.id)}
-                className={`pill max-w-full ${selectedId === h.id ? 'pill-on' : ''}`}
+                type="button"
+                onClick={() => setSwitcherOpen(true)}
+                aria-label="Switch home or add a new one"
+                className="inline-flex items-center gap-1.5 h-11 min-w-0 px-1 -ml-1 rounded-lg text-[15px] font-medium text-charcoal-600 dark:text-charcoal-300 hover:text-fg hover:bg-charcoal-100 dark:hover:bg-charcoal-800 transition-colors"
               >
-                {h.icon || '🏘️'} {h.name}
-                {h._owner === 'household' && ' 🏠'}
+                <House className="w-[17px] h-[17px] shrink-0" strokeWidth={1.75} />
+                <span className="truncate">{selected?.name || 'Homes'}</span>
+                <ChevronDown className="w-4 h-4 text-charcoal-400 shrink-0" strokeWidth={1.75} />
               </button>
-            ))}
+              <HelpButton section="homes" />
+            </span>
+            {canEditSelected ? (
+              <button onClick={() => setAddOpen(true)} className="btn-primary h-11 px-4 shrink-0"><Plus className="w-4 h-4" strokeWidth={2} />Add</button>
+            ) : (
+              <button onClick={() => setShowCreate(true)} className="btn-secondary h-11 px-4 shrink-0"><Plus className="w-4 h-4" strokeWidth={2} />New home</button>
+            )}
           </div>
 
           {selected && (
@@ -253,14 +269,35 @@ export default function Homes() {
               home={selected}
               pool={selectedIsPool}
               onChanged={handleUpdated}
-              canEdit={!selectedIsPool || canCreatePool}
+              canEdit={canEditSelected}
               canConvertToPool={canCreatePool}
               poolLabel={poolLabel}
               onConvertToPool={confirmConvertToPool}
               converting={converting}
               onDeleteHome={confirmDelete}
+              addOpen={addOpen}
+              onAddClose={() => setAddOpen(false)}
             />
           )}
+
+          <Sheet open={switcherOpen} onClose={() => setSwitcherOpen(false)} title="Your homes" anchor="right">
+            <div className="px-2 py-2">
+              <p className="section-label px-3 pt-1 pb-1.5">Homes</p>
+              {homes.map(h => (
+                <SheetRow
+                  key={h.id}
+                  icon={<span className="text-lg leading-none">{h.icon || '🏘️'}</span>}
+                  label={`${h.name}${h._owner === 'household' ? ' 🏠' : ''}`}
+                  hint={h.address || undefined}
+                  active={h.id === selected?.id}
+                  onClick={() => { setSelectedId(h.id); setSwitcherOpen(false) }}
+                />
+              ))}
+            </div>
+            <div className="px-2 py-2 border-t border-charcoal-200 dark:border-charcoal-800">
+              <SheetRow icon={<Plus className="w-5 h-5" strokeWidth={1.75} />} label="New home" onClick={() => { setSwitcherOpen(false); setShowCreate(true) }} />
+            </div>
+          </Sheet>
         </>
       )}
 

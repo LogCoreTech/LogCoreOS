@@ -71,6 +71,44 @@ def test_events_this_week_mine_and_the_familys(family):
     assert titles == ["Trip", "Party"]
 
 
+def test_up_next_lists_timed_events_from_today_soonest_first(family):
+    mom = family["mom"]
+
+    def timed(title, day, at, **kw):
+        calendar.add_event(
+            EventCreate(title=title, start_date=day, start_time=at, all_day=False, **kw), mom
+        )
+
+    timed("Soccer", "2026-12-01", "17:30", scope="family")
+    timed("Pick up Sam", "2026-12-01", "15:15", end_time="15:45")
+    timed("Oil change", "2026-12-02", "08:00")
+    timed("Yesterday's", "2026-11-30", "09:00")
+    timed("Too far", "2026-12-20", "09:00")
+    calendar.add_event(EventCreate(title="All day thing", start_date="2026-12-01"), mom)
+
+    out = today_service.summary(mom, today=TODAY)["up_next"]
+    assert [e["title"] for e in out] == ["Pick up Sam", "Soccer", "Oil change"]
+    assert out[1]["scope"] == "family"
+    # the Kid sees the family's event only
+    kids = today_service.summary(family["kid"], today=TODAY)["up_next"]
+    assert [e["title"] for e in kids] == ["Soccer"]
+
+
+def test_tasks_due_the_same_day_go_by_their_time(family):
+    mom = family["mom"]
+    _task(mom, "Evening", due_date="2026-12-01", due_time="19:00")
+    _task(mom, "Morning", due_date="2026-12-01", due_time="08:00")
+    _task(mom, "Any time", due_date="2026-12-01")
+    out = today_service.summary(mom, today=TODAY)["tasks"]["today"]
+    assert [t["title"] for t in out] == ["Morning", "Evening", "Any time"]
+
+
+def test_no_up_next_when_the_calendar_is_off(family):
+    mom = {**family["mom"], "disabled_modules": ["calendar"]}
+    out = today_service.summary(mom, today=TODAY)
+    assert "up_next" not in out and "events" not in out
+
+
 def test_dates_and_money_follow_the_family_rules(family):
     mom, kid = family["mom"], family["kid"]
     contacts_service.create_contact("_household", {"name": "Gran", "birthday": "1950-12-08"}, "Mom")

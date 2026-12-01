@@ -310,6 +310,8 @@ MODULE = ModuleManifest(
             "Add transactions by hand, import a CSV, or have an admin connect your bank via SimpleFIN (read-only).",
             "Moving money between two of your own books? Use Transfer instead of Expense/Income — pick the destination book and account and both sides are created and linked automatically, and never show up as income or expense in your reports or budgets.",
             "Set budgets and recurring bills to get alerts and a projected balance; deviations from your bank balance flag early.",
+            "Money opens on this month: what's left to spend (your budgets minus what's been spent), what's in the bank, the balance after the bills still to come, and what came in; then budgets, bills coming up and recent entries. Each \"All ›\" opens the full list.",
+            "The ⋯ menu holds every transaction, budgets, bills and planned items, accounts and the forecast, book settings, the bank, archived books, a new book and the trash. With more than one book, tap the book's name under the title to switch.",
             'Share a book or a single account with someone — "contribute" access can be limited to submitting expenses with no visibility into balances.',
         ],
         "tips": [

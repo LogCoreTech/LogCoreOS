@@ -1,38 +1,64 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, X } from 'lucide-react'
-import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
-import HelpButton from '../../../components/HelpButton'
-import TrashLink from '../../../components/TrashLink'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Check, ChevronDown, ChevronRight, CircleHelp, Plus, Tag, Trash2, X } from 'lucide-react'
 import EmptyState from '../../../components/EmptyState'
 import { goals as goalsApi } from './api'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
 import { priorities as prioritiesApi } from '../../../lib/api'
 import { useAuth } from '../../../lib/auth'
-import { catColor } from '../../../lib/constants'
 import GoalModal, { poolTaskApi } from './GoalModal'
 import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
+import Sheet, { SheetRow } from '../../../components/frame/Sheet'
+import Segmented from '../../../components/plan/Segmented'
+import { isoDate, shortDate } from '../../../components/plan/planDates'
+
+// Goals (UI redesign 2026-11-30, from the approved mockup): a summary on top
+// ("4 / 5 goals on pace", and which one needs a push), then calm rows with a
+// thin progress bar and one plain line, sub-goals and linked tasks indented
+// under their goal. Mine / 🏠 Family is one small switch; the status and
+// timeframe filters, tags, Trash and Help fold into one menu.
+
+const STATUS = [
+  { id: 'pending', label: 'In progress' },
+  { id: 'done', label: 'Done' },
+  { id: 'all', label: 'All' },
+]
+const TIMEFRAMES = [
+  { id: 'all', label: 'Any time' },
+  { id: 'day', label: 'Due today' },
+  { id: 'week', label: 'Due this week' },
+  { id: 'month', label: 'Due this month' },
+  { id: 'quarter', label: 'Due this quarter' },
+  { id: 'year', label: 'Due this year' },
+]
+
+function num(v) {
+  if (v === null || v === undefined || v === '') return ''
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(v)
+}
 
 export default function Goals() {
   const { user, activeModuleIds } = useAuth()
+  const navigate = useNavigate()
   const [goals, setGoals] = useState([])
   const [categories, setCategories] = useState([])
   const [tab, setTab] = useState('me') // 'me' | 'pool'
-  const tabRefs = useRef([])
   const [filter, setFilter] = useState('pending')
   const [timeframe, setTimeframe] = useState('all')
   const [tagFilter, setTagFilter] = useState(null)
-  const [expanded, setExpanded] = useState(new Set())
+  const [collapsed, setCollapsed] = useState(new Set())
   const [tasksByGoal, setTasksByGoal] = useState({})
   const [openGoalId, setOpenGoalId] = useState(null)
   const [openGoalPool, setOpenGoalPool] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
+  const [showMenu, setShowMenu] = useState(false)
   const [loading, setLoading] = useState(true)
 
-  // Two views: "ME" = your private goals, the Family tab = the family's goals
+  // Two views: Mine = your private goals, Family = the family's goals
   // (everyone sees them; who may change them follows the family rules).
   const poolId = 'family'
-  const poolLabel = 'Family'
   const poolAvailable = activeModuleIds?.includes(poolId) && !user?.disabledModules?.includes(poolId)
 
   async function load() {
@@ -49,12 +75,8 @@ export default function Goals() {
   useEffect(() => { load() }, [])
   useEffect(() => { if (!poolAvailable && tab === 'pool') setTab('me') }, [poolAvailable, tab])
 
-  // Linked tasks shown inline in the hierarchy (owner ask, 2026-08-30:
-  // "goals... work similar to assets with the condense and expand
-  // buttons... with linked tasks also visible with it") — fetched once per
-  // tab and grouped by goal_id client-side, the same "fetch
-  // everything, group locally" shape Assets' own tree already uses for its
-  // parent/child grouping, rather than a new backend endpoint.
+  // Linked tasks shown inline under their goal (owner ask, 2026-08-30) —
+  // fetched once per tab and grouped by goal_id client-side.
   useEffect(() => {
     let cancelled = false
     async function loadTasks() {
@@ -73,15 +95,15 @@ export default function Goals() {
   }, [tab])
 
   function toggle(id) {
-    setExpanded(prev => {
+    setCollapsed(prev => {
       const next = new Set(prev)
       next.has(id) ? next.delete(id) : next.add(id)
       return next
     })
   }
 
-  const fmt = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
-  const todayStr = fmt(new Date())
+  const fmt = dt => isoDate(dt)
+  const todayStr = isoDate()
   function periodEnd(tf) {
     const d = new Date()
     if (tf === 'day') return fmt(d)
@@ -93,35 +115,48 @@ export default function Goals() {
   }
   const horizon = periodEnd(timeframe)
   const inWindow = g => {
-    if (!g.due_date) return true // undated goals are common now (due_date is optional) — always shown
+    if (!g.due_date) return true // undated goals are common (due_date is optional) — always shown
     return horizon === null || g.due_date <= horizon
   }
 
   const isPoolGoal = g => !!g._owner && g._owner.startsWith('_')
   const tabGoals = goals.filter(g => isPoolGoal(g) === (tab === 'pool'))
+  const allTags = [...new Set(tabGoals.flatMap(g => g.tags || []))].sort((a, b) => a.localeCompare(b))
 
-  const windowGoals = tabGoals.filter(inWindow)
-  const filtered = windowGoals
+  const filtered = tabGoals
+    .filter(inWindow)
     .filter(g => (filter === 'pending' ? g.status !== 'done' : filter === 'done' ? g.status === 'done' : true))
     .filter(g => !tagFilter || (g.tags || []).includes(tagFilter))
 
-  // Hierarchy, same shape Assets' own tree already uses: group by
-  // parent_id, a goal whose parent didn't pass the filter above floats up
-  // to root instead of vanishing — a real match should never be hidden
-  // just because its parent got filtered out.
-  const childrenMap = useMemo(() => {
-    const map = {}
-    const ids = new Set(filtered.map(g => g.id))
-    for (const g of filtered) {
-      const parent = g.parent_id && ids.has(g.parent_id) ? g.parent_id : '_root'
-      ;(map[parent] = map[parent] || []).push(g)
+  // Sub-goals of a goal in the list, every status (done steps show with a
+  // quiet tick under an open goal). A goal whose parent isn't in the list
+  // floats up to the top level instead of vanishing.
+  const tree = useMemo(() => {
+    const shownIds = new Set(filtered.map(g => g.id))
+    const byParent = {}
+    for (const g of tabGoals) {
+      if (!g.parent_id) continue
+      ;(byParent[g.parent_id] = byParent[g.parent_id] || []).push(g)
     }
-    for (const key of Object.keys(map)) {
-      map[key].sort((x, y) => x.title.localeCompare(y.title))
+    for (const key of Object.keys(byParent)) byParent[key].sort((x, y) => x.title.localeCompare(y.title))
+    const hasShownAncestor = g => {
+      let p = g.parent_id
+      const seen = new Set()
+      while (p && !seen.has(p)) {
+        if (shownIds.has(p)) return true
+        seen.add(p)
+        p = tabGoals.find(x => x.id === p)?.parent_id
+      }
+      return false
     }
-    return map
-  }, [filtered])
-  const roots = childrenMap['_root'] || []
+    const roots = filtered.filter(g => !hasShownAncestor(g)).sort((x, y) => x.title.localeCompare(y.title))
+    return { roots, byParent }
+  }, [filtered, tabGoals])
+
+  // The summary: how many goals with a target and a date are on pace.
+  const paced = filtered.filter(g => g.status !== 'done' && g.on_pace)
+  const onPace = paced.filter(g => g.on_pace === 'on_pace')
+  const behind = paced.filter(g => g.on_pace === 'behind_pace')
 
   function openGoal(goal) {
     setOpenGoalId(goal.id)
@@ -129,80 +164,33 @@ export default function Goals() {
   }
 
   const pull = usePullToRefresh(load)
+  const statusLabel = STATUS.find(s => s.id === filter)?.label
+  const timeLabel = TIMEFRAMES.find(t => t.id === timeframe)?.label
 
   return (
     <div className="w-full max-w-3xl mx-auto space-y-4">
       <PullToRefreshIndicator {...pull} />
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <span className="flex items-center gap-2 min-w-0">
-          <h1 className="page-title">Goals</h1>
-          <HelpButton section="goals" />
-          <TrashLink module="goals" />
-        </span>
-        <button onClick={() => setShowCreate(true)} className="btn-primary shrink-0 whitespace-nowrap">
-          + Add Goal
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="page-title !text-3xl">Goals</h1>
+        <button onClick={() => setShowCreate(true)} className="btn-primary min-h-[44px] shrink-0 whitespace-nowrap">
+          <Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" />New
         </button>
       </div>
 
-      {/* ME / pool tabs */}
-      {poolAvailable && (
-        <div role="tablist" aria-label="Goals view" className="tabs">
-          {[['me', 'ME'], ['pool', poolLabel]].map(([t, label], i, arr) => (
-            <button
-              key={t}
-              ref={el => { tabRefs.current[i] = el }}
-              role="tab"
-              aria-selected={tab === t}
-              tabIndex={tab === t ? 0 : -1}
-              onClick={() => setTab(t)}
-              onKeyDown={e => handleTabListKeyDown(e, {
-                tabs: arr.map(([id]) => id),
-                activeIndex: i,
-                onActivate: setTab,
-                refs: tabRefs,
-              })}
-              className={`tab ${tab === t ? 'tab-on' : ''}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Timeline + status filters: side by side when there is room */}
-      <div className="flex flex-col sm:flex-row gap-2">
-      <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 sm:flex-[2] min-w-0">
-        {[['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year'], ['all', 'All']].map(([tf, label]) => (
-          <button
-            key={tf}
-            onClick={() => setTimeframe(tf)}
-            className={`flex-1 py-1 px-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-              timeframe === tf
-                ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
-                : 'text-charcoal-500 dark:text-charcoal-400'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {/* Status tabs */}
-      <div className="flex gap-1 bg-charcoal-100 dark:bg-charcoal-800 rounded-lg p-1 sm:flex-1 min-w-0">
-        {['pending', 'done', 'all'].map(f => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`flex-1 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
-              filter === f
-                ? 'bg-white dark:bg-charcoal-600 text-fg shadow-sm'
-                : 'text-charcoal-500 dark:text-charcoal-400'
-            }`}
-          >
-            {f}
-          </button>
-        ))}
-      </div>
+      {/* Mine / Family, and the one filter menu */}
+      <div className="flex items-center justify-between gap-x-3 gap-y-2 flex-wrap">
+        {poolAvailable
+          ? <Segmented label="Whose goals" options={[{ id: 'me', label: 'Mine' }, { id: 'pool', label: '🏠 Family' }]} value={tab} onChange={setTab} />
+          : <span />}
+        <button
+          type="button"
+          onClick={() => setShowMenu(true)}
+          aria-haspopup="dialog"
+          className="ml-auto inline-flex items-center gap-1.5 min-h-[44px] px-2 text-sm font-medium text-charcoal-600 dark:text-charcoal-300 hover:text-fg min-w-0"
+        >
+          <span className="truncate">{statusLabel} · {timeLabel}</span>
+          <ChevronDown className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        </button>
       </div>
 
       {tagFilter && (
@@ -215,41 +203,104 @@ export default function Goals() {
         </button>
       )}
 
-      {loading && filtered.length === 0 ? (
+      {loading && goals.length === 0 ? (
         <div className="space-y-2">
           {[1, 2, 3].map(i => <div key={i} className="h-16 card animate-pulse" />)}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : tabGoals.length === 0 ? (
         <EmptyState
           icon="🎯"
-          title={tabGoals.length === 0 ? (tab === 'pool' ? `No ${poolLabel.toLowerCase()} goals yet` : 'No goals yet') : 'Nothing here'}
-          description={tabGoals.length === 0 ? 'Set a goal to start tracking your progress.' : undefined}
+          title={tab === 'pool' ? 'No family goals yet' : 'No goals yet'}
+          description="Set a goal to start tracking your progress."
+          ctaLabel="New goal"
+          onCta={() => setShowCreate(true)}
         />
+      ) : filtered.length === 0 ? (
+        <p className="text-sm text-charcoal-500 dark:text-charcoal-400">
+          No goals match this view.{' '}
+          <button
+            type="button"
+            onClick={() => { setFilter('all'); setTimeframe('all'); setTagFilter(null) }}
+            className="text-orange-600 dark:text-orange-400 hover:underline"
+          >
+            Show all goals
+          </button>
+        </p>
       ) : (
-        // Each top-level goal gets its OWN card (owner ask, 2026-08-30:
-        // "make the each of the top level goals have its own card? so
-        // everything isnt all together") — one card per root, its own
-        // subtree/linked tasks rendered inside that same card via the
-        // normal recursive expand, instead of every root goal sharing one
-        // big undifferentiated block.
-        <div className="space-y-2">
-          {roots.map(goal => (
-            <div key={goal.id} className="card p-2 space-y-0.5">
+        <>
+          {filter !== 'done' && (
+            <Summary
+              paced={paced.length}
+              onPace={onPace.length}
+              behind={behind}
+              open={filtered.filter(g => g.status !== 'done').length}
+              onOpen={openGoal}
+            />
+          )}
+          <ul className="card overflow-hidden">
+            {tree.roots.map((goal, i) => (
               <GoalRow
+                key={goal.id}
                 goal={goal}
-                depth={0}
-                childrenMap={childrenMap}
+                first={i === 0}
+                byParent={tree.byParent}
                 tasksByGoal={tasksByGoal}
-                expanded={expanded}
+                collapsed={collapsed}
                 onToggle={toggle}
                 onOpen={openGoal}
                 onTagClick={t => setTagFilter(t)}
                 today={todayStr}
               />
-            </div>
-          ))}
-        </div>
+            ))}
+          </ul>
+        </>
       )}
+
+      {/* The one menu: status, timeframe, tags, Trash, Help */}
+      <Sheet open={showMenu} onClose={() => setShowMenu(false)} title="Which goals">
+        <div className="px-3 pt-2 pb-1 min-[900px]:pt-3">
+          <p className="section-label px-3 pb-1">Show</p>
+          {STATUS.map(s => (
+            <SheetRow
+              key={s.id}
+              icon={<span className="w-5 inline-flex justify-center">{filter === s.id && <Check className="w-4 h-4" strokeWidth={2} />}</span>}
+              label={s.label}
+              active={filter === s.id}
+              onClick={() => { setFilter(s.id); setShowMenu(false) }}
+            />
+          ))}
+          <p className="section-label px-3 pt-3 pb-1">When</p>
+          {TIMEFRAMES.map(t => (
+            <SheetRow
+              key={t.id}
+              icon={<span className="w-5 inline-flex justify-center">{timeframe === t.id && <Check className="w-4 h-4" strokeWidth={2} />}</span>}
+              label={t.label}
+              active={timeframe === t.id}
+              onClick={() => { setTimeframe(t.id); setShowMenu(false) }}
+            />
+          ))}
+          {allTags.length > 0 && (
+            <>
+              <p className="section-label px-3 pt-3 pb-1">Tag</p>
+              {tagFilter && (
+                <SheetRow icon={<X className="w-4 h-4" strokeWidth={1.75} />} label="Any tag" onClick={() => { setTagFilter(null); setShowMenu(false) }} />
+              )}
+              {allTags.map(t => (
+                <SheetRow
+                  key={t}
+                  icon={tagFilter === t ? <Check className="w-4 h-4" strokeWidth={2} /> : <Tag className="w-4 h-4" strokeWidth={1.75} />}
+                  label={t}
+                  active={tagFilter === t}
+                  onClick={() => { setTagFilter(t); setShowMenu(false) }}
+                />
+              ))}
+            </>
+          )}
+          <div className="my-2 border-t border-charcoal-200 dark:border-charcoal-800" />
+          <SheetRow icon={<Trash2 className="w-4 h-4" strokeWidth={1.75} />} label="Trash" onClick={() => navigate('/trash?module=goals')} />
+          <SheetRow icon={<CircleHelp className="w-4 h-4" strokeWidth={1.75} />} label="How to use Goals" onClick={() => navigate('/help#goals')} />
+        </div>
+      </Sheet>
 
       {(openGoalId || showCreate) && (
         <GoalModal
@@ -266,98 +317,222 @@ export default function Goals() {
   )
 }
 
-// Recursive tree row — module level per the MEMORY.md rule (components
-// defined inside components remount on every parent render). Mirrors
-// Assets.jsx's own AssetRow shape (chevron + indent + hover-free compact
-// row), extended with a goal's own linked tasks rendered as leaf rows
-// underneath it when expanded.
-function GoalRow({ goal, depth, childrenMap, tasksByGoal, expanded, onToggle, onOpen, onTagClick, today }) {
-  const children = childrenMap[goal.id] || []
-  const linkedTasks = tasksByGoal[goal.id] || []
-  const hasKids = children.length > 0 || linkedTasks.length > 0
-  const isOpen = expanded.has(goal.id)
-  const overdue = goal.due_date && goal.due_date < today && goal.status !== 'done'
+// "4 / 5 goals on pace · The lake trip needs a push" (new idea, 2026-11-30).
+// With no goal that has both a target and a date, it says how many are open.
+function Summary({ paced, onPace, behind, open, onOpen }) {
+  if (!open) return null
+  return (
+    <section className="card flex items-center gap-4 px-4 sm:px-5 py-4" aria-label="How the goals are going">
+      <p className="shrink-0 font-display text-fg leading-none pr-4 border-r border-charcoal-200 dark:border-charcoal-800">
+        {paced > 0 ? (
+          <>
+            <span className="text-4xl font-semibold">{onPace}</span>
+            <span className="text-2xl text-charcoal-400 dark:text-charcoal-500"> / {paced}</span>
+          </>
+        ) : (
+          <span className="text-4xl font-semibold">{open}</span>
+        )}
+      </p>
+      <div className="min-w-0">
+        <p className="font-semibold">{paced > 0 ? `Goal${paced === 1 ? '' : 's'} on pace` : `Goal${open === 1 ? '' : 's'} in progress`}</p>
+        <p className="text-sm text-charcoal-500 dark:text-charcoal-400 break-words">
+          {paced === 0
+            ? 'Give a goal a target and a date to see if it is on pace.'
+            : behind.length === 0
+              ? 'Everything is on track.'
+              : (
+                <>
+                  <button type="button" onClick={() => onOpen(behind[0])} className="hover:underline text-left">{behind[0].title}</button>
+                  {behind.length > 1 ? ` and ${behind.length - 1} more need a push` : ' needs a push'}
+                </>
+              )}
+        </p>
+      </div>
+    </section>
+  )
+}
+
+function ProgressBar({ pct, thin = false, muted = false }) {
+  const value = Math.max(0, Math.min(100, Number(pct) || 0))
+  return (
+    <div
+      className={`w-full rounded-full bg-charcoal-200/70 dark:bg-charcoal-800 overflow-hidden ${thin ? 'h-1' : 'h-1.5'}`}
+      role="progressbar"
+      aria-valuenow={value}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <div
+        className={`h-full rounded-full ${muted ? 'bg-charcoal-400 dark:bg-charcoal-500' : 'bg-charcoal-700 dark:bg-charcoal-300'}`}
+        style={{ width: `${value}%` }}
+      />
+    </div>
+  )
+}
+
+// "1 of 3 steps done" from the sub-goals and one-off linked tasks.
+function steps(goal, byParent, tasksByGoal) {
+  const subs = byParent[goal.id] || []
+  const tasks = (tasksByGoal[goal.id] || []).filter(t => t.type !== 'recurring')
+  const total = subs.length + tasks.length
+  const done = subs.filter(g => g.status === 'done').length + tasks.filter(t => t.status === 'done').length
+  return { total, done }
+}
+
+function amount(goal) {
+  const p = goal.progress || {}
+  if (p.source !== 'metric' || p.target === null || p.target === undefined) return ''
+  return `${num(p.current)} of ${num(p.target)}`
+}
+
+// A top-level goal: title and %, a thin bar, one plain line, then its steps.
+function GoalRow({ goal, first, byParent, tasksByGoal, collapsed, onToggle, onOpen, onTagClick, today }) {
   const done = goal.status === 'done'
-  const color = catColor(goal.category)
-  const pad = ['pl-0', 'pl-5', 'pl-10', 'pl-14', 'pl-20', 'pl-24'][Math.min(depth, 5)]
+  const pct = goal.progress?.pct ?? 0
+  const subs = byParent[goal.id] || []
+  const linked = tasksByGoal[goal.id] || []
+  const hasKids = subs.length > 0 || linked.length > 0
+  const isOpen = hasKids && !collapsed.has(goal.id)
+  const { total, done: doneSteps } = steps(goal, byParent, tasksByGoal)
+
+  const meta = []
+  const amt = amount(goal)
+  if (amt) meta.push({ key: 'a', text: amt })
+  if (done) meta.push({ key: 'done', text: 'Done' })
+  else if (goal.due_date) {
+    meta.push(goal.due_date < today
+      ? { key: 'due', text: `Was due ${shortDate(goal.due_date, today)}`, tone: 'text-red-600 dark:text-red-400' }
+      : { key: 'due', text: `by ${shortDate(goal.due_date, today)}` })
+  }
+  if (!done && goal.on_pace === 'on_pace') meta.push({ key: 'pace', text: 'On pace' })
+  if (!done && goal.on_pace === 'behind_pace') meta.push({ key: 'pace', text: 'Behind pace', tone: 'text-red-600 dark:text-red-400' })
+  if (total > 0) meta.push({ key: 'steps', text: `${doneSteps} of ${total} step${total === 1 ? '' : 's'} done` })
+  if (goal.scope === 'family' && goal.owner) meta.push({ key: 'by', text: `Added by ${goal.owner}` })
 
   return (
-    <>
-      <div className={`flex items-center gap-2 py-2 px-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors ${pad} ${overdue ? 'border-l-2 border-red-500/40' : ''}`}>
+    <li className={first ? '' : 'border-t border-charcoal-200 dark:border-charcoal-800'}>
+      <div className="flex items-start">
+        {hasKids && (
+          <button
+            type="button"
+            onClick={() => onToggle(goal.id)}
+            aria-label={isOpen ? `Hide the steps of ${goal.title}` : `Show the steps of ${goal.title}`}
+            aria-expanded={isOpen}
+            className="shrink-0 w-10 h-12 flex items-center justify-end text-charcoal-400 hover:text-fg"
+          >
+            {isOpen ? <ChevronDown className="w-4 h-4" strokeWidth={2} /> : <ChevronRight className="w-4 h-4" strokeWidth={2} />}
+          </button>
+        )}
         <button
-          onClick={() => hasKids && onToggle(goal.id)}
-          aria-label={isOpen ? 'Collapse' : 'Expand'}
-          className={`w-6 h-6 flex items-center justify-center text-charcoal-400 shrink-0 ${hasKids ? 'hover:text-orange-500' : 'opacity-0'}`}
+          type="button"
+          onClick={() => onOpen(goal)}
+          className={`flex-1 min-w-0 text-left py-3.5 pr-4 sm:pr-5 hover:bg-charcoal-50/60 dark:hover:bg-charcoal-900/30 transition-colors ${hasKids ? 'pl-1.5' : 'pl-4 sm:pl-5'}`}
         >
-          {isOpen ? <ChevronDown className="w-4 h-4" strokeWidth={1.75} /> : <ChevronRight className="w-4 h-4" strokeWidth={1.75} />}
-        </button>
-        <button onClick={() => onOpen(goal)} className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0 text-left">
-          <span className={`badge ${color} shrink-0`}>{goal.category || 'Uncategorized'}</span>
-          <span className={`text-sm font-medium truncate ${done ? 'line-through text-charcoal-400' : ''}`}>
-            {goal.title}
-          </span>
-          {overdue && <span className="text-[10px] text-red-500 font-medium shrink-0">OVERDUE</span>}
-          {goal.due_date && <span className="text-[10px] text-charcoal-400 shrink-0">{goal.due_date}</span>}
-          {(goal.tags || []).map(t => (
-            <span
-              key={t}
-              onClick={e => { e.stopPropagation(); onTagClick(t) }}
-              className="inline-flex items-center bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] px-1.5 py-0.5 rounded-full hover:bg-orange-500/20 shrink-0"
-            >
-              {t}
+          <span className="flex items-baseline justify-between gap-3">
+            <span className={`text-[16px] font-medium break-words min-w-0 ${done ? 'text-charcoal-500 dark:text-charcoal-400' : ''}`}>
+              {done && <Check className="inline w-4 h-4 mr-1 -mt-0.5" strokeWidth={2.5} aria-hidden="true" />}
+              {goal.title}
             </span>
-          ))}
-        </button>
-        <button onClick={() => onOpen(goal)} className="shrink-0 text-sm font-semibold tabular-nums text-orange-600 dark:text-orange-400">
-          {goal.progress?.pct ?? 0}%
+            <span className="shrink-0 font-semibold tabular-nums">{pct}%</span>
+          </span>
+          <span className="block mt-2"><ProgressBar pct={pct} muted={done} /></span>
+          {meta.length > 0 && (
+            <span className="block mt-1.5 text-[13px] text-charcoal-500 dark:text-charcoal-400 break-words">
+              {meta.map((m, i) => (
+                <span key={m.key} className={m.tone}>{i > 0 && <span className="text-charcoal-400"> · </span>}{m.text}</span>
+              ))}
+            </span>
+          )}
         </button>
       </div>
-      {isOpen && (
-        <>
-          {linkedTasks.map(t => (
-            <TaskLeafRow key={t.id} task={t} depth={depth + 1} onOpen={() => onOpen(goal)} />
+      {(goal.tags || []).length > 0 && (
+        <p className={`-mt-2 pb-3 pr-4 text-[13px] text-charcoal-500 dark:text-charcoal-400 ${hasKids ? 'pl-[3.1rem]' : 'pl-4 sm:pl-5'}`}>
+          {goal.tags.map(t => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => onTagClick(t)}
+              className="mr-2 min-h-[32px] hover:text-orange-600 dark:hover:text-orange-400 hover:underline"
+              title={`Show goals tagged ${t}`}
+            >
+              #{t}
+            </button>
           ))}
-          {children.map(c => (
-            <GoalRow
-              key={c.id}
-              goal={c}
-              depth={depth + 1}
-              childrenMap={childrenMap}
+        </p>
+      )}
+      {isOpen && (
+        <ul className="ml-6 sm:ml-8 mr-4 sm:mr-5 mb-2">
+          {linked.map(t => <TaskStep key={t.id} task={t} onOpen={() => onOpen(goal)} />)}
+          {subs.map(sg => (
+            <SubGoalRow
+              key={sg.id}
+              goal={sg}
+              depth={0}
+              byParent={byParent}
               tasksByGoal={tasksByGoal}
-              expanded={expanded}
-              onToggle={onToggle}
               onOpen={onOpen}
-              onTagClick={onTagClick}
               today={today}
             />
           ))}
-        </>
+        </ul>
       )}
+    </li>
+  )
+}
+
+// A sub-goal: a lighter one-line row. Done = a quiet tick; not started = no "0%".
+function SubGoalRow({ goal, depth, byParent, tasksByGoal, onOpen, today }) {
+  const done = goal.status === 'done'
+  const pct = goal.progress?.pct ?? 0
+  const subs = byParent[goal.id] || []
+  const linked = tasksByGoal[goal.id] || []
+  const amt = amount(goal)
+  const right = done
+    ? 'Done'
+    : amt || (pct > 0 ? `${pct}%` : goal.due_date ? `by ${shortDate(goal.due_date, today)} · not started` : 'not started')
+  const pad = ['', 'pl-4', 'pl-8', 'pl-12'][Math.min(depth, 3)]
+  return (
+    <>
+      <li className={`border-t border-charcoal-200 dark:border-charcoal-800 ${pad}`}>
+        <button type="button" onClick={() => onOpen(goal)} className="w-full text-left py-3 min-h-[48px] hover:bg-charcoal-50/60 dark:hover:bg-charcoal-900/30 transition-colors">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className={`text-[15px] break-words min-w-0 ${done ? 'text-charcoal-500 dark:text-charcoal-400' : ''}`}>
+              {done && <Check className="inline w-4 h-4 mr-1.5 -mt-0.5" strokeWidth={2} aria-hidden="true" />}
+              {goal.title}
+            </span>
+            <span className="shrink-0 text-[13px] text-charcoal-500 dark:text-charcoal-400 tabular-nums">{right}</span>
+          </span>
+          {!done && pct > 0 && <span className="block mt-2"><ProgressBar pct={pct} thin /></span>}
+        </button>
+      </li>
+      {linked.map(t => <TaskStep key={t.id} task={t} depth={depth + 1} onOpen={() => onOpen(goal)} />)}
+      {subs.map(sg => (
+        <SubGoalRow key={sg.id} goal={sg} depth={depth + 1} byParent={byParent} tasksByGoal={tasksByGoal} onOpen={onOpen} today={today} />
+      ))}
     </>
   )
 }
 
-// A linked task's own row — read-only preview (done state, title, a
-// recurring badge). Clicking opens the PARENT goal's own detail view,
-// which already has full linked-task actions (unlink, the "counts toward
-// this goal's progress" toggle, etc.) — this row is a glance, not a second
-// place to edit a task from.
-function TaskLeafRow({ task, depth, onOpen }) {
-  const pad = ['pl-5', 'pl-10', 'pl-14', 'pl-20', 'pl-24', 'pl-28'][Math.min(depth, 5)]
+// A linked task under its goal — a glance, not a second place to edit it.
+// Tapping opens the goal, whose page has the task actions (unlink, counts
+// toward progress, and so on).
+function TaskStep({ task, depth = 0, onOpen }) {
   const done = task.status === 'done'
+  const pad = ['', 'pl-4', 'pl-8', 'pl-12'][Math.min(depth, 3)]
   return (
-    <button
-      onClick={onOpen}
-      className={`w-full flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors text-left ${pad}`}
-    >
-      <span className="w-4 shrink-0" aria-hidden="true" />
-      <span className="shrink-0">{done ? '✅' : '⬜'}</span>
-      <span className={`text-sm truncate flex-1 min-w-0 ${done ? 'line-through text-charcoal-400' : ''}`}>
-        {task.title}
-      </span>
-      {task.type === 'recurring' && (
-        <span className="text-[10px] text-charcoal-400 shrink-0">recurring</span>
-      )}
-    </button>
+    <li className={`border-t border-charcoal-200 dark:border-charcoal-800 ${pad}`}>
+      <button type="button" onClick={onOpen} className="w-full flex items-center gap-2.5 text-left py-3 min-h-[48px] hover:bg-charcoal-50/60 dark:hover:bg-charcoal-900/30 transition-colors">
+        <span
+          className={`w-4 h-4 rounded-full shrink-0 flex items-center justify-center ${done ? 'bg-charcoal-400 dark:bg-charcoal-500 text-white dark:text-charcoal-950' : 'border-[1.5px] border-charcoal-300 dark:border-charcoal-600'}`}
+          aria-hidden="true"
+        >
+          {done && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+        </span>
+        <span className={`flex-1 min-w-0 text-[15px] break-words ${done ? 'text-charcoal-500 dark:text-charcoal-400 line-through' : ''}`}>{task.title}</span>
+        <span className="shrink-0 text-[13px] text-charcoal-500 dark:text-charcoal-400">
+          {task.type === 'recurring' ? 'Repeats' : done ? 'Done' : 'Task'}
+        </span>
+      </button>
+    </li>
   )
 }

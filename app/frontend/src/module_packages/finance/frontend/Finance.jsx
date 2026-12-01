@@ -1,12 +1,15 @@
-import { useEffect, useState, useRef } from 'react'
-import { Landmark, Settings } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Archive, ArchiveRestore, BookPlus, ChevronDown, ChevronLeft, LineChart, ListChecks, MoreHorizontal,
+  Plus, Landmark, Repeat, Settings, Trash2, Wallet,
+} from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
-import TrashLink from '../../../components/TrashLink'
 import SelectCheckbox from '../../../components/SelectCheckbox'
 import BulkActionBar from '../../../components/BulkActionBar'
+import Sheet, { SheetRow } from '../../../components/frame/Sheet'
 import useBulkSelect from '../../../lib/useBulkSelect'
 import { useToast } from '../../../lib/toast'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { finance as financeApi } from './api'
 import { get } from '../../../lib/api'
 import { useAuth } from '../../../lib/auth'
@@ -17,6 +20,7 @@ import BookSettings from './BookSettings'
 import SimpleFinPanel from './SimpleFinPanel'
 import BudgetsPanel from './BudgetsPanel'
 import RecurringPanel from './RecurringPanel'
+import MoneyHome from './MoneyHome'
 import { fmtMoney, monthStr } from '../../../components/finance/money'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
@@ -24,19 +28,36 @@ import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
 import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
-import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
+
+// Money (module redesign, 2026-11-30, mockups/money.html). The page opens on
+// one summary ("home": left to spend this month, budgets, bills coming up,
+// recent entries, see MoneyHome.jsx). The four older views stay one tap away
+// ("All ›" links and the ⋯ menu): the full transaction list, budgets, bills
+// and planned items, and accounts with the balance forecast. Bank, book
+// settings, archived books, a new book and the trash live in the ⋯ menu;
+// "Add expense" is the one filled button.
+
+const SUBVIEWS = {
+  overview: 'Accounts and forecast',
+  transactions: 'All transactions',
+  budgets: 'Budgets',
+  recurring: 'Bills and planned',
+}
 
 export default function Finance() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [books, setBooks] = useState([])
   const [activeId, setActiveId] = useState(searchParams.get('book') || null)
-  const [view, setView] = useState(searchParams.get('view') || 'overview')
-  const viewTabRefs = useRef([])
+  const [view, setView] = useState(SUBVIEWS[searchParams.get('view')] ? searchParams.get('view') : 'home')
   const [loading, setLoading] = useState(true)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [showNewBook, setShowNewBook] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showBank, setShowBank] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [bookPickerOpen, setBookPickerOpen] = useState(false)
   const [txModal, setTxModal] = useState(null) // null | {tx: null|obj}
   const [transferModal, setTransferModal] = useState(null) // null | {tx: obj}
   const [showArchived, setShowArchived] = useState(false)
@@ -50,6 +71,10 @@ export default function Finance() {
   const isContribute = active?._access === 'contribute'
   const caps = active?._caps || {}
   const canAddTx = canEdit || (isContribute && (caps.add || []).length > 0)
+  // Contribute viewers without see_balances can't read reports, budgets or
+  // the forecast (the server refuses them); they get their own entries only.
+  const fullRead = !isContribute || !!caps.see_balances
+
   async function load(keepActive = true) {
     setLoading(true)
     try {
@@ -75,6 +100,7 @@ export default function Finance() {
       setBooks([])
     } finally {
       setLoading(false)
+      setRefreshKey(k => k + 1)
     }
   }
 
@@ -86,14 +112,12 @@ export default function Finance() {
     const viewParam = searchParams.get('view')
     if (!bookParam && !viewParam) return
     if (bookParam) setActiveId(bookParam)
-    if (viewParam) setView(viewParam)
+    if (viewParam) setView(SUBVIEWS[viewParam] ? viewParam : 'home')
     setSearchParams({}, { replace: true })
   }, [searchParams]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Item #3, 2026-09-04 UX Polish Batch — command palette "+ New Transaction".
-  // Waits for a real book to resolve first (the load()/deep-link effects
-  // above) — TransactionModal always needs an active book, and one isn't
-  // guaranteed yet on the very first render.
+  // Command palette / + New "New transaction". Waits for a real book to
+  // resolve first — TransactionModal always needs an active book.
   useEffect(() => {
     if (searchParams.get('create') !== '1' || !active) return
     setTxModal({ tx: null })
@@ -103,7 +127,7 @@ export default function Finance() {
 
   function selectBook(id) {
     setActiveId(id)
-    setView('overview')
+    setView('home')
     financeApi.setLastBook(id).catch(() => { /* non-fatal — just a UX nicety */ })
   }
 
@@ -114,57 +138,65 @@ export default function Finance() {
     } catch { /* surfaced by reload */ }
   }
 
+  // A row tapped on the summary: open it the way the full list would.
+  function editTx(tx) {
+    const editable = canEdit || (isContribute && caps.edit_own && tx.created_by === user?.name)
+    if (!editable) return
+    if (tx.transfer_pair_id) setTransferModal({ tx })
+    else setTxModal({ tx })
+  }
+
+  function menuDo(fn) { setMenuOpen(false); fn() }
+
   const pull = usePullToRefresh(() => load(true))
+  const bookLabel = active ? `${active.icon ? `${active.icon} ` : ''}${active.name}${active._owner === 'household' ? ' 🏠' : ''}${active.archived ? ' (archived)' : ''}` : ''
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-5 overflow-x-hidden">
+    <div className="w-full max-w-3xl min-[900px]:max-w-5xl mx-auto space-y-5 overflow-x-hidden">
       <PullToRefreshIndicator {...pull} />
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <span className="flex flex-wrap items-center gap-2 min-w-0">
-          <h1 className="page-title">Finance</h1>
-          <HelpButton section="finance" />
-          <TrashLink module="finance" />
-          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap md:hidden">＋ New book</button>}
-        </span>
-        <div className="flex flex-wrap items-center gap-1 min-w-0">
-          <button onClick={() => setShowBank(true)} className="btn-ghost whitespace-nowrap"><Landmark className="w-4 h-4" strokeWidth={1.75} />Bank</button>
-          {active?.archived && canEdit && (
-            <button onClick={unarchiveBook} className="btn-ghost whitespace-nowrap">Unarchive</button>
-          )}
-          {active && canEdit && !active.archived && (
-            <button onClick={() => setShowSettings(true)} className="btn-ghost whitespace-nowrap"><Settings className="w-4 h-4" strokeWidth={1.75} />Settings</button>
-          )}
-          <button
-            onClick={() => setShowArchived(s => !s)}
-            className="btn-ghost whitespace-nowrap"
-            title={showArchived ? 'Hide archived books' : 'Show archived books'}
-          >
-            {showArchived ? 'Hide archived' : 'Show archived'}
+
+      {/* Header: title, the book (quietly), ⋯ and the one filled action */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="min-w-0">
+          <span className="flex items-center gap-2 min-w-0">
+            <h1 className="page-title leading-tight">Money</h1>
+            <HelpButton section="finance" />
+          </span>
+          {active && (books.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setBookPickerOpen(true)}
+              className="inline-flex items-center gap-1 min-h-[32px] -ml-1 px-1 rounded-md text-[13px] text-charcoal-500 dark:text-charcoal-400 hover:text-fg hover:bg-charcoal-100 dark:hover:bg-charcoal-800 transition-colors max-w-full"
+              aria-label={`Book: ${active.name}. Switch book`}
+            >
+              <span className="truncate">{bookLabel}</span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+            </button>
+          ) : (
+            <p className="text-[13px] text-charcoal-500 dark:text-charcoal-400 truncate">{bookLabel}</p>
+          ))}
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button onClick={() => setMenuOpen(true)} aria-label="More" title="More" className="btn-icon w-11 h-11">
+            <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
           </button>
-          {/* Books are tucked away (owner, 2026-11-30: keep them, "it won't be needed
-              likely"): the big button only starts the first book; after that a
-              quiet one makes another. */}
-          {canMakeBooks && books.length === 0 && <button onClick={() => setShowNewBook(true)} className="btn-primary whitespace-nowrap hidden md:inline-flex">＋ New book</button>}
-          {canMakeBooks && books.length > 0 && (
-            <button onClick={() => setShowNewBook(true)} className="btn-ghost whitespace-nowrap" title="Start another money book">＋ Book</button>
+          {active && canAddTx && !active.archived && (
+            <button onClick={() => setTxModal({ tx: null })} className="btn-primary h-11 px-4 whitespace-nowrap">
+              <Plus className="w-4 h-4" strokeWidth={2} />Add expense
+            </button>
+          )}
+          {!loading && books.length === 0 && canMakeBooks && (
+            <button onClick={() => setShowNewBook(true)} className="btn-primary h-11 px-4 whitespace-nowrap">
+              <Plus className="w-4 h-4" strokeWidth={2} />New book
+            </button>
           )}
         </div>
       </div>
 
-      {/* Book chips: only when there is more than one book to switch between */}
-      {books.length > 1 && (
-        <div className="flex gap-2 flex-wrap">
-          {books.map(b => (
-            <button
-              key={b.id}
-              onClick={() => selectBook(b.id)}
-              className={`pill max-w-full ${active?.id === b.id ? 'pill-on' : ''} ${b.archived ? 'opacity-50' : ''}`}
-            >
-              {b.icon} {b.name}
-              {b.archived && ' 🗄'}
-              {b._owner === 'household' && ' 🏠'}
-            </button>
-          ))}
+      {active?.archived && (
+        <div className="callout flex items-center justify-between gap-3 flex-wrap text-sm">
+          <span>This book is archived.</span>
+          {canEdit && <button onClick={unarchiveBook} className="btn-secondary btn-sm">Unarchive</button>}
         </div>
       )}
 
@@ -176,31 +208,25 @@ export default function Finance() {
           <p className="mb-1">No books yet.</p>
           <p className="text-sm">Create a book to start tracking money — every book has its own accounts, categories and reports.</p>
         </div>
+      ) : view === 'home' ? (
+        <MoneyHome
+          book={active}
+          fullRead={fullRead}
+          canEdit={canEdit}
+          caps={caps}
+          userName={user?.name}
+          refreshKey={refreshKey}
+          onOpen={setView}
+          onEditTx={editTx}
+        />
       ) : (
         <>
-          {/* View tabs */}
-          <div role="tablist" aria-label="Book view" className="tabs">
-            {['overview', 'transactions', 'budgets', 'recurring'].map((v, i, arr) => (
-              <button
-                key={v}
-                ref={el => { viewTabRefs.current[i] = el }}
-                role="tab"
-                aria-selected={view === v}
-                tabIndex={view === v ? 0 : -1}
-                onClick={() => setView(v)}
-                onKeyDown={e => handleTabListKeyDown(e, {
-                  tabs: arr,
-                  activeIndex: i,
-                  onActivate: setView,
-                  refs: viewTabRefs,
-                })}
-                className={`tab capitalize ${view === v ? 'tab-on' : ''}`}
-              >
-                {v}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 -mt-2">
+            <button onClick={() => setView('home')} className="btn-ghost -ml-3 h-11">
+              <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />Money
+            </button>
+            <h2 className="text-[15px] font-semibold truncate">{SUBVIEWS[view]}</h2>
           </div>
-
           {view === 'overview' && (
             <OverviewView book={active} canEdit={canEdit} onAddTx={() => setTxModal({ tx: null })} onAddAccount={() => setShowSettings(true)} />
           )}
@@ -208,9 +234,7 @@ export default function Finance() {
             <TransactionsView
               book={active}
               canEdit={canEdit}
-              canAdd={canAddTx}
               contribute={isContribute ? { caps, userName: user?.name } : null}
-              onAdd={() => setTxModal({ tx: null })}
               onEdit={tx => setTxModal({ tx })}
               onEditTransfer={tx => setTransferModal({ tx })}
             />
@@ -219,6 +243,59 @@ export default function Finance() {
           {view === 'recurring' && <RecurringPanel key={active.id} book={active} canEdit={canEdit} />}
         </>
       )}
+
+      {/* ⋯ menu: the full views, the bank, book settings, archived books, a new book, the trash */}
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Money menu" anchor="right">
+        {active && (
+          <div className="px-2 py-2">
+            <p className="section-label px-3 pt-1 pb-1.5">This book</p>
+            <SheetRow icon={<ListChecks className="w-5 h-5" strokeWidth={1.75} />} label="All transactions" active={view === 'transactions'} onClick={() => menuDo(() => setView('transactions'))} />
+            {fullRead && (
+              <>
+                <SheetRow icon={<Wallet className="w-5 h-5" strokeWidth={1.75} />} label="Budgets" active={view === 'budgets'} onClick={() => menuDo(() => setView('budgets'))} />
+                <SheetRow icon={<Repeat className="w-5 h-5" strokeWidth={1.75} />} label="Bills and planned" active={view === 'recurring'} onClick={() => menuDo(() => setView('recurring'))} />
+              </>
+            )}
+            <SheetRow icon={<LineChart className="w-5 h-5" strokeWidth={1.75} />} label="Accounts and forecast" active={view === 'overview'} onClick={() => menuDo(() => setView('overview'))} />
+            {canEdit && !active.archived && (
+              <SheetRow icon={<Settings className="w-5 h-5" strokeWidth={1.75} />} label="Book settings" hint="Accounts, categories, sharing, CSV import" onClick={() => menuDo(() => setShowSettings(true))} />
+            )}
+            {active.archived && canEdit && (
+              <SheetRow icon={<ArchiveRestore className="w-5 h-5" strokeWidth={1.75} />} label="Unarchive this book" onClick={() => menuDo(unarchiveBook)} />
+            )}
+          </div>
+        )}
+        <div className="px-2 py-2 border-t border-charcoal-200 dark:border-charcoal-800">
+          <SheetRow icon={<Landmark className="w-5 h-5" strokeWidth={1.75} />} label="Bank" hint="Link bank accounts to this app" onClick={() => menuDo(() => setShowBank(true))} />
+          <SheetRow
+            icon={<Archive className="w-5 h-5" strokeWidth={1.75} />}
+            label={showArchived ? 'Hide archived books' : 'Show archived books'}
+            onClick={() => menuDo(() => setShowArchived(s => !s))}
+          />
+          {/* Books are tucked away (owner, 2026-11-30: keep them, "it won't be needed likely"). */}
+          {canMakeBooks && books.length > 0 && (
+            <SheetRow icon={<BookPlus className="w-5 h-5" strokeWidth={1.75} />} label="New book" hint="Start another money book" onClick={() => menuDo(() => setShowNewBook(true))} />
+          )}
+          <SheetRow icon={<Trash2 className="w-5 h-5" strokeWidth={1.75} />} label="Trash" onClick={() => menuDo(() => navigate('/trash?module=finance'))} />
+        </div>
+      </Sheet>
+
+      {/* Book picker (only when there is more than one book) */}
+      <Sheet open={bookPickerOpen} onClose={() => setBookPickerOpen(false)} title="Books" anchor="right">
+        <div className="px-2 py-2">
+          <p className="section-label px-3 pt-1 pb-1.5">Books</p>
+          {books.map(b => (
+            <SheetRow
+              key={b.id}
+              icon={<span className="text-lg leading-none">{b.icon || '💰'}</span>}
+              label={`${b.name}${b._owner === 'household' ? ' 🏠' : ''}`}
+              hint={b.archived ? 'Archived' : undefined}
+              active={active?.id === b.id}
+              onClick={() => { setBookPickerOpen(false); selectBook(b.id) }}
+            />
+          ))}
+        </div>
+      </Sheet>
 
       {showNewBook && (
         <NewBookModal
@@ -442,7 +519,7 @@ function OverviewView({ book, canEdit, onAddTx, onAddAccount }) {
   )
 }
 
-function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, onEditTransfer }) {
+function TransactionsView({ book, canEdit, contribute, onEdit, onEditTransfer }) {
   const rowEditable = tx =>
     canEdit ||
     (contribute && contribute.caps?.edit_own && tx.created_by === contribute.userName)
@@ -530,7 +607,6 @@ function TransactionsView({ book, canEdit, canAdd, contribute, onAdd, onEdit, on
         >
           {bulkSelect.active ? 'Cancel' : 'Select'}
         </button>
-        {canAdd && <button onClick={onAdd} className="btn-primary shrink-0">＋ Add</button>}
       </div>
 
       <BulkActionBar

@@ -84,6 +84,24 @@ def test_metric_log_on_manual_goal(users):
     assert result["metric"]["history"][-1]["value"] == 160
 
 
+def test_list_carries_each_goals_on_pace_check(users):
+    paced = create_goal(
+        GoalCreate(
+            title="Save up",
+            due_date="2099-12-31",
+            metric={"provider": "manual", "config": {"target_value": 3000}},
+        ),
+        users["bob"],
+    )
+    plain = create_goal(GoalCreate(title="No target"), users["bob"])
+    by_id = {g["id"]: g for g in list_goals(users["bob"])}
+    # created today, due far away: nothing is expected yet, so it is on pace
+    assert by_id[paced["id"]]["on_pace"] == "on_pace"
+    assert by_id[plain["id"]]["on_pace"] is None
+    # the list and the goal's own page agree
+    assert get_goal(paced["id"], False, users["bob"])["on_pace"] == "on_pace"
+
+
 def test_list_metric_providers_includes_manual(users):
     providers = list_metric_providers(users["bob"])
     keys = [p["key"] for p in providers]

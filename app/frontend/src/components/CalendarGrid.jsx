@@ -83,6 +83,14 @@ function buildHolidayMap(year) {
   return map
 }
 
+// The holiday on one "YYYY-MM-DD" day, or null (the agenda view uses it too).
+const _holidayMaps = {}
+export function holidayOn(ds) {
+  const y = Number(ds.slice(0, 4))
+  if (!_holidayMaps[y]) _holidayMaps[y] = buildHolidayMap(y)
+  return _holidayMaps[y][ds] || null
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -320,6 +328,9 @@ export default function CalendarGrid({
   onEditEvent,
   onAddTask,
   onAddEvent,
+  // Optional: (day) => node. Replaces the built-in day panel under the grid
+  // (Calendar's month view shows the same agenda rows as its list view).
+  renderDetail,
 }) {
   const weekRows   = getWeekRows(year, month)
   const holidayMap = buildHolidayMap(year)
@@ -362,8 +373,10 @@ export default function CalendarGrid({
         ))}
       </div>
 
+      {selectedDay && renderDetail && renderDetail(selectedDay)}
+
       {/* Scrollable day detail panel */}
-      {selectedDay && (
+      {selectedDay && !renderDetail && (
         <div className="px-4 md:px-0 mt-3 pt-3">
           <div className="flex items-center gap-3 mb-3">
             <h3 className="font-semibold text-sm flex-1 min-w-0">

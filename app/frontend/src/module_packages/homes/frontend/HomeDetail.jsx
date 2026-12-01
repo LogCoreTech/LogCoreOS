@@ -1,59 +1,43 @@
-import { useEffect, useRef, useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  CalendarDays, ChevronDown, ChevronRight, Hammer, KeyRound, ListChecks, NotebookPen, Pencil,
+  Refrigerator, ShieldAlert, Users, Wallet, Wrench,
+} from 'lucide-react'
 import { homes as homesApi } from './api'
 import HomeHero from './HomeHero'
 import TaggedItemRow from './TaggedItemRow'
-import { ProjectsTab, ThingsTab } from './HomeThings'
+import { HomeRow, ProjectForm, ProjectsSection, ThingForm, ThingsSection } from './HomeThings'
 import ContactPicker from '../../../components/contacts/ContactPicker'
 import TaskModal from '../../../components/TaskModal'
-import { handleTabListKeyDown } from '../../../lib/tabListKeyboard'
+import Sheet, { SheetRow } from '../../../components/frame/Sheet'
+import { tasks as tasksApi } from '../../tasks/frontend/api'
+import { useAuth } from '../../../lib/auth'
+import { dayWords, daysBetween, inWords, isoToday, repeatWords } from '../../../lib/whenWords'
 
-const TABS = ['overview', 'things', 'projects', 'tasks', 'notes', 'money', 'events', 'contacts']
-const TAB_LABELS = {
-  overview: 'Overview',
-  things: 'Things',
-  projects: 'Projects',
-  tasks: 'Tasks',
-  notes: 'Notes',
-  money: 'Money',
-  events: 'Events',
-  contacts: 'Contacts',
-}
+// One home as one page (module redesign, 2026-11-30, mockups/homes.html):
+// the hero, "Needs attention" (warranties running out, a lease ending, and
+// maintenance due from tasks tagged with this home), Things and Projects as
+// rows, then the rarely used tagged lists (tasks, notes, money, events,
+// people) as rows with counts that open in place, and the home's details
+// ("About") last. The eight tabs this replaced are all still here.
 
-function daysUntil(dateStr) {
-  if (!dateStr) return null
-  const diff = new Date(dateStr) - new Date()
-  return Math.ceil(diff / (1000 * 60 * 60 * 24))
-}
-
-function yearsSince(dateStr) {
-  if (!dateStr) return null
-  const years = (new Date() - new Date(dateStr)) / (1000 * 60 * 60 * 24 * 365.25)
-  return Math.max(0, Math.floor(years))
-}
+const WARRANTY_SOON_DAYS = 60
+const LEASE_SOON_DAYS = 60
+const TASK_SOON_DAYS = 14
 
 // A pool-scoped task/goal/event doesn't come back from search() with
 // `_module` set to "tasks"/"goals"/"calendar" — household's own
-// SearchProviderSpecs cover those (not tasks'/goals'/calendar's own
-// personal-only providers), so `_module` is "household" instead,
-// same as any of THEIR OTHER record types would be. `_provider` is the
-// fully namespaced key search_service.py actually assigns per result
-// ("household:events", "tasks:tasks", "household:goals", ...) — every provider
-// across every module that can hold this record type uses the same
-// suffix ("tasks"/"goals"/"events"/"notes"/"finance") regardless of which
-// module owns it, so the suffix alone is what actually identifies the
-// record type. Real bug found live 2026-09-18: household events
-// showed up in Overview's unfiltered "recent activity" but never in the
-// Events tab, which checked `_module === 'calendar'` only.
+// SearchProviderSpecs cover those, so `_module` is "household" instead.
+// `_provider` is the fully namespaced key search_service.py assigns per
+// result ("household:events", "tasks:tasks", ...): its suffix alone is what
+// identifies the record type (real bug found live 2026-09-18).
 function itemKind(item) {
   return (item._provider || item._module || '').split(':').pop()
 }
 
-// Owner ask, 2026-09-18: a past calendar event tagged with a home is
-// no longer useful to see there — hide it rather than let the Events tab
-// (and Overview's recent-activity preview) accumulate every event that's
-// already happened. Date-only comparison (not time-of-day) so an event
-// happening later today never disappears before it's actually over.
+// A past calendar event tagged with a home is no longer useful to see there
+// (owner ask, 2026-09-18). Date-only comparison so an event later today
+// never disappears before it's over.
 function isPastEvent(item) {
   if (itemKind(item) !== 'events') return false
   const dateStr = item.end_date || item.start_date
@@ -63,11 +47,9 @@ function isPastEvent(item) {
   return new Date(dateStr) < today
 }
 
-// Owner ask, 2026-09-18: quick-create common maintenance/warranty reminders
-// tagged with the home, mirroring Goals' own "+ Task" button (GoalModal.jsx's
-// poolTaskApi/PoolAwareTaskCreateModal) rather than inventing a bypass —
-// this always opens the real TaskModal, pre-filled, so the user still
-// reviews/adjusts before saving.
+// Quick-create common maintenance/warranty reminders tagged with the home
+// (owner ask, 2026-09-18). Always opens the real TaskModal, pre-filled, so
+// the user still reviews/adjusts before saving.
 const REMINDER_PRESETS = [
   { key: 'hvac_filter', label: 'HVAC filter — monthly', title: 'Replace HVAC filter' },
   { key: 'gutter_cleaning', label: 'Gutter cleaning — every 6 months', title: 'Clean gutters' },
@@ -77,12 +59,11 @@ const REMINDER_PRESETS = [
     title: 'Replace smoke detector batteries',
   },
   { key: 'water_heater', label: 'Water heater flush — yearly', title: 'Flush water heater' },
-  { key: 'custom', label: 'Custom…', title: '' },
+  { key: 'custom', label: 'Another task for this home…', title: '' },
 ]
 
 // Dates computed from "today" at pick-time, no clamping — same convention
-// RecurrencePicker.jsx's own defaultRuleForFreq() already uses. The user can
-// still edit this in the real, editable RecurrencePicker before saving.
+// RecurrencePicker.jsx's own defaultRuleForFreq() already uses.
 function presetRecurrence(key) {
   const d = new Date()
   const day = d.getDate()
@@ -100,19 +81,11 @@ function presetRecurrence(key) {
   }
 }
 
-// Not cross-imported from GoalModal.jsx (which defines/exports its own copy
-// locally too) — Homes keeps its own pieces self-contained, same convention
-// homes/backend/service.py's own docstring already states.
+// Not cross-imported from GoalModal.jsx — Homes keeps its own pieces
+// self-contained, same convention homes/backend/service.py states.
 async function poolTaskApi() {
   const { familyTasks } = await import('../../family/frontend/api')
   return familyTasks
-}
-
-// Money is stored as whole cents (`monthly_rent_cents`); the forms type dollars
-// under the plain name (`monthly_rent`), which the backend turns into cents.
-function fmtMoney(cents) {
-  if (cents === null || cents === undefined) return null
-  return `$${(cents / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
 }
 
 // For the edit form: each `<field>_cents` becomes typed dollars under `<field>`, and
@@ -131,30 +104,38 @@ function withDollars(variant) {
   return out
 }
 
-function StatChip({ label, value }) {
-  if (value === null || value === undefined) return null
-  return (
-    <div className="card px-3 py-2 flex-1 min-w-[110px]">
-      <p className="text-xs text-charcoal-500 dark:text-charcoal-400">{label}</p>
-      <p className="text-sm font-semibold tabular-nums">{value}</p>
-    </div>
-  )
+function shortDate(iso) {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
+
+const MORE = [
+  ['tasks', 'Tasks and goals', ListChecks],
+  ['notes', 'Notes', NotebookPen],
+  ['money', 'Money', Wallet],
+  ['events', 'Coming up on the calendar', CalendarDays],
+  ['contacts', 'People', Users],
+]
 
 export default function HomeDetail({
   home, pool, onChanged, canEdit, canConvertToPool, poolLabel, onConvertToPool,
-  converting, onDeleteHome,
+  converting, onDeleteHome, addOpen = false, onAddClose,
 }) {
+  const { user } = useAuth()
+  const tasksOn = !user?.disabledModules?.includes('tasks')
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState('overview')
+  const [homeTasks, setHomeTasks] = useState([])
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [reminderPreset, setReminderPreset] = useState(null)
+  const [openTask, setOpenTask] = useState(null)
+  const [thingForm, setThingForm] = useState(null)     // null | 'new' | thing
+  const [projectForm, setProjectForm] = useState(null) // null | 'new' | project
+  const [openMore, setOpenMore] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
-  const tabRefs = useRef([])
+  const today = isoToday()
 
   useEffect(() => {
     let cancelled = false
@@ -166,15 +147,25 @@ export default function HomeDetail({
     return () => { cancelled = true }
   }, [home.id, pool, refreshKey])
 
+  // Maintenance due: the open tasks (yours and the family's) tagged with this home.
+  useEffect(() => {
+    if (!tasksOn || !home.tag) { setHomeTasks([]); return }
+    let cancelled = false
+    tasksApi.list('all')
+      .then(list => {
+        if (cancelled) return
+        setHomeTasks((Array.isArray(list) ? list : []).filter(t => t.status === 'pending' && (t.tags || []).includes(home.tag)))
+      })
+      .catch(() => { if (!cancelled) setHomeTasks([]) })
+    return () => { cancelled = true }
+  }, [home.tag, tasksOn, refreshKey])
+
   // Things and projects live on the home record itself: fetch it again after a change.
   async function reloadHome() {
     try { onChanged?.(await homesApi.get(home.id, !!pool)) } catch { /* the list refresh shows it */ }
   }
 
   const visibleItems = items.filter(i => !isPastEvent(i))
-  const taskCount = visibleItems.filter(i => ['tasks', 'goals'].includes(itemKind(i))).length
-  const noteCount = visibleItems.filter(i => itemKind(i) === 'notes').length
-
   const variant = home.ownership_type === 'rent' ? home.rent : home.own
   const isRent = home.ownership_type === 'rent'
 
@@ -201,11 +192,8 @@ export default function HomeDetail({
         notes: form.notes,
         ownership_type: form.ownership_type,
         [form.ownership_type]: form.ownership_type === 'rent' ? form.rent : form.own,
-        // Real bug found live 2026-09-18: without this, a home converted to
-        // the household pool 404'd on its very next edit — the update
-        // request never said which store to look in, so it defaulted to
-        // the caller's own personal store (HomeUpdate.pool defaults False),
-        // which no longer has the record after conversion.
+        // Without this, a home converted to the household pool 404'd on its
+        // very next edit (real bug, 2026-09-18): say which store to look in.
         pool: !!pool,
       }
       const updated = await homesApi.update(home.id, payload)
@@ -219,7 +207,6 @@ export default function HomeDetail({
   }
 
   const filtered = {
-    overview: visibleItems.slice(0, 5),
     tasks: visibleItems.filter(i => ['tasks', 'goals'].includes(itemKind(i))),
     notes: visibleItems.filter(i => itemKind(i) === 'notes'),
     money: visibleItems.filter(i => itemKind(i) === 'finance'),
@@ -227,91 +214,146 @@ export default function HomeDetail({
     contacts: visibleItems.filter(i => itemKind(i) === 'contacts'),
   }
 
+  // ── Needs attention ────────────────────────────────────────────────────
+  const attention = []
+  for (const t of home.things || []) {
+    if (!t.warranty_until || t.warranty_until < today) continue
+    const n = daysBetween(today, t.warranty_until)
+    if (n > WARRANTY_SOON_DAYS) continue
+    attention.push({
+      key: `w-${t.id}`, sort: t.warranty_until, icon: ShieldAlert, tone: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
+      title: n === 0 ? `${t.name} warranty ends today` : `${t.name} warranty ends soon`,
+      meta: [shortDate(t.warranty_until), inWords(t.warranty_until, today), t.room].filter(Boolean).join(' · '),
+      onClick: canEdit ? () => setThingForm(t) : undefined,
+    })
+  }
+  if (isRent && variant?.lease_end && variant.lease_end >= today && daysBetween(today, variant.lease_end) <= LEASE_SOON_DAYS) {
+    attention.push({
+      key: 'lease', sort: variant.lease_end, icon: KeyRound, tone: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
+      title: 'The lease ends soon',
+      meta: [shortDate(variant.lease_end), inWords(variant.lease_end, today), variant.landlord_name].filter(Boolean).join(' · '),
+      onClick: canEdit ? startEdit : undefined,
+    })
+  }
+  for (const t of homeTasks) {
+    if (!t.due_date) continue
+    const n = daysBetween(today, t.due_date)
+    if (n > TASK_SOON_DAYS) continue
+    const late = n < 0
+    attention.push({
+      key: `t-${t.id}`, sort: t.due_date, icon: Wrench, title: t.title,
+      metaNode: (
+        <>
+          <span className={late ? 'text-red-600 dark:text-red-400' : ''}>{late || n <= 6 ? `Due ${dayWords(t.due_date, today).toLowerCase()}` : dayWords(t.due_date, today)}</span>
+          {[repeatWords(t.recurrence), t.assigned_to].filter(Boolean).map(x => ` · ${x}`).join('')}
+        </>
+      ),
+      onClick: () => setOpenTask(t),
+    })
+  }
+  attention.sort((a, b) => a.sort.localeCompare(b.sort))
+
+  function closeAdd() { onAddClose?.() }
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <HomeHero home={home} />
 
-      {!pool && canConvertToPool && (
-        <button
-          onClick={onConvertToPool}
-          disabled={converting}
-          className="pill"
-        >
-          {converting ? 'Sharing…' : `Share with ${poolLabel} →`}
-        </button>
-      )}
+      <div className="grid gap-6 min-[900px]:grid-cols-2 min-[900px]:items-start">
+        <div className="space-y-6 min-w-0">
+          {attention.length > 0 && (
+            <section>
+              <h2 className="section-label mb-1">Needs attention</h2>
+              {attention.map(a => (
+                <HomeRow
+                  key={a.key}
+                  icon={a.icon}
+                  tone={a.tone}
+                  title={a.title}
+                  meta={a.metaNode || a.meta}
+                  onClick={a.onClick}
+                  chevron={!!a.onClick}
+                />
+              ))}
+            </section>
+          )}
 
-      <div className="flex gap-2 flex-wrap">
-        {isRent ? (
-          <>
-            <StatChip label="Rent" value={fmtMoney(variant?.monthly_rent_cents) ? `${fmtMoney(variant.monthly_rent_cents)}/mo` : null} />
-            <StatChip
-              label="Lease"
-              value={
-                variant?.lease_end
-                  ? (daysUntil(variant.lease_end) >= 0 ? `${daysUntil(variant.lease_end)}d left` : 'Expired')
-                  : 'Month-to-month'
-              }
-            />
-            <StatChip label="Deposit" value={fmtMoney(variant?.security_deposit_cents)} />
-          </>
-        ) : (
-          <>
-            <StatChip label="Payment" value={fmtMoney(variant?.monthly_payment_cents) ? `${fmtMoney(variant.monthly_payment_cents)}/mo` : null} />
-            <StatChip label="Owned" value={variant?.purchase_date ? `${yearsSince(variant.purchase_date)}y` : null} />
-            <StatChip label="Property tax" value={fmtMoney(variant?.property_tax_annual_cents) ? `${fmtMoney(variant.property_tax_annual_cents)}/yr` : null} />
-          </>
-        )}
-        <StatChip label="Open tasks" value={loading ? '…' : taskCount} />
-        <StatChip label="Notes" value={loading ? '…' : noteCount} />
-      </div>
+          <ThingsSection home={home} canEdit={canEdit} onOpen={t => setThingForm(t)} onAdd={() => setThingForm('new')} />
+          <ProjectsSection home={home} pool={!!pool} canEdit={canEdit} onOpen={p => setProjectForm(p)} onAdd={() => setProjectForm('new')} />
+        </div>
 
-      <div role="tablist" aria-label="Home view" className="tabs">
-        {TABS.map((t, i) => (
-          <button
-            key={t}
-            ref={el => { tabRefs.current[i] = el }}
-            role="tab"
-            aria-selected={tab === t}
-            tabIndex={tab === t ? 0 : -1}
-            onClick={() => setTab(t)}
-            onKeyDown={e => handleTabListKeyDown(e, { tabs: TABS, activeIndex: i, onActivate: setTab, refs: tabRefs })}
-            className={`tab ${tab === t ? 'tab-on' : ''}`}
-          >
-            {TAB_LABELS[t]}
-          </button>
-        ))}
-      </div>
+        <div className="space-y-6 min-w-0">
+          {/* The rarely used lists: rows with counts, only when they have something */}
+          {!loading && MORE.some(([key]) => filtered[key].length > 0) && (
+            <section>
+              <h2 className="section-label mb-1">Tagged with this home</h2>
+              {MORE.filter(([key]) => filtered[key].length > 0).map(([key, label, Icon]) => {
+                const isOpen = openMore === key
+                return (
+                  <div key={key}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenMore(isOpen ? null : key)}
+                      aria-expanded={isOpen}
+                      className="w-full flex items-center gap-3 min-h-[52px] py-1.5 px-0.5 border-b border-charcoal-200 dark:border-charcoal-800 text-left hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors"
+                    >
+                      <span className="w-[34px] h-[34px] rounded-[10px] inline-flex items-center justify-center shrink-0 bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-700 dark:text-charcoal-200" aria-hidden="true">
+                        <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                      </span>
+                      <span className="flex-1 min-w-0 text-[15px] truncate">{label}</span>
+                      <span className="text-[13px] tabular-nums text-charcoal-500 dark:text-charcoal-400">{filtered[key].length}</span>
+                      {isOpen
+                        ? <ChevronDown className="w-[18px] h-[18px] text-charcoal-400 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        : <ChevronRight className="w-[18px] h-[18px] text-charcoal-400 shrink-0" strokeWidth={1.75} aria-hidden="true" />}
+                    </button>
+                    {isOpen && (
+                      <div className="card my-2">
+                        {filtered[key].map(item => <TaggedItemRow key={`${item._module}-${item.record_id}`} item={item} />)}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </section>
+          )}
 
-      {tab === 'overview' && (
-        <div className="space-y-4">
-          <div className="card p-4">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="section-label">Details</h2>
+          {/* About: the home's details, the tag, edit, share, delete */}
+          <section>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <h2 className="section-label">About</h2>
               {canEdit && !editing && (
                 <button onClick={startEdit} className="pill"><Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />Edit</button>
               )}
             </div>
 
             {!editing ? (
-              <div className="space-y-1 text-sm break-words">
-                <p><span className="text-charcoal-500 dark:text-charcoal-400">Tag:</span> <span className="font-mono">{home.tag}</span></p>
+              <div className="card p-4 space-y-1.5 text-sm break-words">
                 {home.address && <p><span className="text-charcoal-500 dark:text-charcoal-400">Address:</span> {home.address}</p>}
                 {isRent ? (
                   <>
                     {variant?.landlord_name && <p><span className="text-charcoal-500 dark:text-charcoal-400">Landlord:</span> {variant.landlord_name}</p>}
-                    {variant?.lease_start && <p><span className="text-charcoal-500 dark:text-charcoal-400">Lease:</span> {variant.lease_start} → {variant.lease_end || '—'}</p>}
+                    {variant?.lease_start && <p><span className="text-charcoal-500 dark:text-charcoal-400">Lease:</span> {variant.lease_start} → {variant.lease_end || 'month to month'}</p>}
                   </>
                 ) : (
                   <>
                     {variant?.lender_name && <p><span className="text-charcoal-500 dark:text-charcoal-400">Lender:</span> {variant.lender_name}</p>}
-                    {variant?.purchase_date && <p><span className="text-charcoal-500 dark:text-charcoal-400">Purchased:</span> {variant.purchase_date}</p>}
+                    {variant?.purchase_date && <p><span className="text-charcoal-500 dark:text-charcoal-400">Bought:</span> {variant.purchase_date}</p>}
                   </>
                 )}
-                {home.notes && <p className="pt-1 text-charcoal-600 dark:text-charcoal-300">{home.notes}</p>}
+                {home.notes && <p className="pt-1 text-charcoal-600 dark:text-charcoal-300 whitespace-pre-wrap">{home.notes}</p>}
+                <p className="pt-1 text-xs text-charcoal-500 dark:text-charcoal-400">
+                  Tag anything with <span className="font-mono">{home.tag}</span> and it shows up here.
+                </p>
+                {!pool && canConvertToPool && (
+                  <div className="pt-2">
+                    <button onClick={onConvertToPool} disabled={converting} className="pill">
+                      {converting ? 'Sharing…' : `Share with ${poolLabel} →`}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="card p-4 space-y-3">
                 {error && <p className="text-sm text-red-500 dark:text-red-400">{error}</p>}
                 <div>
                   <label className="block text-sm font-medium mb-1">Name</label>
@@ -384,71 +426,50 @@ export default function HomeDetail({
                   <button onClick={save} disabled={saving} className="btn-primary">{saving ? 'Saving…' : 'Save'}</button>
                   <button onClick={() => setEditing(false)} className="btn-secondary">Cancel</button>
                   {onDeleteHome && (
-                    <button
-                      type="button"
-                      onClick={onDeleteHome}
-                      className="btn-ghost ml-auto font-medium text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-                    >
-                      Delete home
-                    </button>
+                    <button type="button" onClick={onDeleteHome} className="btn-danger-ghost ml-auto">Delete home</button>
                   )}
                 </div>
               </div>
             )}
-          </div>
-
-          <div>
-            <h2 className="section-label mb-2">Recent activity</h2>
-            {loading ? (
-              <p className="text-sm text-charcoal-400">Loading…</p>
-            ) : filtered.overview.length === 0 ? (
-              <p className="text-sm text-charcoal-400">Nothing tagged with <span className="font-mono">{home.tag}</span> yet.</p>
-            ) : (
-              <div className="card">
-                {filtered.overview.map(item => <TaggedItemRow key={`${item._module}-${item.record_id}`} item={item} />)}
-              </div>
-            )}
-          </div>
+          </section>
         </div>
-      )}
+      </div>
 
-      {tab === 'things' && (
-        <ThingsTab home={home} pool={!!pool} canEdit={canEdit} onChanged={reloadHome} />
-      )}
-      {tab === 'projects' && (
-        <ProjectsTab home={home} pool={!!pool} canEdit={canEdit} onChanged={reloadHome} />
-      )}
-
-      {!['overview', 'things', 'projects'].includes(tab) && (
-        <div className="space-y-3">
-          {tab === 'tasks' && canEdit && (
-            <div className="flex justify-end">
-              <select
-                className="input !w-auto text-sm"
-                value=""
-                onChange={e => { if (e.target.value) setReminderPreset(e.target.value) }}
-              >
-                <option value="">+ Reminder</option>
-                {REMINDER_PRESETS.map(p => (
-                  <option key={p.key} value={p.key}>{p.label}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          {loading ? (
-            <p className="text-sm text-charcoal-400">Loading…</p>
-          ) : filtered[tab].length === 0 ? (
-            <div className="card p-8 text-center text-charcoal-500 dark:text-charcoal-400">
-              <p className="text-sm">Nothing here yet. Tag a {tab === 'money' ? 'transaction' : tab.slice(0, -1)} with <span className="font-mono">{home.tag}</span> to see it here.</p>
-            </div>
-          ) : (
-            <div className="card">
-              {filtered[tab].map(item => <TaggedItemRow key={`${item._module}-${item.record_id}`} item={item} />)}
-            </div>
-          )}
+      {/* + Add: a thing, a project or a reminder for this home */}
+      <Sheet open={addOpen && canEdit} onClose={closeAdd} title="Add to this home" anchor="right">
+        <div className="px-2 py-2">
+          <SheetRow icon={<Refrigerator className="w-5 h-5" strokeWidth={1.75} />} label="A thing" hint="An appliance or system, with its warranty"
+            onClick={() => { closeAdd(); setThingForm('new') }} />
+          <SheetRow icon={<Hammer className="w-5 h-5" strokeWidth={1.75} />} label="A project" hint="With a budget; tagged spending adds up"
+            onClick={() => { closeAdd(); setProjectForm('new') }} />
         </div>
-      )}
+        {tasksOn && (
+          <div className="px-2 py-2 border-t border-charcoal-200 dark:border-charcoal-800">
+            <p className="section-label px-3 pt-1 pb-1.5">A reminder</p>
+            {REMINDER_PRESETS.map(p => (
+              <SheetRow key={p.key} icon={<Wrench className="w-5 h-5" strokeWidth={1.75} />} label={p.label}
+                onClick={() => { closeAdd(); setReminderPreset(p.key) }} />
+            ))}
+          </div>
+        )}
+      </Sheet>
 
+      {thingForm && (
+        <ThingForm home={home} pool={!!pool} thing={thingForm === 'new' ? null : thingForm}
+          onClose={() => setThingForm(null)} onSaved={() => { setThingForm(null); reloadHome() }} />
+      )}
+      {projectForm && (
+        <ProjectForm home={home} pool={!!pool} project={projectForm === 'new' ? null : projectForm}
+          onClose={() => setProjectForm(null)} onSaved={() => { setProjectForm(null); reloadHome() }} />
+      )}
+      {openTask && (
+        <TaskModal
+          task={openTask}
+          onClose={() => setOpenTask(null)}
+          onSave={() => { setOpenTask(null); setRefreshKey(k => k + 1) }}
+          onDelete={() => { setOpenTask(null); setRefreshKey(k => k + 1) }}
+        />
+      )}
       {reminderPreset && (
         <HomeTaskCreateModal
           pool={!!pool}
@@ -462,10 +483,9 @@ export default function HomeDetail({
   )
 }
 
-// Mirrors GoalModal.jsx's own PoolAwareTaskCreateModal verbatim — resolves
-// the pool task API client asynchronously (dynamic import) before rendering
-// TaskModal, since a pool home's reminder must be created in the household
-// store, not the caller's own personal one.
+// Mirrors GoalModal.jsx's own PoolAwareTaskCreateModal — resolves the pool
+// task API client asynchronously before rendering TaskModal, since a pool
+// home's reminder must be created on the Family side.
 function HomeTaskCreateModal({ pool, home, presetKey, onClose, onSave }) {
   const [saveApi, setSaveApi] = useState(undefined)
   const [ready, setReady] = useState(!pool)

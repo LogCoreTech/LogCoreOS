@@ -136,11 +136,11 @@ MODULE = ModuleManifest(
         "title": "Notes",
         "blurb": "Markdown notes organized in folders. They save themselves as you type and stay plain, portable files in your Brain.",
         "howto": [
-            "Create a note or folder from the sidebar; click a note to edit it in Markdown.",
+            'Your notes are listed newest first, grouped "This week" and "Earlier", each with when it changed and its first line. 🏠 marks a family note.',
+            '"New note" creates one (inside the folder pill you picked); New folder, Select, Show archived and Trash are in the ⋯ menu next to it.',
             "There's no Save button — notes auto-save about a second and a half after you stop typing.",
-            'Drag a note onto a folder to move it, or use the "Move to folder" menu.',
-            "Share a note or a whole folder with another user or a pool from the Share menu.",
-            'Archive a note or folder from its ··· menu to tuck it out of the way without deleting it; toggle "Show archived" to see archived items again.',
+            'Tap a folder pill to see just that folder. Drag a note onto a folder pill to move it, or use "Move to folder" in the note\'s ⋯ menu.',
+            "Open a note and use its ⋯ to rename, move, archive, share with family or delete it; a picked folder has its own ⋯ next to its pill.",
         ],
         "tips": [
             "Sharing a folder cascades to everything inside it.",

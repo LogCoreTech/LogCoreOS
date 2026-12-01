@@ -246,3 +246,41 @@ def test_sharing_a_folder_shares_every_note_in_it(users):
     seen = {n["path"] for n in list_notes(users["bob"])}
     assert {"Trips", "Trips/Lake", "Trips/2027", "Trips/2027/Coast"} <= seen
     assert "Other" not in seen
+
+
+def test_the_list_gives_each_note_its_first_line_and_when_it_changed(users):
+    """The notes list (Apple Notes style, 2026-11-30) shows a first-line
+    preview and the time a note changed without opening it; the fields the
+    list had before stay as they were."""
+    create_folder(FolderCreate(path="Cooking"), users["alice"])
+    create_note(
+        NoteCreate(path="Cooking/Chili", content="# Chili\n\n- **2 lb** ground beef\n- onion"),
+        users["alice"],
+    )
+    create_note(NoteCreate(path="Empty", content=""), users["alice"])
+    create_note(
+        NoteCreate(path="Wifi", content="Router in the hall", scope="family"), users["alice"]
+    )
+
+    mine = {n["path"]: n for n in list_notes(users["alice"])}
+    chili = mine["Cooking/Chili"]
+    assert chili["preview"] == "2 lb ground beef"
+    assert chili["modified_at"] and chili["name"] == "Chili" and chili["type"] == "note"
+    assert {"archived", "tags", "scope", "owner", "_access"} <= set(chili)
+    assert mine["Empty"]["preview"] == ""
+    assert "preview" not in mine["Cooking"]
+
+    # Someone else's family note carries its preview too.
+    bobs = {n["path"]: n for n in list_notes(users["bob"])}
+    assert bobs["Wifi"]["preview"] == "Router in the hall"
+
+
+def test_a_preview_is_one_short_plain_line():
+    from services.notes_service import preview_of
+
+    assert preview_of("---\ntitle: Trip\n---\n\n## Packing\nsunscreen") == "Packing"
+    assert preview_of("```\ncode\n```", "x") == "code"
+    assert preview_of("1. first thing\n2. second") == "first thing"
+    assert preview_of("> quoted `bit`") == "quoted bit"
+    long = preview_of("word " * 100)
+    assert len(long) == 140 and long.endswith("…")

@@ -1,9 +1,12 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronLeft, ChevronRight, FolderPlus, MoreHorizontal, Plus } from 'lucide-react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  Archive, ArchiveRestore, CheckSquare, ChevronLeft, FolderInput, FolderPlus, House, Lock,
+  MoreHorizontal, Pencil, SquarePen, Trash2,
+} from 'lucide-react'
 import HelpButton from '../../../components/HelpButton'
-import TrashLink from '../../../components/TrashLink'
 import SimpleFormModal from '../../../components/SimpleFormModal'
+import Sheet, { SheetRow } from '../../../components/frame/Sheet'
 import { notes as notesApi } from './api'
 import { tags as tagsApi } from '../../../lib/api'
 import TagInput from '../../../components/TagInput'
@@ -16,230 +19,219 @@ import useEscapeToClose from '../../../lib/useEscapeToClose'
 import useFocusTrap from '../../../lib/useFocusTrap'
 import useScrollLock from '../../../lib/useScrollLock'
 
-// ── Tree builder ─────────────────────────────────────────────────────────────
-
-function buildTree(items) {
-  const byPath = {}
-  items.forEach(item => { byPath[item.path] = { ...item, children: [] } })
-  const root = []
-  items.forEach(item => {
-    const slash = item.path.lastIndexOf('/')
-    if (slash === -1) {
-      root.push(byPath[item.path])
-    } else {
-      const parentPath = item.path.slice(0, slash)
-      byPath[parentPath]?.children.push(byPath[item.path])
-    }
-  })
-  return root
-}
+// Notes, redesigned 2026-11-30 to read like Apple Notes (mockup
+// ALTAIR/projects/logcoreos/ui-redesign/mockups/notes.html): one list of
+// notes, newest first, grouped "This week" / "Earlier", each row its title,
+// when it changed in words and its first line (`preview`, from the list API);
+// folders are a row of pills; 🏠 marks a family note; one "New note" button;
+// Select / Show archived / New folder / Trash live in the ⋯ menu. A note's
+// own actions (rename, move, archive, Mine/Family, delete) are in its ⋯, on
+// the open note and on the row (computers). Phones show the list or the
+// open note; from 768 px they sit side by side.
 
 function parentOf(path) {
   const slash = path.lastIndexOf('/')
   return slash === -1 ? '' : path.slice(0, slash)
 }
 
-function allFolderPaths(items) {
-  return items.filter(i => i.type === 'folder').map(i => i.path)
-}
-
-// Mirrors ContextMenu's own inline canManage derivation exactly — a note or
-// folder is bulk-selectable only where the single-item "···" menu would
-// have offered Delete in the first place.
+// A note or folder is yours to manage when it's yours, or a family one a
+// Parent may change (_access 'edit'); everyone else only reads it.
 function canManageNode(node) {
   return !node._owner || node._access === 'edit'
 }
 
-// ── Sub-components ────────────────────────────────────────────────────────────
+function itemKey(item) {
+  return `${item._owner || ''}:${item.path}`
+}
 
-function TreeNode({ node, depth, selectedPath, openFolders, onSelectNote, onToggleFolder, onAction, onNotePointerDown, dragActive, overFolder, canManage, selectActive, isNodeSelected, onToggleSelect }) {
-  const isOpen = openFolders.has(node.path)
-  const isSelected = selectedPath === node.path
-  const indent = depth * 16
-  const isDropTarget = dragActive && overFolder === node.path
-  const selectable = canManage(node)
+function startOfDay(d) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+}
 
-  if (node.type === 'folder') {
-    return (
-      <div>
-        <div
-          data-folder-path={node.path}
-          className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer group transition-colors ${
-            isDropTarget
-              ? 'ring-2 ring-orange-500 bg-orange-500/15'
-              : isSelected
-              ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400'
-              : 'hover:bg-charcoal-100 dark:hover:bg-charcoal-800'
-          }`}
-          style={{ paddingLeft: `${8 + indent}px` }}
-          onClick={() => onToggleFolder(node.path)}
-        >
-          {selectable && (
-            <SelectCheckbox
-              checked={isNodeSelected(node)}
-              onChange={() => onToggleSelect(node)}
-              label={`Select ${node.name}`}
-              className={selectActive ? 'inline-flex' : 'hidden md:inline-flex'}
+// Whole days between a note's change time and today (0 = today).
+function daysAgo(iso, now) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return Infinity
+  return Math.round((startOfDay(now) - startOfDay(d)) / 86400000)
+}
+
+// "Today", "Yesterday", "Thu" (this week), "Nov 18", "Nov 18, 2024".
+function changedWords(iso, now) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const n = daysAgo(iso, now)
+  if (n <= 0) return 'Today'
+  if (n === 1) return 'Yesterday'
+  if (n < 7) return d.toLocaleDateString(undefined, { weekday: 'short' })
+  return d.getFullYear() === now.getFullYear()
+    ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+// The list's first line for a note just saved here, so the row updates
+// without a reload. A light copy of notes_service.preview_of (the server's
+// version is what the list shows after the next load).
+function previewOf(text, name) {
+  let body = text || ''
+  const front = /^---\s*\n[\s\S]*?\n---\s*(?:\n|$)/.exec(body)
+  if (front) body = body.slice(front[0].length)
+  for (const raw of body.split('\n')) {
+    let line = raw.trim()
+    if (!line || line.startsWith('```') || /^[-*_=]+$/.test(line)) continue
+    line = line.replace(/^(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)/, '')
+      .replaceAll('**', '').replaceAll('__', '').replaceAll('`', '').trim()
+    if (!line || (name && line.toLowerCase() === name.trim().toLowerCase())) continue
+    return line.length > 140 ? `${line.slice(0, 139).trimEnd()}…` : line
+  }
+  return ''
+}
+
+// A 44 px tap area on phones around a smaller-looking control.
+const HIT44 = "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] md:before:hidden"
+
+function FamilyMark({ node }) {
+  if (node.scope !== 'family') return null
+  const from = node._owner && node._owner !== 'household' ? `Family note from ${node._owner}` : 'Family: everyone sees this'
+  return <span className="shrink-0 text-sm leading-none" title={from} aria-label={from}>🏠</span>
+}
+
+// ── A note's (or folder's) own actions ───────────────────────────────────────
+
+function ItemMenu({ node, onClose, onRename, onMove, onDelete, onScope, onArchive }) {
+  const own = !node._owner
+  const canManage = canManageNode(node)
+  const isFamily = node.scope === 'family'
+  const folder = node.type === 'folder'
+  const what = folder ? 'folder' : 'note'
+  const run = fn => () => { onClose(); fn(node) }
+  return (
+    <Sheet open onClose={onClose} title={`${node.name} options`} anchor="right">
+      <div className="px-4 pt-3 pb-2">
+        <p className="text-sm font-semibold truncate">{node.name}</p>
+        {!canManage && (
+          <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-0.5">
+            {node._owner && node._owner !== 'household' ? `${node._owner}'s family ${what}. ` : ''}You can read it, not change it.
+          </p>
+        )}
+      </div>
+      {canManage && (
+        <div className="px-2 pb-2">
+          <SheetRow icon={<Pencil className="w-5 h-5" strokeWidth={1.75} />} label={`Rename ${what}`} onClick={run(onRename)} />
+          {!folder && <SheetRow icon={<FolderInput className="w-5 h-5" strokeWidth={1.75} />} label="Move to folder" onClick={run(onMove)} />}
+          <SheetRow
+            icon={node.archived ? <ArchiveRestore className="w-5 h-5" strokeWidth={1.75} /> : <Archive className="w-5 h-5" strokeWidth={1.75} />}
+            label={node.archived ? `Unarchive ${what}` : `Archive ${what}`}
+            onClick={run(onArchive)}
+          />
+          {own && (
+            <SheetRow
+              icon={isFamily ? <Lock className="w-5 h-5" strokeWidth={1.75} /> : <House className="w-5 h-5" strokeWidth={1.75} />}
+              label={isFamily ? 'Make it mine only' : 'Share with family'}
+              onClick={() => { onClose(); onScope(node, isFamily ? 'private' : 'family') }}
             />
           )}
-          <span className="text-charcoal-400 dark:text-charcoal-500 w-3.5 shrink-0" aria-hidden="true">
-            {isOpen ? <ChevronDown className="w-3.5 h-3.5" strokeWidth={2} /> : <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />}
-          </span>
-          <span className="text-base leading-none shrink-0">{isOpen ? '📂' : '📁'}</span>
-          <span className={`flex-1 text-sm font-medium truncate ${node.archived ? 'line-through text-charcoal-400' : ''}`}>{node.name}</span>
-          {node.archived && <span className="text-[10px] text-charcoal-400 shrink-0">archived</span>}
-          {node.scope === 'family' && <span className="text-[10px] shrink-0 text-blue-500" title={node._owner && node._owner !== 'household' ? `Family note from ${node._owner}` : 'Family: everyone sees this'}>🏠</span>}
-          <button
-            onClick={e => { e.stopPropagation(); onAction('folderMenu', node) }}
-            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-charcoal-400 hover:text-fg rounded p-0.5 hover:bg-charcoal-200 dark:hover:bg-charcoal-700 shrink-0 transition-opacity"
-            title="Folder options"
-            aria-label={`Folder options for ${node.name}`}
-          >
-            <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
-          </button>
+          <SheetRow danger icon={<Trash2 className="w-5 h-5" strokeWidth={1.75} />} label={`Delete ${what}…`} onClick={run(onDelete)} />
         </div>
-        {isOpen && node.children?.map(child => (
-          <TreeNode
-            key={child.path}
-            node={child}
-            depth={depth + 1}
-            selectedPath={selectedPath}
-            openFolders={openFolders}
-            onSelectNote={onSelectNote}
-            onToggleFolder={onToggleFolder}
-            onAction={onAction}
-            onNotePointerDown={onNotePointerDown}
-            dragActive={dragActive}
-            overFolder={overFolder}
-            canManage={canManage}
-            selectActive={selectActive}
-            isNodeSelected={isNodeSelected}
-            onToggleSelect={onToggleSelect}
-          />
-        ))}
-      </div>
-    )
-  }
-
-  return (
-    <div
-      onPointerDown={e => onNotePointerDown(e, node)}
-      style={{ paddingLeft: `${8 + indent}px`, touchAction: dragActive ? 'none' : undefined }}
-      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer group transition-colors ${
-        isSelected
-          ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 font-medium'
-          : 'hover:bg-charcoal-100 dark:hover:bg-charcoal-800'
-      }`}
-      onClick={() => onSelectNote(node.path)}
-    >
-      {selectable && (
-        <SelectCheckbox
-          checked={isNodeSelected(node)}
-          onChange={() => onToggleSelect(node)}
-          label={`Select ${node.name}`}
-          className={selectActive ? 'inline-flex' : 'hidden md:inline-flex'}
-        />
       )}
-      <span className="text-base leading-none shrink-0">📝</span>
-      <span className={`flex-1 text-sm truncate ${node.archived ? 'line-through text-charcoal-400' : ''}`}>{node.name}</span>
-      {node.archived && <span className="text-[10px] text-charcoal-400 shrink-0">archived</span>}
-      {node.scope === 'family' && <span className="text-[10px] shrink-0 text-blue-500" title={node._owner && node._owner !== 'household' ? `Family note from ${node._owner}` : 'Family: everyone sees this'}>🏠</span>}
-      <button
-        onClick={e => { e.stopPropagation(); onAction('noteMenu', node) }}
-        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-charcoal-400 hover:text-fg rounded p-0.5 hover:bg-charcoal-200 dark:hover:bg-charcoal-700 shrink-0 transition-opacity"
-        title="Note options"
-        aria-label={`Note options for ${node.name}`}
-      >
-        <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
-      </button>
-    </div>
+    </Sheet>
   )
 }
 
-// ── Context menu ──────────────────────────────────────────────────────────────
+// ── One note row ──────────────────────────────────────────────────────────────
 
-function ContextMenu({ node, onClose, onRename, onMove, onDelete, onScope, onArchive }) {
-  const cardRef = useRef(null)
-  useEscapeToClose(onClose)
-  useFocusTrap(cardRef)
-  useScrollLock()
-  // Your own notes are always yours to manage. A family note someone else
-  // wrote: a Parent may change it (_access 'edit'), everyone else reads it.
-  // Only the writer decides who sees a note (Mine or Family).
-  const own = !node._owner
-  const canManage = own || node._access === 'edit'
-  const isFamily = node.scope === 'family'
-  const btn = 'w-full text-left px-3 py-2.5 md:py-2 text-sm text-fg rounded-lg hover:bg-charcoal-100 dark:hover:bg-charcoal-800 transition-colors'
-  const danger = 'w-full text-left px-3 py-2.5 md:py-2 text-sm rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400 transition-colors'
-  const scopeButton = own && (
-    <button onClick={() => { onClose(); onScope(node, isFamily ? 'private' : 'family') }} className={btn}>
-      {isFamily ? '🔒 Make it mine only' : '🏠 Share with family'}
-    </button>
-  )
-  const items = node.type === 'folder'
-    ? (
-      <>
-        {canManage && <button onClick={() => { onClose(); onRename(node) }} className={btn}>Rename folder</button>}
-        {canManage && <button onClick={() => { onClose(); onArchive(node) }} className={btn}>{node.archived ? 'Unarchive folder' : 'Archive folder'}</button>}
-        {scopeButton}
-        {canManage && <button onClick={() => { onClose(); onDelete(node) }} className={danger}>Delete folder…</button>}
-      </>
-    )
-    : (
-      <>
-        {canManage && <button onClick={() => { onClose(); onRename(node) }} className={btn}>Rename note</button>}
-        {canManage && <button onClick={() => { onClose(); onMove(node) }} className={btn}>Move to folder</button>}
-        {canManage && <button onClick={() => { onClose(); onArchive(node) }} className={btn}>{node.archived ? 'Unarchive note' : 'Archive note'}</button>}
-        {scopeButton}
-        {canManage && <button onClick={() => { onClose(); onDelete(node) }} className={danger}>Delete note…</button>}
-      </>
-    )
-  // Unlike the app's form dialogs (which require an explicit Cancel/✕ so a
-  // half-filled form is never lost by an accidental tap), this is a plain
-  // action list with no state to lose — closing on backdrop click matches
-  // how a menu/dropdown is expected to behave everywhere else.
+function NoteRow({ node, now, isOpen, selectMode, selected, onOpen, onToggleSelect, onMenu, onPointerDown, dragActive }) {
+  const manageable = canManageNode(node)
+  const when = changedWords(node.modified_at, now)
+  function activate() {
+    if (selectMode) { if (manageable) onToggleSelect(node) } else onOpen(node)
+  }
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div ref={cardRef} className="modal-card p-2 md:max-w-[14rem]" onClick={e => e.stopPropagation()}>{items}</div>
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={activate}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate() } }}
+      onPointerDown={e => { if (!selectMode && manageable) onPointerDown(e, node) }}
+      style={dragActive ? { touchAction: 'none' } : undefined}
+      aria-current={isOpen ? 'true' : undefined}
+      className={`group flex items-center gap-2 pl-4 pr-2 py-3 min-h-[3.5rem] border-t border-charcoal-200 dark:border-charcoal-800 first:border-t-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-charcoal-100 dark:focus-visible:bg-charcoal-800 ${
+        isOpen ? 'bg-orange-500/10' : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40'
+      }`}
+    >
+      {selectMode && manageable && (
+        <SelectCheckbox checked={selected} onChange={() => onToggleSelect(node)} label={`Select ${node.name}`} className="inline-flex -ml-3" />
+      )}
+      <div className="flex-1 min-w-0">
+        <p className={`text-[15px] font-semibold truncate ${node.archived ? 'text-charcoal-500 dark:text-charcoal-400' : 'text-fg'}`}>{node.name}</p>
+        <p className="text-sm truncate mt-0.5 text-charcoal-500 dark:text-charcoal-400">
+          <span className="font-medium text-charcoal-700 dark:text-charcoal-200">{when}</span>
+          {node.archived && <span> · Archived</span>}
+          {node.preview && <span>&ensp;{node.preview}</span>}
+        </p>
+      </div>
+      <FamilyMark node={node} />
+      {!selectMode && (
+        <button
+          type="button"
+          onClick={e => { e.stopPropagation(); onMenu(node) }}
+          onPointerDown={e => e.stopPropagation()}
+          className="btn-icon-sm shrink-0 hidden md:inline-flex md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
+          title="Note options"
+          aria-label={`Options for ${node.name}`}
+        >
+          <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+        </button>
+      )}
     </div>
   )
 }
 
 export default function Notes() {
   const toast = useToast()
+  const navigate = useNavigate()
   const bulkSelect = useBulkSelect(item => item.path)
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [items, setItems]           = useState([])
-  const [tree, setTree]             = useState([])
   const [loading, setLoading]       = useState(true)
-  const [openFolders, setOpenFolders] = useState(new Set())
-  const [selectedPath, setSelectedPath] = useState(null)
-  const [note, setNote]             = useState(null)   // {path, name, content, modified_at}
+  const [folder, setFolder]         = useState('')      // the folder pill picked ('' = All)
+  const [selectedPath, setSelectedPath] = useState(null) // the open note
+  const [note, setNote]             = useState(null)    // {path, name, content, modified_at, tags, scope, owner}
   const [editContent, setEditContent] = useState('')
   const [saving, setSaving]         = useState(false)
   const [saved, setSaved]           = useState(false)
   const [error, setError]           = useState('')
-  const [contextMenu, setContextMenu] = useState(null)  // {node}
+  const [itemMenu, setItemMenu]     = useState(null)    // a node whose ⋯ is open
+  const [pageMenu, setPageMenu]     = useState(false)
   const [modal, setModal]           = useState(null)    // {type, item?}
   const [modalInput, setModalInput] = useState('')
   const [modalTarget, setModalTarget] = useState('')
   const [modalBusy, setModalBusy]   = useState(false)
-  const [showSidebar, setShowSidebar] = useState(true)
+  const [showList, setShowList]     = useState(true)    // phones: list or note
   const [showArchived, setShowArchived] = useState(false)
   const [tagSuggestions, setTagSuggestions] = useState([])
   const [dragActive, setDragActive] = useState(false)
+  const [overFolder, setOverFolder] = useState(null)    // folder path ('' = All/top level) under the pointer
   const [confirmState, setConfirmState] = useState(null) // { title, message, danger, confirmLabel, onConfirm }
   const [searchParams, setSearchParams] = useSearchParams()
   const modalCardRef = useRef(null)
   useEscapeToClose(() => setModal(null))
-  // `modal` drives which of the six mutually-exclusive form blocks below is
-  // mounted at any moment inside this one persistent component — passing it
-  // as `active` (rather than the hook's default) forces useFocusTrap's effect
-  // to re-run each time a different block mounts, so the trap picks up that
-  // block's own fresh modalCardRef.current instead of staying attached to
-  // whichever block was open before.
+  // `modal` drives which of the mutually-exclusive form blocks below is
+  // mounted; passing it as `active` re-runs the trap for each fresh card.
   useFocusTrap(modalCardRef, !!modal)
   useScrollLock(!!modal)
+
+  const loadGeneration = useRef(0)
+  const autoSaveTimer = useRef(null)
+  const textareaRef = useRef(null)
+  const dragRef = useRef(null)
+  const overFolderRef = useRef(null)
+  // What is on the server for the open note, so opening a note (or an
+  // unchanged one) never writes it again and moves it to the top as "Today".
+  const lastSavedRef = useRef({ path: null, content: '' })
+  const liveRef = useRef({ note: null, content: '' })
+  liveRef.current = { note, content: editContent }
+
+  const now = useMemo(() => new Date(), [items]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Deep link (?path=<note path>) — dashboard nav-button clicks land here.
   useEffect(() => {
@@ -251,39 +243,25 @@ export default function Notes() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, searchParams])
 
-  // Item #3, 2026-09-04 UX Polish Batch — command palette "create" mode.
+  // The + New menu's "create" link.
   useEffect(() => {
     if (searchParams.get('create') !== '1') return
-    setModalInput('')
     openModal('newNote')
     searchParams.delete('create')
     setSearchParams(searchParams, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
-  const [overFolder, setOverFolder] = useState(null)   // folder path ('' = root) under the pointer
-  const loadGeneration = useRef(0)
-  const autoSaveTimer = useRef(null)
-  const textareaRef = useRef(null)
-  const dragRef = useRef(null)
-  const overFolderRef = useRef(null)
 
   const load = useCallback(async () => {
-    // `load()` is called from a lot of independent places (mount, every
-    // delete/save/move/archive handler, bulk-delete) with no relationship to
-    // each other — two overlapping calls can have their responses arrive out
-    // of order over the network. Without this guard, an older call's slower
-    // response can land AFTER a newer call's faster one and silently
-    // overwrite the correct up-to-date tree with stale data (a real report:
-    // a deleted note reappeared because an older, still-in-flight `load()`
-    // resolved later and won the last `setState`). `loadGeneration` makes
-    // only the most-recently-STARTED call's response ever actually apply.
+    // Only the most recently STARTED load may apply: an older, slower
+    // response must never overwrite a newer list (a deleted note once
+    // reappeared that way).
     const myGeneration = ++loadGeneration.current
     setLoading(true)
     try {
       const data = await notesApi.list(showArchived)
       if (loadGeneration.current !== myGeneration) return
       setItems(data)
-      setTree(buildTree(data))
     } catch {
       if (loadGeneration.current === myGeneration) setError('Could not load notes.')
     } finally {
@@ -293,23 +271,150 @@ export default function Notes() {
 
   useEffect(() => { load() }, [load])
 
+  // ── Saving ──────────────────────────────────────────────────────────────────
+
+  const selectedItem = items.find(i => i.path === selectedPath && i.type === 'note')
+  const readOnly = selectedItem?._access === 'read'
+
+  async function saveContent(path, content) {
+    if (!path || readOnly) return
+    if (lastSavedRef.current.path === path && lastSavedRef.current.content === content) return
+    setSaving(true)
+    setError('')
+    try {
+      const result = await notesApi.update(path, content)
+      lastSavedRef.current = { path, content }
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2000)
+      // The server's own time, in the same form as the rest of the list.
+      const stamp = result?.modified_at || new Date().toISOString()
+      setItems(prev => prev.map(i => (i.type === 'note' && i.path === path && !i._owner === !liveRef.current.note?._foreign)
+        ? { ...i, modified_at: stamp, preview: previewOf(content, i.name) }
+        : i))
+    } catch (e) {
+      setError(e.message || 'Save failed.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Save what's typed before leaving the open note (another note, Back, a
+  // move or rename), instead of losing the last second and a half of typing.
+  function flushSave() {
+    clearTimeout(autoSaveTimer.current)
+    const { note: open, content } = liveRef.current
+    if (open) return saveContent(open.path, content)
+    return Promise.resolve()
+  }
+
+  // Auto-save 1.5 s after the user stops typing
+  useEffect(() => {
+    if (!note) return
+    clearTimeout(autoSaveTimer.current)
+    autoSaveTimer.current = setTimeout(() => { saveContent(note.path, editContent) }, 1500)
+    return () => clearTimeout(autoSaveTimer.current)
+  }, [editContent]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function openNote(path) {
+    setError('')
+    await flushSave()
+    try {
+      const data = await notesApi.get(path)
+      const listed = items.find(i => i.path === path && i.type === 'note')
+      lastSavedRef.current = { path, content: data.content }
+      setNote({ ...data, _foreign: !!listed?._owner })
+      setEditContent(data.content)
+      setSelectedPath(path)
+      setShowList(false)
+    } catch {
+      setError('Could not load note.')
+    }
+  }
+
+  async function closeNote() {
+    await flushSave()
+    setShowList(true)
+    if (window.innerWidth < 768) { setNote(null); setSelectedPath(null) }
+  }
+
+  useEffect(() => {
+    if (!note) return
+    tagsApi.list(false).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
+  }, [note?.path]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The textarea grows with its content; the editor's scroll area (not the
+  // textarea) scrolls, so the title and tags scroll away with the note.
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [editContent, note?.path])
+
+  async function saveTags(newTags) {
+    if (!note || readOnly) return
+    setNote(prev => ({ ...prev, tags: newTags }))
+    try {
+      await notesApi.setTags(note.path, newTags)
+    } catch {
+      setError('Could not save tags.')
+    }
+  }
+
+  // ── Archive, Mine/Family ────────────────────────────────────────────────────
+
   async function handleArchiveToggle(node) {
     try {
       await notesApi.setArchived(node.path, !node.archived)
+      if (node.type === 'folder' && !node.archived && !showArchived && folder === node.path) setFolder('')
       await load()
     } catch (e) {
       setError(e.message || 'Could not update archive state.')
     }
   }
 
-  // ── Drag a note into a folder (desktop pointer + touch long-press) ────────────
+  function handleScope(node, scope) {
+    const what = node.type === 'folder' ? `every note in "${node.name}"` : `"${node.name}"`
+    setConfirmState(scope === 'family'
+      ? {
+          title: 'Share with family',
+          message: `Everyone in the family will see ${what}. Parents can also edit it. You can make it yours only again any time.`,
+          confirmLabel: 'Share',
+          onConfirm: async () => {
+            setConfirmState(null)
+            try {
+              await notesApi.setScope(node.path, 'family')
+              if (note?.path === node.path) setNote(prev => ({ ...prev, scope: 'family' }))
+              load()
+            } catch (e) { setError(e.message || 'Could not share.') }
+          },
+        }
+      : {
+          title: 'Make it mine only',
+          message: `Only you will see ${what} again.`,
+          confirmLabel: 'Make private',
+          onConfirm: async () => {
+            setConfirmState(null)
+            try {
+              await notesApi.setScope(node.path, 'private')
+              if (note?.path === node.path) setNote(prev => ({ ...prev, scope: 'private' }))
+              load()
+            } catch (e) { setError(e.message || 'Could not change it.') }
+          },
+        })
+  }
+
+  // ── Drag a note onto a folder pill (mouse drag, touch long-press) ───────────
+
   async function moveNoteTo(node, targetFolder) {
     if (!node || node.type !== 'note') return
     if (parentOf(node.path) === targetFolder) return  // already there
     const toPath = targetFolder ? `${targetFolder}/${node.name}` : node.name
     try {
+      if (note?.path === node.path) await flushSave()
       await notesApi.move(node.path, toPath, 'note')
       if (note?.path === node.path) {
+        lastSavedRef.current = { ...lastSavedRef.current, path: toPath }
         setNote(prev => ({ ...prev, path: toPath }))
         setSelectedPath(toPath)
       }
@@ -353,9 +458,16 @@ export default function Notes() {
     }
     const onUp = () => {
       const d = dragRef.current
-      if (d && d.active && overFolderRef.current !== null) moveNoteTo(d.node, overFolderRef.current)
+      const wasDrag = d && d.active
+      if (wasDrag && overFolderRef.current !== null) moveNoteTo(d.node, overFolderRef.current)
       cleanup()
+      // A finished drag must not also open the note it started on.
+      if (wasDrag) {
+        window.addEventListener('click', swallowClick, { capture: true, once: true })
+        setTimeout(() => window.removeEventListener('click', swallowClick, { capture: true }), 0)
+      }
     }
+    function swallowClick(ev) { ev.stopPropagation(); ev.preventDefault() }
     function cleanup() {
       clearTimeout(longPress)
       window.removeEventListener('pointermove', onMove)
@@ -372,128 +484,18 @@ export default function Notes() {
     window.addEventListener('pointercancel', onUp)
   }
 
-  // Auto-save 1.5 s after the user stops typing
-  useEffect(() => {
-    if (!note) return
-    clearTimeout(autoSaveTimer.current)
-    autoSaveTimer.current = setTimeout(() => { save() }, 1500)
-    return () => clearTimeout(autoSaveTimer.current)
-  }, [editContent]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function openNote(path) {
-    setError('')
-    try {
-      const data = await notesApi.get(path)
-      setNote(data)
-      setEditContent(data.content)
-      setSelectedPath(path)
-      setShowSidebar(false)
-    } catch {
-      setError('Could not load note.')
-    }
-  }
-
-  const selectedItem = items.find(i => i.path === selectedPath)
-  const readOnly = selectedItem?._access === 'read'
-
-  useEffect(() => {
-    if (!note) return
-    tagsApi.list(!!note._owner).then(r => setTagSuggestions(r.tags || [])).catch(() => setTagSuggestions([]))
-  }, [note?.path]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Grow the textarea to fit its own content instead of scrolling
-  // internally, so the tag row above it scrolls away with the note as part
-  // of one shared scroll area (owner ask, 2026-08-30: tags were "fixed on
-  // that spot of the screen" instead of scrolling with the note) — the
-  // OUTER wrapper below is the actual scroll boundary now, not the
-  // textarea itself. Still a plain, properly min-h-0-bounded container
-  // doing the scrolling (see MEMORY.md's Journal fixed-layout gotcha) —
-  // the textarea is no longer the flex-1 scrolling item, just a normal
-  // auto-height block inside one, so that fix's own reasoning still holds.
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
-  }, [editContent, note?.path])
-
-  async function saveTags(newTags) {
-    if (!note || readOnly) return
-    setNote(prev => ({ ...prev, tags: newTags }))
-    try {
-      await notesApi.setTags(note.path, newTags)
-    } catch {
-      setError('Could not save tags.')
-    }
-  }
-
-  async function save() {
-    if (!note || readOnly) return
-    setSaving(true)
-    setError('')
-    try {
-      await notesApi.update(note.path, editContent)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
-    } catch (e) {
-      setError(e.message || 'Save failed.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function handleScope(node, scope) {
-    const what = node.type === 'folder' ? `every note in "${node.name}"` : `"${node.name}"`
-    setConfirmState(scope === 'family'
-      ? {
-          title: 'Share with family',
-          message: `Everyone in the family will see ${what}. Parents can also edit it. You can make it yours only again any time.`,
-          confirmLabel: 'Share',
-          onConfirm: async () => {
-            setConfirmState(null)
-            try { await notesApi.setScope(node.path, 'family'); load() }
-            catch (e) { setError(e.message || 'Could not share.') }
-          },
-        }
-      : {
-          title: 'Make it mine only',
-          message: `Only you will see ${what} again.`,
-          confirmLabel: 'Make private',
-          onConfirm: async () => {
-            setConfirmState(null)
-            try { await notesApi.setScope(node.path, 'private'); load() }
-            catch (e) { setError(e.message || 'Could not change it.') }
-          },
-        })
-  }
-
-  function toggleFolder(path) {
-    setOpenFolders(prev => {
-      const next = new Set(prev)
-      next.has(path) ? next.delete(path) : next.add(path)
-      return next
-    })
-    setSelectedPath(prev => prev === path ? null : path)
-  }
-
-  // ── New note ────────────────────────────────────────────────────────────────
+  // ── New note / folder ───────────────────────────────────────────────────────
 
   async function handleCreateNote() {
     const name = modalInput.trim()
     if (!name) return
-    const parent = selectedPath && items.find(i => i.path === selectedPath && i.type === 'folder')
-      ? selectedPath
-      : (selectedPath ? parentOf(selectedPath) : '')
-    const path = parent ? `${parent}/${name}` : name
+    const path = folder ? `${folder}/${name}` : name
     setModalBusy(true)
     setError('')
     try {
       await notesApi.create(path, '')
       await load()
       setModal(null)
-      if (parent) {
-        setOpenFolders(prev => new Set([...prev, parent]))
-      }
       openNote(path)
     } catch (e) {
       setError(e.message || 'Could not create note.')
@@ -501,30 +503,37 @@ export default function Notes() {
     }
   }
 
-  // ── New folder ──────────────────────────────────────────────────────────────
-
   async function handleCreateFolder() {
     const name = modalInput.trim()
     if (!name) return
-    const parent = selectedPath && items.find(i => i.path === selectedPath && i.type === 'folder')
-      ? selectedPath
-      : (selectedPath ? parentOf(selectedPath) : '')
-    const path = parent ? `${parent}/${name}` : name
+    const path = folder ? `${folder}/${name}` : name
     setModalBusy(true)
     setError('')
     try {
       await notesApi.createFolder(path)
       await load()
       setModal(null)
-      setOpenFolders(prev => new Set([...prev, path]))
-      if (parent) setOpenFolders(prev => new Set([...prev, parent]))
+      setFolder(path)
     } catch (e) {
       setError(e.message || 'Could not create folder.')
       setModalBusy(false)
     }
   }
 
-  // ── Rename ──────────────────────────────────────────────────────────────────
+  // ── Rename / move / delete ──────────────────────────────────────────────────
+
+  function followMove(fromPath, toPath, type) {
+    // Keep the open note and the picked folder pointing at the moved item.
+    if (note && (note.path === fromPath || (type === 'folder' && note.path.startsWith(`${fromPath}/`)))) {
+      const nextPath = toPath + note.path.slice(fromPath.length)
+      lastSavedRef.current = { ...lastSavedRef.current, path: nextPath }
+      setNote(prev => ({ ...prev, path: nextPath, name: nextPath.split('/').pop() }))
+      setSelectedPath(nextPath)
+    }
+    if (type === 'folder' && (folder === fromPath || folder.startsWith(`${fromPath}/`))) {
+      setFolder(toPath + folder.slice(fromPath.length))
+    }
+  }
 
   async function handleRename() {
     const newName = modalInput.trim()
@@ -535,11 +544,9 @@ export default function Notes() {
     setModalBusy(true)
     setError('')
     try {
+      if (note?.path === item.path) await flushSave()
       await notesApi.move(item.path, toPath, item.type)
-      if (note?.path === item.path) {
-        setNote(prev => ({ ...prev, path: toPath, name: newName }))
-        setSelectedPath(toPath)
-      }
+      followMove(item.path, toPath, item.type)
       await load()
       setModal(null)
     } catch (e) {
@@ -548,21 +555,16 @@ export default function Notes() {
     }
   }
 
-  // ── Move note ───────────────────────────────────────────────────────────────
-
   async function handleMove() {
     if (!modal?.item) return
     const item = modal.item
-    const targetFolder = modalTarget
-    const toPath = targetFolder ? `${targetFolder}/${item.name}` : item.name
+    const toPath = modalTarget ? `${modalTarget}/${item.name}` : item.name
     setModalBusy(true)
     setError('')
     try {
+      if (note?.path === item.path) await flushSave()
       await notesApi.move(item.path, toPath, 'note')
-      if (note?.path === item.path) {
-        setNote(prev => ({ ...prev, path: toPath }))
-        setSelectedPath(toPath)
-      }
+      followMove(item.path, toPath, 'note')
       await load()
       setModal(null)
     } catch (e) {
@@ -570,8 +572,6 @@ export default function Notes() {
       setModalBusy(false)
     }
   }
-
-  // ── Delete ──────────────────────────────────────────────────────────────────
 
   async function handleDelete() {
     if (!modal?.item) return
@@ -581,12 +581,13 @@ export default function Notes() {
     try {
       if (item.type === 'note') {
         await notesApi.remove(item.path)
-        if (note?.path === item.path) { setNote(null); setSelectedPath(null) }
+        if (note?.path === item.path) { clearTimeout(autoSaveTimer.current); setNote(null); setSelectedPath(null); setShowList(true) }
       } else {
         await notesApi.removeFolder(item.path)
         if (note?.path.startsWith(item.path + '/') || note?.path === item.path) {
-          setNote(null); setSelectedPath(null)
+          clearTimeout(autoSaveTimer.current); setNote(null); setSelectedPath(null); setShowList(true)
         }
+        if (folder === item.path || folder.startsWith(`${item.path}/`)) setFolder('')
       }
       await load()
       setModal(null)
@@ -596,10 +597,6 @@ export default function Notes() {
     }
   }
 
-  // Selecting a folder does not implicitly select its own descendants (no
-  // tri-state tree UI) — but if both are selected anyway, drop the nested
-  // one client-side before sending, same defense-in-depth dedup the backend
-  // repeats server-side (delete_folder() already cascades on its own).
   async function handleBulkDelete() {
     setConfirmState(null)
     setBulkDeleting(true)
@@ -615,8 +612,10 @@ export default function Notes() {
         .filter(i => i.type === 'folder' && deletedSet.has(i.path))
         .map(i => i.path)
       if (note && (deletedSet.has(note.path) || deletedFolders.some(fp => note.path.startsWith(`${fp}/`)))) {
+        clearTimeout(autoSaveTimer.current)
         setNote(null)
         setSelectedPath(null)
+        setShowList(true)
       }
       if (result.failed?.length) {
         toast.error(`${result.deleted.length} deleted, ${result.failed.length} couldn't be deleted.`)
@@ -634,7 +633,7 @@ export default function Notes() {
 
   function confirmBulkDelete() {
     setConfirmState({
-      title: 'Delete selected items?',
+      title: 'Delete selected notes?',
       message: `${bulkSelect.count} item${bulkSelect.count === 1 ? '' : 's'} will be moved to Trash.`,
       danger: true,
       confirmLabel: 'Delete',
@@ -649,182 +648,241 @@ export default function Notes() {
     setModal({ type, item })
   }
 
-  // Shared by all six SimpleFormModal instances below: the ✕ button never
-  // clears the in-progress error (matches every modal's prior inline
-  // `onClick={() => setModal(null)}`), while Cancel does (matches every
-  // modal's prior inline `onClick={() => { setModal(null); setError('') }}`).
+  // The ✕ keeps an in-progress error on screen; Cancel clears it.
   function closeModal() { setModal(null) }
   function cancelModal() { setModal(null); setError('') }
 
-  const folders = allFolderPaths(items)
+  // ── What the list shows ─────────────────────────────────────────────────────
 
-  // ── Sidebar ──────────────────────────────────────────────────────────────────
+  // Folder pills: one per path (your own copy first when a family member has
+  // a folder of the same name), so picking it shows every note under it.
+  const folderPills = useMemo(() => {
+    const byPath = new Map()
+    for (const f of items) {
+      if (f.type !== 'folder') continue
+      const have = byPath.get(f.path)
+      if (!have || (have._owner && !f._owner)) byPath.set(f.path, f)
+    }
+    return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: 'base' }))
+  }, [items])
+  const folderPaths = folderPills.map(f => f.path)
 
-  const sidebar = (
-    <div className="flex flex-col h-full">
-      {/* Sidebar header */}
-      <div className="flex items-center gap-1.5 px-3 py-2.5 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
-        <span className="font-display font-semibold text-base text-fg flex-1 min-w-0 flex items-center gap-1">Notes<HelpButton section="notes" /><TrashLink module="notes" /></span>
-        <button
-          onClick={() => (bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true))}
-          className="btn-ghost text-xs px-2 py-1 md:hidden"
-        >
-          {bulkSelect.active ? 'Cancel' : 'Select'}
-        </button>
-        <button
-          onClick={() => { setModalInput(''); openModal('newNote') }}
-          className="btn-primary text-xs px-2.5 py-1 gap-1"
-          title="New note"
-        >
-          <Plus className="w-3.5 h-3.5" strokeWidth={2} /> Note
-        </button>
-        <button
-          onClick={() => { setModalInput(''); openModal('newFolder') }}
-          className="btn-secondary text-xs px-2.5 py-1 gap-1"
-          title="New folder"
-        >
-          <FolderPlus className="w-3.5 h-3.5" strokeWidth={1.75} /> Folder
-        </button>
-      </div>
+  useEffect(() => {
+    // The picked folder went away (deleted elsewhere, archived and hidden).
+    if (folder && !loading && !folderPaths.includes(folder)) setFolder('')
+  }, [loading, folderPaths.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
 
-      <div className="px-3 pt-2">
-        <button
-          onClick={() => setShowArchived(s => !s)}
-          className={`pill h-7 text-xs ${showArchived ? 'pill-on' : ''}`}
-        >
-          {showArchived ? 'Archived shown' : 'Show archived'}
-        </button>
-      </div>
+  const visibleNotes = useMemo(() => items
+    .filter(i => i.type === 'note')
+    .filter(i => !folder || i.path.startsWith(`${folder}/`))
+    .sort((a, b) => (Date.parse(b.modified_at) || 0) - (Date.parse(a.modified_at) || 0)),
+  [items, folder])
+  const thisWeek = visibleNotes.filter(n => daysAgo(n.modified_at, now) < 7)
+  const earlier = visibleNotes.filter(n => daysAgo(n.modified_at, now) >= 7)
 
-      <BulkActionBar
-        count={bulkSelect.count}
-        onCancel={bulkSelect.stop}
-        actions={[
-          { label: 'Delete', variant: 'danger', busy: bulkDeleting, onClick: confirmBulkDelete },
-        ]}
-      />
+  function folderLabel(path) {
+    return path.split('/').join(' › ')
+  }
 
-      {/* Tree — the container is the root ("no folder") drop target */}
-      <div
-        data-folder-path=""
-        style={{ touchAction: dragActive ? 'none' : undefined }}
-        className={`flex-1 overflow-y-auto px-1 py-2 ${
-          dragActive && overFolder === '' ? 'ring-2 ring-inset ring-orange-500/60 rounded-lg' : ''
-        }`}
-      >
-        {loading && tree.length === 0 ? (
-          <div className="space-y-1 px-2">
-            {[1,2,3].map(i => <div key={i} className="h-8 rounded-lg bg-charcoal-100 dark:bg-charcoal-800 animate-pulse" />)}
-          </div>
-        ) : tree.length === 0 ? (
-          <div className="px-3 py-6 text-center text-sm text-charcoal-400 dark:text-charcoal-500">
-            <p className="text-2xl mb-2">📝</p>
-            <p>No notes yet.</p>
-            <button
-              type="button"
-              onClick={() => { setModalInput(''); openModal('newNote') }}
-              className="btn-ghost mt-3 text-xs font-medium !text-orange-500 hover:!text-orange-600"
-            >
-              + New Note
-            </button>
-          </div>
-        ) : (
-          tree.map(node => (
-            <TreeNode
-              key={node.path}
-              node={node}
-              depth={0}
-              selectedPath={selectedPath}
-              openFolders={openFolders}
-              onSelectNote={path => { openNote(path); setShowSidebar(false) }}
-              onToggleFolder={toggleFolder}
-              onAction={(type, n) => {
-                setContextMenu({ node: n })
-              }}
-              onNotePointerDown={startNoteDrag}
-              dragActive={dragActive}
-              overFolder={overFolder}
-              canManage={canManageNode}
-              selectActive={bulkSelect.active}
-              isNodeSelected={bulkSelect.isSelected}
-              onToggleSelect={bulkSelect.toggle}
+  // ── The list pane ───────────────────────────────────────────────────────────
+
+  const rowProps = {
+    now,
+    selectMode: bulkSelect.active,
+    onOpen: n => openNote(n.path),
+    onToggleSelect: bulkSelect.toggle,
+    onMenu: n => setItemMenu(n),
+    onPointerDown: startNoteDrag,
+    dragActive,
+  }
+
+  function group(label, list) {
+    if (list.length === 0) return null
+    return (
+      <section className="mb-6">
+        <h2 className="section-label px-1 mb-2">{label}</h2>
+        <div className="card overflow-hidden">
+          {list.map(n => (
+            <NoteRow
+              key={itemKey(n)}
+              node={n}
+              isOpen={note?.path === n.path && !!note?._foreign === !!n._owner}
+              selected={bulkSelect.isSelected(n)}
+              {...rowProps}
             />
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      </section>
+    )
+  }
 
-    </div>
-  )
+  const pillClass = (on, path) => `pill ${HIT44} ${on ? 'pill-on' : ''} ${
+    dragActive && overFolder === path ? 'ring-2 ring-orange-500 ring-offset-1 ring-offset-page' : ''
+  }`
 
-  // ── Editor ────────────────────────────────────────────────────────────────
+  const listPane = (
+    <div className="flex flex-col h-full min-h-0">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-4 pb-6">
+        {/* Header: title + help, ⋯ and the one filled button */}
+        <div className="flex items-center gap-1 flex-wrap mb-3">
+          <span className="flex items-center gap-1 min-w-0 flex-1">
+            <h1 className="page-title text-[28px]">Notes</h1>
+            <HelpButton section="notes" />
+          </span>
+          <button type="button" onClick={() => setPageMenu(true)} className="btn-icon w-11 h-11" title="More" aria-label="More notes actions">
+            <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+          </button>
+          <button type="button" onClick={() => openModal('newNote')} className="btn-primary">
+            <SquarePen className="w-4 h-4" strokeWidth={1.75} /> New note
+          </button>
+        </div>
 
-  const editor = note ? (
-    <div className="flex flex-col h-full min-w-0">
-      {/* Editor toolbar */}
-      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
-        <button
-          onClick={() => { setShowSidebar(true); if (window.innerWidth < 768) setNote(null) }}
-          className="btn-ghost -ml-2 px-2 py-1 gap-1 shrink-0 md:hidden"
-        >
-          <ChevronLeft className="w-4 h-4" strokeWidth={1.75} /> Back
-        </button>
-        <p className="flex-1 text-xs text-charcoal-400 dark:text-charcoal-500 truncate font-mono min-w-0">
-          {note.path}
-        </p>
-        <span className="text-xs text-charcoal-400 dark:text-charcoal-500 shrink-0">
-          {readOnly ? 'Read-only' : saving ? 'Saving…' : saved ? 'Saved ✓' : ''}
-        </span>
-      </div>
-
-      {error && <p className="text-red-500 text-sm px-4 py-2 shrink-0">{error}</p>}
-
-      {/* This div (not the textarea) is the scroll boundary — a plain,
-          min-h-0-bounded flex-1 container, same safe shape MEMORY.md's
-          Journal fixed-layout gotcha already established. The tag row and
-          the textarea are both normal-flow children inside it, so they
-          scroll together as one unit instead of the tag row staying
-          pinned above a separately-scrolling textarea. The textarea
-          itself auto-grows to its own content height (see the resize
-          effect above) rather than scrolling internally — it's no longer
-          the flex-1 item that gotcha warns about, just an ordinary
-          auto-height block. */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-        {!readOnly && (
-          <div className="px-4 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
-            <TagInput value={note.tags || []} onChange={saveTags} suggestions={tagSuggestions} placeholder="Add a tag…" />
-          </div>
-        )}
-        {readOnly && (note.tags || []).length > 0 && (
-          <div className="flex flex-wrap gap-1.5 px-4 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
-            {note.tags.map(tag => (
-              <span key={tag} className="text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400">
-                {tag}
+        {/* Folders as pills; each is also a drop target for a dragged note */}
+        {folderPills.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-3 mb-5" role="group" aria-label="Folders">
+            <button type="button" data-folder-path="" onClick={() => setFolder('')} className={pillClass(folder === '', '')} aria-pressed={folder === ''}>
+              All
+            </button>
+            {folderPills.map(f => (
+              <span key={itemKey(f)} className="inline-flex items-center gap-0.5">
+                <button
+                  type="button"
+                  data-folder-path={f.path}
+                  onClick={() => setFolder(prev => (prev === f.path ? '' : f.path))}
+                  className={`${pillClass(folder === f.path, f.path)} max-w-[14rem]`}
+                  aria-pressed={folder === f.path}
+                  title={f.path}
+                >
+                  <span className={`truncate min-w-0 ${f.archived ? 'line-through opacity-70' : ''}`}>{folderLabel(f.path)}</span>
+                  {f.scope === 'family' && <span className="text-xs leading-none" aria-label="Family folder">🏠</span>}
+                </button>
+                {folder === f.path && (
+                  <button
+                    type="button"
+                    onClick={() => setItemMenu(f)}
+                    className="btn-icon w-11 h-11 md:w-8 md:h-8 -my-1.5"
+                    title="Folder options"
+                    aria-label={`Options for the ${f.name} folder`}
+                  >
+                    <MoreHorizontal className="w-4 h-4" strokeWidth={1.75} />
+                  </button>
+                )}
               </span>
             ))}
           </div>
         )}
-        <textarea
-          ref={textareaRef}
-          value={editContent}
-          onChange={e => setEditContent(e.target.value)}
-          spellCheck={false}
-          readOnly={readOnly}
-          placeholder="Start writing…"
-          // text-base (16px), not text-sm (14px): iOS Safari auto-zooms the
-          // whole page on focus for any text input rendered under 16px, then
-          // never zooms back out on its own — reported 2026-08-15 as "hides
-          // the edges and looks bad, have to manually zoom back out." 16px
-          // is the standard threshold that avoids it; not a visual choice.
-          className="w-full font-mono text-base p-4 bg-white dark:bg-charcoal-900 resize-none focus:outline-none leading-relaxed overflow-x-hidden overflow-y-hidden block"
+
+        {bulkSelect.active && (
+          <div className="flex items-center justify-between gap-2 mb-3 text-sm text-charcoal-500 dark:text-charcoal-400">
+            <span>Tap notes to select them.</span>
+            <button type="button" onClick={bulkSelect.stop} className="btn-ghost min-h-11 md:min-h-0">Done</button>
+          </div>
+        )}
+        <BulkActionBar
+          count={bulkSelect.count}
+          onCancel={bulkSelect.stop}
+          actions={[
+            { label: 'Delete', variant: 'danger', busy: bulkDeleting, onClick: confirmBulkDelete },
+          ]}
         />
+        {showArchived && (
+          <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
+            Showing archived notes too.{' '}
+            <button type="button" onClick={() => setShowArchived(false)} className="font-medium text-orange-600 dark:text-orange-400 hover:underline">Hide them</button>
+          </p>
+        )}
+        {error && !modal && <p className="text-red-500 text-sm mb-3">{error}</p>}
+
+        {loading && items.length === 0 ? (
+          <div className="card overflow-hidden">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="px-4 py-3 border-t first:border-t-0 border-charcoal-200 dark:border-charcoal-800">
+                <div className="h-4 w-1/2 rounded bg-charcoal-100 dark:bg-charcoal-800 animate-pulse" />
+                <div className="h-3 w-3/4 mt-2 rounded bg-charcoal-100 dark:bg-charcoal-800 animate-pulse" />
+              </div>
+            ))}
+          </div>
+        ) : visibleNotes.length === 0 ? (
+          <p className="text-sm text-charcoal-500 dark:text-charcoal-400 px-1 py-6">
+            {folder ? `Nothing in ${folderLabel(folder)} yet.` : 'No notes yet.'}{' '}
+            <button type="button" onClick={() => openModal('newNote')} className="font-medium text-orange-600 dark:text-orange-400 hover:underline">
+              Write one
+            </button>
+          </p>
+        ) : (
+          <>
+            {group('This week', thisWeek)}
+            {group('Earlier', earlier)}
+          </>
+        )}
+      </div>
+    </div>
+  )
+
+  // ── The open note ───────────────────────────────────────────────────────────
+
+  const openNode = note ? (selectedItem || { ...note, type: 'note', _owner: note._foreign ? note.owner || 'household' : undefined }) : null
+  const statusWord = readOnly ? 'Read only' : saving ? 'Saving…' : saved ? 'Saved' : ''
+
+  const editor = note ? (
+    <div className="flex flex-col h-full min-w-0 min-h-0">
+      <div className="flex items-center gap-1 px-2 md:px-4 py-1.5 border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
+        <button type="button" onClick={closeNote} className="btn-ghost px-2 min-h-11 md:hidden shrink-0">
+          <ChevronLeft className="w-4 h-4" strokeWidth={1.75} /> Notes
+        </button>
+        <p className="flex-1 min-w-0 truncate text-xs text-charcoal-500 dark:text-charcoal-400 px-1">
+          {parentOf(note.path) ? folderLabel(parentOf(note.path)) : ''}
+        </p>
+        <span className="text-xs text-charcoal-500 dark:text-charcoal-400 shrink-0 px-1" aria-live="polite">{statusWord}</span>
+        <button type="button" onClick={() => setItemMenu(openNode)} className="btn-icon w-11 h-11 shrink-0" title="Note options" aria-label="Note options">
+          <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+        </button>
+      </div>
+
+      {error && <p className="text-red-500 text-sm px-4 py-2 shrink-0">{error}</p>}
+
+      {/* This div (not the textarea) is the scroll boundary; the textarea
+          grows to its content, so title, tags and text scroll as one. */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        <div className="max-w-3xl mx-auto w-full">
+          <div className="px-4 pt-5 pb-2">
+            <h2 className="font-display text-2xl font-semibold text-fg break-words">{note.name}</h2>
+            <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-1 flex items-center gap-1.5 flex-wrap">
+              {note.modified_at && <span>Changed {changedWords(selectedItem?.modified_at || note.modified_at, new Date()).toLowerCase()}</span>}
+              {(selectedItem?.scope || note.scope) === 'family' && (
+                <span>· 🏠 Family{note._foreign && note.owner ? `, from ${note.owner}` : ''}</span>
+              )}
+            </p>
+          </div>
+          {!readOnly && (
+            <div className="px-4 py-2">
+              <TagInput value={note.tags || []} onChange={saveTags} suggestions={tagSuggestions} placeholder="Add a tag…" />
+            </div>
+          )}
+          {readOnly && (note.tags || []).length > 0 && (
+            <div className="flex flex-wrap gap-1.5 px-4 py-2">
+              {note.tags.map(tag => <span key={tag} className="chip">{tag}</span>)}
+            </div>
+          )}
+          <textarea
+            ref={textareaRef}
+            value={editContent}
+            onChange={e => setEditContent(e.target.value)}
+            spellCheck={false}
+            readOnly={readOnly}
+            placeholder="Start writing…"
+            aria-label={`${note.name} text`}
+            // 16 px so iOS Safari never zooms into it.
+            className="w-full text-base px-4 pt-2 pb-10 bg-transparent text-fg resize-none focus:outline-none leading-relaxed overflow-x-hidden overflow-y-hidden block"
+          />
+        </div>
       </div>
     </div>
   ) : (
-    <div className="flex-1 flex items-center justify-center text-charcoal-400 dark:text-charcoal-500">
-      <div className="text-center">
-        <p className="text-4xl mb-3">📝</p>
-        <p className="font-medium text-fg">Select a note to edit</p>
-        <p className="text-sm mt-1">or create a new one in the sidebar.</p>
+    <div className="flex-1 flex items-center justify-center p-6 text-center text-charcoal-500 dark:text-charcoal-400">
+      <div>
+        <p className="font-display text-xl text-fg">Pick a note</p>
+        <p className="text-sm mt-1">It opens here, ready to write in.</p>
       </div>
     </div>
   )
@@ -833,30 +891,46 @@ export default function Notes() {
     // Fills what the frame leaves under the Notes | Journal tabs (flex-1 in
     // <main>'s column, like Chat), bleeding to the side edges only.
     <div className="flex-1 min-h-[24rem] flex overflow-hidden -mx-4 min-[900px]:-mx-8 border-t border-charcoal-200 dark:border-charcoal-800">
-      {/* Sidebar */}
-      <div className={`
-        ${showSidebar ? 'flex' : 'hidden'} md:flex
-        flex-col w-full md:w-64 lg:w-72 shrink-0
-        border-r border-charcoal-200 dark:border-charcoal-800
-        bg-charcoal-50 dark:bg-charcoal-950
-      `}>
-        {sidebar}
+      <div className={`${showList ? 'flex' : 'hidden'} md:flex flex-col w-full md:w-80 lg:w-96 shrink-0 min-w-0 md:border-r border-charcoal-200 dark:border-charcoal-800 bg-page`}>
+        {listPane}
       </div>
 
-      {/* Editor panel */}
-      <div className={`
-        ${showSidebar ? 'hidden' : 'flex'} md:flex
-        flex-col flex-1 min-w-0
-        bg-white dark:bg-charcoal-900
-      `}>
+      <div className={`${showList ? 'hidden' : 'flex'} md:flex flex-col flex-1 min-w-0 bg-white dark:bg-charcoal-900`}>
         {editor}
       </div>
 
-      {/* Modals */}
-      {contextMenu && (
-        <ContextMenu
-          node={contextMenu.node}
-          onClose={() => setContextMenu(null)}
+      {/* The page's ⋯: the rarely used things */}
+      <Sheet open={pageMenu} onClose={() => setPageMenu(false)} title="Notes menu" anchor="right">
+        <div className="px-2 py-2">
+          <SheetRow
+            icon={<FolderPlus className="w-5 h-5" strokeWidth={1.75} />}
+            label="New folder"
+            hint={folder ? `Inside ${folderLabel(folder)}` : undefined}
+            onClick={() => { setPageMenu(false); openModal('newFolder') }}
+          />
+          <SheetRow
+            icon={<CheckSquare className="w-5 h-5" strokeWidth={1.75} />}
+            label={bulkSelect.active ? 'Stop selecting' : 'Select'}
+            onClick={() => { setPageMenu(false); bulkSelect.active ? bulkSelect.stop() : bulkSelect.setActive(true) }}
+          />
+          <SheetRow
+            icon={<Archive className="w-5 h-5" strokeWidth={1.75} />}
+            label={showArchived ? 'Hide archived' : 'Show archived'}
+            onClick={() => { setPageMenu(false); setShowArchived(s => !s) }}
+          />
+          <SheetRow
+            icon={<Trash2 className="w-5 h-5" strokeWidth={1.75} />}
+            label="Trash"
+            hint="Deleted notes, to bring back"
+            onClick={() => { setPageMenu(false); navigate('/trash?module=notes') }}
+          />
+        </div>
+      </Sheet>
+
+      {itemMenu && (
+        <ItemMenu
+          node={itemMenu}
+          onClose={() => setItemMenu(null)}
           onRename={node => openModal('rename', node)}
           onMove={node => openModal('move', node)}
           onDelete={node => openModal(node.type === 'folder' ? 'deleteFolder' : 'deleteNote', node)}
@@ -864,10 +938,11 @@ export default function Notes() {
           onArchive={handleArchiveToggle}
         />
       )}
+
       {modal?.type === 'newNote' && (
         <SimpleFormModal
           cardRef={modalCardRef}
-          title="New Note"
+          title="New note"
           onClose={closeModal}
           onCancel={cancelModal}
           onSubmit={handleCreateNote}
@@ -878,9 +953,7 @@ export default function Notes() {
           error={error}
         >
           <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-2">
-            {selectedPath && items.find(i => i.path === selectedPath && i.type === 'folder')
-              ? `Will be created inside: ${selectedPath}`
-              : 'Will be created at the top level.'}
+            {folder ? `In ${folderLabel(folder)}.` : 'At the top level (pick a folder first to put it there).'}
           </p>
           <input
             autoFocus
@@ -896,7 +969,7 @@ export default function Notes() {
       {modal?.type === 'newFolder' && (
         <SimpleFormModal
           cardRef={modalCardRef}
-          title="New Folder"
+          title="New folder"
           onClose={closeModal}
           onCancel={cancelModal}
           onSubmit={handleCreateFolder}
@@ -907,9 +980,7 @@ export default function Notes() {
           error={error}
         >
           <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-2">
-            {selectedPath && items.find(i => i.path === selectedPath && i.type === 'folder')
-              ? `Will be created inside: ${selectedPath}`
-              : 'Will be created at the top level.'}
+            {folder ? `Inside ${folderLabel(folder)}.` : 'At the top level.'}
           </p>
           <input
             autoFocus
@@ -925,7 +996,7 @@ export default function Notes() {
       {modal?.type === 'rename' && (
         <SimpleFormModal
           cardRef={modalCardRef}
-          title={`Rename ${modal.item?.type === 'folder' ? 'Folder' : 'Note'}`}
+          title={`Rename ${modal.item?.type === 'folder' ? 'folder' : 'note'}`}
           onClose={closeModal}
           onCancel={cancelModal}
           onSubmit={handleRename}
@@ -948,7 +1019,7 @@ export default function Notes() {
       {modal?.type === 'move' && (
         <SimpleFormModal
           cardRef={modalCardRef}
-          title="Move Note"
+          title="Move note"
           onClose={closeModal}
           onCancel={cancelModal}
           onSubmit={handleMove}
@@ -966,10 +1037,10 @@ export default function Notes() {
             value={modalTarget}
             onChange={e => setModalTarget(e.target.value)}
           >
-            <option value="">(Root — no folder)</option>
-            {folders
+            <option value="">Top level (no folder)</option>
+            {folderPaths
               .filter(f => f !== parentOf(modal.item?.path || ''))
-              .map(f => <option key={f} value={f}>{f}</option>)
+              .map(f => <option key={f} value={f}>{folderLabel(f)}</option>)
             }
           </select>
         </SimpleFormModal>
@@ -978,7 +1049,7 @@ export default function Notes() {
       {modal?.type === 'deleteNote' && (
         <SimpleFormModal
           cardRef={modalCardRef}
-          title="Delete Note?"
+          title="Delete note?"
           onClose={closeModal}
           onCancel={cancelModal}
           onSubmit={handleDelete}
@@ -990,7 +1061,7 @@ export default function Notes() {
           error={error}
         >
           <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mb-4">
-            <strong>{modal.item?.path}</strong> will be permanently deleted.
+            <strong>{modal.item?.path}</strong> goes to Trash.
           </p>
         </SimpleFormModal>
       )}
@@ -998,11 +1069,11 @@ export default function Notes() {
       {modal?.type === 'deleteFolder' && (
         <SimpleFormModal
           cardRef={modalCardRef}
-          title="Delete Folder?"
+          title="Delete folder?"
           onClose={closeModal}
           onCancel={cancelModal}
           onSubmit={handleDelete}
-          submitLabel="Delete Folder"
+          submitLabel="Delete folder"
           submitBusyLabel="Deleting…"
           busy={modalBusy}
           submitDisabled={modalBusy}
@@ -1010,7 +1081,7 @@ export default function Notes() {
           error={error}
         >
           <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mb-4">
-            <strong>{modal.item?.path}</strong> and all its contents will be permanently deleted.
+            <strong>{modal.item?.path}</strong> and everything in it go to Trash.
           </p>
         </SimpleFormModal>
       )}

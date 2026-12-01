@@ -124,8 +124,10 @@ MODULE = ModuleManifest(
         "title": "Journal",
         "blurb": "A private daily journal — one Markdown entry per day, stored by date in your Brain.",
         "howto": [
-            "Pick a date (defaults to today) and write your entry in Markdown.",
-            "Entries auto-save; use the History button to jump back to a previous day.",
+            "Tap a day in the week strip (a dot marks the days you wrote; today is orange), or tap the month name to pick any date. The arrows move a week at a time.",
+            'Just write: the entry saves itself a second after you stop typing and shows when it last saved. If a save fails, "Try again" appears.',
+            'Add tags under the entry with "+ Tag". "All entries" lists every day you wrote.',
+            'When you wrote on the same date a year ago, "On this day" shows it under today\'s entry.',
             "Your AI can read journal entries when you ask it to reflect on patterns or summarize a period.",
         ],
         "tips": [],

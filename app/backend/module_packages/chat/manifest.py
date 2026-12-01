@@ -88,11 +88,11 @@ MODULE = ModuleManifest(
         "blurb": "Talk to your LogCore AI. It can read your Brain (tasks, notes, journal, priorities, and more) and, with your approval, make changes for you — including building your Dashboards.",
         "howto": [
             'Type what you need — "plan my week", "summarize my month", "add three tasks for the move", "build me a dashboard for my house search", or "how do I use Finance?"',
-            "Approve mode (the default): the AI reads freely but pauses for your OK before any change — approving replays exactly what was shown, never something re-guessed.",
+            'Ask first (the default): the AI reads freely but pauses for your OK before any change. The card lists each change on one line; approving replays exactly what was shown, never something re-guessed. "Not now" declines.',
             "If something's ambiguous, the AI can ask you a quick multiple-choice question right in the chat instead of guessing — pick an option (or a few) to continue.",
-            "Switch modes with the selector — Plan proposes a plan first, Auto acts directly, Research adds web search (read-only).",
-            "Use the 🧠 / ⏳ / 📚 buttons to save what matters to the AI's long-term or short-term memory.",
-            "Chats auto-save; reopen a past chat to continue it.",
+            "Switch modes with the small pill inside the message box: Plan first shows a plan before acting, Auto acts directly, Research adds web search (read-only).",
+            "The ⋯ menu at the top opens the AI's short-term and long-term memory, your saved chats and this help.",
+            "Chats auto-save. The button at the top left lists your saved chats; the pen at the top right starts a new one. A new chat offers a few ideas to start with.",
         ],
         "tips": [
             "Stuck on any feature? Just ask — the AI reads this Help guide and will explain it and link you to the right section.",

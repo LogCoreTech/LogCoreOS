@@ -43,14 +43,14 @@ def pool_for() -> str:
 _GETTING_STARTED_PATH = "Getting Started"
 _GETTING_STARTED_CONTENT = """# Welcome to Notes
 
-Use the sidebar to create and organize your notes.
+Your notes are listed newest first, with when each one changed and its first line.
 
-## Navigation
+## Getting around
 
-- **+ Note** — create a new note (inside the selected folder, or at the root if none selected)
-- **+ Folder** — create a folder to organize notes
-- Click a folder to open/close it; click it again to deselect it so new notes go to the root
-- Hover any note or folder and click **···** for rename, move, or delete options
+- **New note**: creates a note (inside the folder you have picked, or at the top level on "All")
+- **Folders**: the pills above the list; tap one to see just that folder
+- **⋯** (next to New note): New folder, Select, Show archived and Trash
+- Open a note and use its **⋯** to rename, move, archive, share with family or delete it
 
 ## Tips
 
@@ -68,6 +68,41 @@ def _validate_path(path: str) -> None:
         raise ValueError(
             "Path contains invalid characters (use letters, digits, spaces, hyphens, dots, underscores)"
         )
+
+
+_PREVIEW_CHARS = 140
+_PREVIEW_READ_CHARS = 4096
+_MD_LINE_PREFIX_RE = re.compile(r"^(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)")
+
+
+def preview_of(text: str, name: str = "") -> str:
+    """The first line of a note in plain words, for the notes list (Apple
+    Notes style: title, when it changed, first line). Front matter, blank
+    lines, code fences and a first heading that only repeats the note's name
+    are skipped; markdown marks at the start of the line and ** / ` are
+    dropped. At most _PREVIEW_CHARS characters, with … when cut."""
+    _, body = documents_service.parse_front_matter(text or "")
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("```") or set(line) <= {"-", "*", "_", "="}:
+            continue
+        line = _MD_LINE_PREFIX_RE.sub("", line)
+        line = line.replace("**", "").replace("__", "").replace("`", "").strip()
+        if not line or (name and line.lower() == name.strip().lower()):
+            continue
+        if len(line) > _PREVIEW_CHARS:
+            return line[: _PREVIEW_CHARS - 1].rstrip() + "…"
+        return line
+    return ""
+
+
+def _preview_from_file(p: Path, name: str) -> str:
+    """preview_of() for a note file, reading only its first few KB."""
+    try:
+        with p.open("r", encoding="utf-8", errors="replace") as fh:
+            return preview_of(fh.read(_PREVIEW_READ_CHARS), name)
+    except OSError:
+        return ""
 
 
 def _notes_root(user_name: str) -> Path:
@@ -97,7 +132,8 @@ def list_notes(
     include_archived: bool = False,
 ) -> list[dict]:
     """Return a flat list of all notes and folders (recursive) for tree-building.
-    Every item carries `archived` (bool); by default archived items are omitted
+    A note also carries `modified_at` and `preview` (its first line, see
+    preview_of). Every item carries `archived` (bool); by default archived items are omitted
     from the list (pass `include_archived=True` to include them too).
 
     `create_default=False` for pool/foreign stores so we never write a Getting
@@ -125,6 +161,7 @@ def list_notes(
                         "path": note_rel,
                         "name": p.stem,
                         "modified_at": datetime.fromtimestamp(p.stat().st_mtime).isoformat(),
+                        "preview": _preview_from_file(p, p.stem),
                     }
                 )
 
@@ -142,6 +179,7 @@ def list_notes(
                 "path": _GETTING_STARTED_PATH,
                 "name": "Getting Started",
                 "modified_at": datetime.fromtimestamp(p.stat().st_mtime).isoformat(),
+                "preview": preview_of(_GETTING_STARTED_CONTENT, "Getting Started"),
             }
         )
 

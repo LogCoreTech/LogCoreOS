@@ -24,8 +24,8 @@ def test_members_list_carries_family_roles(brain):
     auth_service.update_user(kid["id"], {"feature_role": "kid"})
 
     assert list_family_members(MOM) == [
-        {"name": "Mom", "role": "member", "role_label": "Parent"},
-        {"name": "Kid", "role": "kid", "role_label": "Kid"},
+        {"name": "Mom", "role": "member", "role_label": "Parent", "online": False},
+        {"name": "Kid", "role": "kid", "role_label": "Kid", "online": False},
     ]
     assert list_family_members(GUEST) == []
 

@@ -1,70 +1,137 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
-import HelpButton from '../../../components/HelpButton'
-import TrashLink from '../../../components/TrashLink'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleHelp, ListTodo, MoreHorizontal, Plus, Rows3, Trash2,
+} from 'lucide-react'
 import { calendar as calendarApi } from './api'
-import { FAMILY, PRIVATE, canEditItem, isFamily, isGuest } from '../../../lib/familyScope'
+import { tasks as tasksApi } from '../../tasks/frontend/api'
+import { FAMILY, PRIVATE, canCompleteItem, canEditItem, isFamily, isGuest } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
+import { useToast } from '../../../lib/toast'
 import TaskModal from '../../../components/TaskModal'
-import EventModal from '../../../components/EventModal'
-import CalendarGrid from '../../../components/CalendarGrid'
+import EventModal, { EVENT_COLORS } from '../../../components/EventModal'
+import CalendarGrid, { holidayOn } from '../../../components/CalendarGrid'
+import Sheet, { SheetRow } from '../../../components/frame/Sheet'
+import Segmented from '../../../components/plan/Segmented'
+import TickCircle from '../../../components/plan/TickCircle'
+import {
+  addDays, dayWord, daysBetween, fmtTime, isoDate, minutesOfDay, nowMinutes, parseIso,
+} from '../../../components/plan/planDates'
+
+// Calendar, agenda first (UI redesign 2026-11-30, from the approved mockup):
+// a week strip over a day-by-day list of events and due tasks, with a "now"
+// line in today. The month grid is one tap away (the calendar button). One
+// small Mine / Family / All switch; task priority filters, Trash and Help
+// in the ⋯ menu; one New button that asks Event or Task.
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December']
-
-const PRI_ON = {
-  High:   'bg-orange-500 text-on-accent border-orange-500',
-  Medium: 'bg-yellow-400 text-charcoal-900 border-yellow-400',
-  Low:    'bg-charcoal-300 dark:bg-charcoal-600 text-charcoal-700 dark:text-charcoal-200 border-charcoal-300 dark:border-charcoal-600',
-}
-const PRI_OFF = 'bg-transparent text-charcoal-500 dark:text-charcoal-400 border-charcoal-300 dark:border-charcoal-700 hover:text-fg'
+const WEEK_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+const PRIORITIES = ['High', 'Medium', 'Low']
 
 // One calendar, three views (owner, 2026-11-30: "turn family and personal calendar
 // into one module with View toggle"). The Family page links here with ?view=family.
 const VIEWS = [
-  { id: 'mine',   label: '🔒 Mine' },
+  { id: 'mine',   label: 'Mine' },
   { id: 'family', label: '🏠 Family' },
   { id: 'all',    label: 'All' },
 ]
 const VIEW_KEY = 'lc_calendar_view'
+const LAYOUT_KEY = 'lc_calendar_layout' // 'agenda' | 'month'
 
-function savedView() {
-  try { return localStorage.getItem(VIEW_KEY) } catch { return null }
+function saved(key) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+function remember(key, value) {
+  try { localStorage.setItem(key, value) } catch { /* a remembered view is only a convenience */ }
 }
 
-function todayStr() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+// Re-render each minute so the "now" line keeps up.
+function useMinuteClock() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60000)
+    return () => clearInterval(id)
+  }, [])
+  return now
+}
+
+function dayHeading(ds, today) {
+  const d = parseIso(ds)
+  const diff = daysBetween(today, ds)
+  const short = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+  if (diff === 0) return { word: 'Today', rest: short, today: true }
+  if (diff === 1) return { word: 'Tomorrow', rest: short }
+  if (diff === -1) return { word: 'Yesterday', rest: short }
+  return {
+    word: d.toLocaleDateString(undefined, { weekday: 'long' }),
+    rest: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+  }
+}
+
+// Everything on one day, in order: all-day things first, then by time.
+// Today also carries the open tasks whose day has passed (marked overdue).
+function itemsOn(ds, events, tasks, todayIso) {
+  const out = []
+  const holiday = holidayOn(ds)
+  if (holiday) out.push({ kind: 'holiday', key: `h-${ds}`, title: holiday, at: null })
+  for (const ev of events) {
+    const last = ev.end_date || ev.start_date
+    if (ev.start_date > ds || last < ds) continue
+    const timed = !ev.all_day && ev.start_time && ev.start_date === ds
+    out.push({ kind: 'event', key: `e-${ev.id}`, item: ev, at: timed ? ev.start_time : null })
+  }
+  for (const t of tasks) {
+    const late = ds === todayIso && t.due_date && t.due_date < todayIso
+    if (t.due_date !== ds && !late) continue
+    out.push({ kind: 'task', key: `t-${t.id}`, item: t, at: late ? null : (t.due_time || null), late })
+  }
+  const rank = x => (x.at ? 1 : 0)
+  out.sort((a, b) => rank(a) - rank(b) || (a.at || '').localeCompare(b.at || ''))
+  return out
 }
 
 export default function Calendar() {
   const { user } = useAuth()
-  const poolEmoji = '🏠'
+  const navigate = useNavigate()
+  const toast = useToast()
+  const now = useMinuteClock()
   // The family side can be switched off for a person (Admin → Users).
   const poolModuleVisible = !user?.disabledModules?.includes('family')
 
-  const today = new Date()
-  const [year, setYear]   = useState(today.getFullYear())
-  const [month, setMonth] = useState(today.getMonth())
-  const [tasks, setTasks]               = useState([])
-  const [events, setEvents]             = useState([])
-  const [selected, setSelected] = useState(todayStr())
-  const [shownPriorities, setShownPriorities] = useState(['High', 'Medium', 'Low'])
+  const todayIso = isoDate(now)
+  const [selected, setSelected] = useState(() => isoDate())
+  const [year, setYear]   = useState(() => new Date().getFullYear())
+  const [month, setMonth] = useState(() => new Date().getMonth())
+  const [layout, setLayoutState] = useState(() => (saved(LAYOUT_KEY) === 'month' ? 'month' : 'agenda'))
+  const [tasks, setTasks]   = useState([])
+  const [events, setEvents] = useState([])
+  const [shownPriorities, setShownPriorities] = useState(PRIORITIES)
   const [showModal, setShowModal]       = useState(false)
   const [editTask, setEditTask]         = useState(null)
   const [showEventModal, setShowEventModal] = useState(false)
   const [editEvent, setEditEvent]       = useState(null)
+  const [showNew, setShowNew] = useState(false)
+  const [showMore, setShowMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [searchParams, setSearchParams] = useSearchParams()
   const [view, setViewState] = useState(() => {
     if (!poolModuleVisible) return 'mine'
     const asked = searchParams.get('view')
-    const start = VIEWS.some(v => v.id === asked) ? asked : savedView()
+    const start = VIEWS.some(v => v.id === asked) ? asked : saved(VIEW_KEY)
     return VIEWS.some(v => v.id === start) ? start : 'all'
   })
   function setView(next) {
     setViewState(next)
-    try { localStorage.setItem(VIEW_KEY, next) } catch { /* a remembered view is only a convenience */ }
+    remember(VIEW_KEY, next)
+  }
+  function setLayout(next) {
+    setLayoutState(next)
+    remember(LAYOUT_KEY, next)
+    if (next === 'month') {
+      const d = parseIso(selected)
+      setYear(d.getFullYear())
+      setMonth(d.getMonth())
+    }
   }
 
   // ?view= from a link is read once, then dropped from the address bar.
@@ -74,15 +141,18 @@ export default function Calendar() {
     setSearchParams(searchParams, { replace: true })
   }, [searchParams, setSearchParams])
 
-  // Deep link (?event=<id>) — dashboard nav-button clicks land here.
+  // Deep link (?event=<id>) — dashboard nav-button and Today clicks land here.
   useEffect(() => {
     const target = searchParams.get('event')
     if (!target || loading) return
     const found = events.find(e => e.id === target)
-    if (found) { setEditEvent(found); setShowEventModal(true) }
+    if (found) {
+      if (canEditItem(user, found)) { setEditEvent(found); setShowEventModal(true) }
+      else setSelected(found.start_date < todayIso ? todayIso : found.start_date)
+    }
     searchParams.delete('event')
     setSearchParams(searchParams, { replace: true })
-  }, [loading, events, searchParams, setSearchParams])
+  }, [loading, events, searchParams, setSearchParams, user, todayIso])
 
   // Item #3, 2026-09-04 UX Polish Batch — command palette "create" mode.
   useEffect(() => {
@@ -112,35 +182,43 @@ export default function Calendar() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [user?.name])
 
-  function prev() {
-    if (month === 0) { setYear(y => y - 1); setMonth(11) }
-    else setMonth(m => m - 1)
-  }
-  function next() {
-    if (month === 11) { setYear(y => y + 1); setMonth(0) }
-    else setMonth(m => m + 1)
+  function step(dir) {
+    if (layout === 'month') {
+      if (dir < 0) { if (month === 0) { setYear(y => y - 1); setMonth(11) } else setMonth(m => m - 1) }
+      else if (month === 11) { setYear(y => y + 1); setMonth(0) } else setMonth(m => m + 1)
+      return
+    }
+    setSelected(s => addDays(s, dir * 7))
   }
   function goToday() {
     const d = new Date()
     setYear(d.getFullYear())
     setMonth(d.getMonth())
-    setSelected(todayStr())
+    setSelected(isoDate(d))
   }
   function togglePriority(p) {
-    setShownPriorities(prev =>
-      prev.includes(p) ? prev.filter(x => x !== p) : [...prev, p]
-    )
+    setShownPriorities(prev => (prev.includes(p) ? prev.filter(x => x !== p) : [...prev, p]))
+  }
+
+  async function finishTask(task) {
+    setTasks(list => list.map(t => (t.id === task.id ? { ...t, status: 'done' } : t)))
+    try {
+      await tasksApi.update(task.id, { status: 'done' })
+    } catch (err) {
+      toast.error(err.message || 'Could not finish the task.')
+    }
+    load()
   }
 
   // Mine = my private items plus the family tasks that are mine to do (assigned
   // to me, or added by me and not handed to anyone). Family = everything the
-  // family shares. All = both. Family items carry CalendarGrid's 🏠 mark.
+  // family shares. All = both. Family items carry the 🏠 mark.
   const mineToDo = t => t.assigned_to === user?.name || (t.owner === user?.name && !t.assigned_to)
   const showTask = t => (view === 'family' ? isFamily(t)
     : view === 'mine' ? (!isFamily(t) || mineToDo(t))
     : true)
   const showEvent = e => (view === 'family' ? isFamily(e) : view === 'mine' ? !isFamily(e) : true)
-  const mark = x => (isFamily(x) ? { ...x, _household: true, _poolEmoji: poolEmoji } : x)
+  const mark = x => (isFamily(x) ? { ...x, _household: true, _poolEmoji: '🏠' } : x)
 
   const allCalendarTasks = tasks.filter(t => t.status !== 'done').filter(showTask).map(mark)
   const visibleTasks = allCalendarTasks.filter(t => shownPriorities.includes(t.priority))
@@ -150,98 +228,190 @@ export default function Calendar() {
   const newScope = view === 'family' ? FAMILY : PRIVATE
   const readOnly = view === 'family' && isGuest(user)
 
+  function newEvent() { setShowNew(false); setEditEvent(null); setShowEventModal(true) }
+  function newTask() { setShowNew(false); setEditTask(null); setShowModal(true) }
+  function openEvent(ev) {
+    if (!canEditItem(user, ev)) return
+    setEditEvent(ev)
+    setShowEventModal(true)
+  }
+  function openTask(t) {
+    if (readOnly) return
+    setEditTask(t)
+    setShowModal(true)
+  }
+
+  // The week strip: Sunday to Saturday around the selected day.
+  const sel = parseIso(selected)
+  const weekStart = addDays(selected, -sel.getDay())
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
+  // The agenda: the selected day and the six after it.
+  const agendaDays = Array.from({ length: 7 }, (_, i) => addDays(selected, i))
+  const titleDate = layout === 'month' ? { m: month, y: year } : { m: sel.getMonth(), y: sel.getFullYear() }
+  const filtersOn = shownPriorities.length < PRIORITIES.length
+
+  const rowHandlers = { user, readOnly, now, todayIso, onOpenEvent: openEvent, onOpenTask: openTask, onFinishTask: finishTask }
+
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">Calendar</h1><HelpButton section="calendar" /><TrashLink module="calendar" /></span>
-        {!readOnly && (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => { setEditTask(null); setShowModal(true) }}
-              className="btn-secondary"
-            >
-              + Task
+    <div className={`w-full mx-auto space-y-4 ${layout === 'month' ? 'max-w-4xl' : 'max-w-3xl'}`}>
+      {/* Header: month, the month-grid switch, one New */}
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="page-title !text-2xl sm:!text-3xl min-w-0 truncate">
+          {MONTHS[titleDate.m]} <span className="hidden min-[360px]:inline font-sans text-lg sm:text-xl font-normal text-charcoal-400 dark:text-charcoal-500">{titleDate.y}</span>
+        </h1>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setLayout(layout === 'month' ? 'agenda' : 'month')}
+            aria-label={layout === 'month' ? 'Show the day list' : 'Show the month'}
+            title={layout === 'month' ? 'Day list' : 'Month'}
+            className="btn-icon w-11 h-11 border border-charcoal-300 dark:border-charcoal-700"
+          >
+            {layout === 'month' ? <Rows3 className="w-5 h-5" strokeWidth={1.75} /> : <CalendarDays className="w-5 h-5" strokeWidth={1.75} />}
+          </button>
+          {!readOnly && (
+            <button type="button" onClick={() => setShowNew(true)} className="btn-primary min-h-[44px] whitespace-nowrap">
+              <Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" />New
             </button>
-            <button
-              onClick={() => { setEditEvent(null); setShowEventModal(true) }}
-              className="btn-primary"
-            >
-              + Event
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* View: Mine / Family / All */}
-      {poolModuleVisible && (
-        <div role="radiogroup" aria-label="Calendar view" className="tabs">
-          {VIEWS.map(v => (
-            <button
-              key={v.id}
-              type="button"
-              role="radio"
-              aria-checked={view === v.id}
-              onClick={() => setView(v.id)}
-              className={`tab ${view === v.id ? 'tab-on' : ''}`}
-            >
-              {v.label}
-            </button>
-          ))}
+      {/* Mine / Family / All, then Today and the ⋯ menu */}
+      <div className="flex items-center justify-between gap-x-3 gap-y-2 flex-wrap">
+        {poolModuleVisible
+          ? <Segmented label="Calendar view" options={VIEWS} value={view} onChange={setView} />
+          : <span />}
+        <div className="flex items-center gap-0.5 ml-auto">
+          <button type="button" onClick={() => step(-1)} aria-label={layout === 'month' ? 'Previous month' : 'Previous week'} className="btn-icon w-11 h-11">
+            <ChevronLeft className="w-5 h-5" strokeWidth={1.75} />
+          </button>
+          <button type="button" onClick={goToday} className="btn-ghost min-h-[44px] px-2.5 font-medium">Today</button>
+          <button type="button" onClick={() => step(1)} aria-label={layout === 'month' ? 'Next month' : 'Next week'} className="btn-icon w-11 h-11">
+            <ChevronRight className="w-5 h-5" strokeWidth={1.75} />
+          </button>
+          <button type="button" onClick={() => setShowMore(true)} aria-label="More options" className="btn-icon w-11 h-11 relative">
+            <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+            {filtersOn && <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-orange-500" aria-hidden="true" />}
+          </button>
+        </div>
+      </div>
+
+      {filtersOn && (
+        <p className="text-xs text-charcoal-500 dark:text-charcoal-400">
+          Showing {shownPriorities.length ? shownPriorities.join(' and ').toLowerCase() : 'no'} priority tasks.{' '}
+          <button type="button" onClick={() => setShownPriorities(PRIORITIES)} className="text-orange-600 dark:text-orange-400 hover:underline">Show all</button>
+        </p>
+      )}
+
+      {layout === 'agenda' ? (
+        <>
+          {/* Week strip */}
+          <div className="grid grid-cols-7 border-b border-charcoal-200 dark:border-charcoal-800 pb-2" role="group" aria-label="Week">
+            {weekDays.map((ds, i) => {
+              const isToday = ds === todayIso
+              const isSel = ds === selected
+              const busy = itemsOn(ds, allEvents, visibleTasks, todayIso).length > 0
+              const past = ds < todayIso
+              return (
+                <button
+                  key={ds}
+                  type="button"
+                  onClick={() => setSelected(ds)}
+                  aria-pressed={isSel}
+                  aria-label={parseIso(ds).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+                  className="flex flex-col items-center gap-1 py-1 min-w-0"
+                >
+                  <span className={`text-xs font-medium ${isToday ? 'text-orange-600 dark:text-orange-400' : 'text-charcoal-500 dark:text-charcoal-400'}`}>{WEEK_LETTERS[i]}</span>
+                  <span
+                    className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-lg tabular-nums transition-colors ${
+                      isToday
+                        ? 'bg-orange-500 text-on-accent font-semibold'
+                        : isSel
+                          ? 'ring-2 ring-orange-500 font-semibold'
+                          : past
+                            ? 'text-charcoal-400 dark:text-charcoal-500 hover:bg-charcoal-100 dark:hover:bg-charcoal-800'
+                            : 'hover:bg-charcoal-100 dark:hover:bg-charcoal-800'
+                    }`}
+                  >
+                    {Number(ds.slice(8))}
+                  </span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${busy ? (isToday ? 'bg-orange-500' : 'bg-charcoal-400 dark:bg-charcoal-500') : ''}`} aria-hidden="true" />
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Day-by-day agenda */}
+          {loading && tasks.length === 0 && events.length === 0 ? (
+            <div className="space-y-3">{[1, 2].map(i => <div key={i} className="h-24 card animate-pulse" />)}</div>
+          ) : (
+            <Agenda
+              days={agendaDays}
+              selected={selected}
+              events={allEvents}
+              tasks={visibleTasks}
+              onAdd={readOnly ? null : () => setShowNew(true)}
+              {...rowHandlers}
+            />
+          )}
+        </>
+      ) : (
+        <div className="-mx-4 md:mx-0 md:card md:p-4">
+          <CalendarGrid
+            tasks={allCalendarTasks}
+            visibleTasks={visibleTasks}
+            events={allEvents}
+            year={year}
+            month={month}
+            selectedDay={selected}
+            onSelectDay={ds => setSelected(ds ?? todayIso)}
+            readOnly={readOnly}
+            onEditTask={openTask}
+            onEditEvent={openEvent}
+            onAddTask={newTask}
+            onAddEvent={newEvent}
+            renderDetail={ds => (
+              <div className="px-4 md:px-0 mt-4">
+                <DayBlock ds={ds} items={itemsOn(ds, allEvents, visibleTasks, todayIso)} alwaysShow onAdd={readOnly ? null : () => setShowNew(true)} {...rowHandlers} />
+              </div>
+            )}
+          />
         </div>
       )}
 
-      {/* Which task priorities show */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="section-label">Tasks</span>
-        {['High', 'Medium', 'Low'].map(p => (
-          <button
-            key={p}
-            onClick={() => togglePriority(p)}
-            aria-pressed={shownPriorities.includes(p)}
-            className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ${
-              shownPriorities.includes(p) ? PRI_ON[p] : PRI_OFF
-            }`}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
-
-      {/* Month nav */}
-      <div className="flex items-center justify-between gap-2">
-        <button onClick={prev} aria-label="Previous month" className="btn-icon shrink-0"><ChevronLeft className="w-5 h-5" strokeWidth={1.75} /></button>
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="font-display font-semibold text-lg truncate">{MONTHS[month]} {year}</span>
-          <button onClick={goToday} className="pill shrink-0">
-            Today
-          </button>
+      {/* New: Event or Task */}
+      <Sheet open={showNew} onClose={() => setShowNew(false)} title="New">
+        <div className="px-3 pt-2 pb-1 min-[900px]:pt-3">
+          <p className="section-label px-3 pb-1">New</p>
+          <SheetRow icon={<CalendarPlus className="w-5 h-5" strokeWidth={1.75} />} label="Event" hint="Something happening at a time or on a day" onClick={newEvent} />
+          <SheetRow icon={<ListTodo className="w-5 h-5" strokeWidth={1.75} />} label="Task" hint="Something to do, with a due date" onClick={newTask} />
         </div>
-        <button onClick={next} aria-label="Next month" className="btn-icon shrink-0"><ChevronRight className="w-5 h-5" strokeWidth={1.75} /></button>
-      </div>
+      </Sheet>
 
-      {/* Calendar grid — full-bleed on mobile, card on desktop */}
-      <div className="-mx-4 md:mx-0 md:card md:p-4">
-        <CalendarGrid
-          tasks={allCalendarTasks}
-          visibleTasks={visibleTasks}
-          events={allEvents}
-          year={year}
-          month={month}
-          selectedDay={selected}
-          onSelectDay={ds => setSelected(ds ?? todayStr())}
-          readOnly={readOnly}
-          onEditTask={task => { setEditTask(task); setShowModal(true) }}
-          onEditEvent={ev => {
-            if (!canEditItem(user, ev)) return
-            setEditEvent(ev)
-            setShowEventModal(true)
-          }}
-          onAddTask={() => { setEditTask(null); setShowModal(true) }}
-          onAddEvent={() => { setEditEvent(null); setShowEventModal(true) }}
-        />
-      </div>
-
+      {/* ⋯ menu: which task priorities show, Trash, Help */}
+      <Sheet open={showMore} onClose={() => setShowMore(false)} title="Calendar options">
+        <div className="px-3 pt-2 pb-1 min-[900px]:pt-3">
+          <p className="section-label px-3 pb-1">Show tasks</p>
+          {PRIORITIES.map(p => (
+            <SheetRow
+              key={p}
+              icon={<span className="w-5 inline-flex justify-center">{shownPriorities.includes(p) && <Check className="w-4 h-4" strokeWidth={2} />}</span>}
+              label={`${p} priority`}
+              active={shownPriorities.includes(p)}
+              onClick={() => togglePriority(p)}
+            />
+          ))}
+          <div className="my-2 border-t border-charcoal-200 dark:border-charcoal-800" />
+          <SheetRow
+            icon={layout === 'month' ? <Rows3 className="w-4 h-4" strokeWidth={1.75} /> : <CalendarDays className="w-4 h-4" strokeWidth={1.75} />}
+            label={layout === 'month' ? 'Day list' : 'Month'}
+            onClick={() => { setShowMore(false); setLayout(layout === 'month' ? 'agenda' : 'month') }}
+          />
+          <SheetRow icon={<Trash2 className="w-4 h-4" strokeWidth={1.75} />} label="Trash" onClick={() => navigate('/trash?module=calendar')} />
+          <SheetRow icon={<CircleHelp className="w-4 h-4" strokeWidth={1.75} />} label="How to use Calendar" onClick={() => navigate('/help#calendar')} />
+        </div>
+      </Sheet>
 
       {showModal && (
         <TaskModal
@@ -262,5 +432,162 @@ export default function Calendar() {
         />
       )}
     </div>
+  )
+}
+
+function Agenda({ days, selected, events, tasks, onAdd, ...rest }) {
+  const blocks = days.map(ds => ({ ds, items: itemsOn(ds, events, tasks, rest.todayIso) }))
+  const anything = blocks.some(b => b.items.length > 0)
+  if (!anything) {
+    return (
+      <p className="text-sm text-charcoal-500 dark:text-charcoal-400 py-2">
+        Nothing planned this week.{' '}
+        {onAdd && <button type="button" onClick={onAdd} className="text-orange-600 dark:text-orange-400 hover:underline">Add something</button>}
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-6">
+      {blocks.map(b => (
+        <DayBlock key={b.ds} ds={b.ds} items={b.items} alwaysShow={b.ds === selected} onAdd={onAdd} {...rest} />
+      ))}
+    </div>
+  )
+}
+
+// One day: a heading ("Today Tue, Dec 1") and its rows. Empty days are left
+// out unless it's the selected day.
+function DayBlock({ ds, items, alwaysShow, onAdd, todayIso, now, ...rest }) {
+  if (!items.length && !alwaysShow) return null
+  const h = dayHeading(ds, todayIso)
+  const isToday = ds === todayIso
+  // Where the "now" line goes in today: before the first timed row that
+  // hasn't started yet (after everything when the day's timed rows are over).
+  let nowAt = -1
+  if (isToday && items.some(x => x.at)) {
+    const mins = nowMinutes(now)
+    nowAt = items.findIndex(x => x.at && minutesOfDay(x.at) > mins)
+    if (nowAt === -1) nowAt = items.length
+  }
+  return (
+    <section aria-label={`${h.word} ${h.rest}`}>
+      <h2 className="flex items-baseline gap-2 mb-2 px-1">
+        <span className={`font-display text-lg font-semibold ${h.today ? 'text-orange-600 dark:text-orange-400' : ''}`}>{h.word}</span>
+        <span className="text-sm text-charcoal-500 dark:text-charcoal-400">{h.rest}</span>
+      </h2>
+      {items.length === 0 ? (
+        <p className="text-sm text-charcoal-500 dark:text-charcoal-400 px-1">
+          Nothing planned.{' '}
+          {onAdd && <button type="button" onClick={onAdd} className="text-orange-600 dark:text-orange-400 hover:underline">Add something</button>}
+        </p>
+      ) : (
+        <ul className="card overflow-hidden">
+          {items.map((x, i) => (
+            <AgendaRow key={x.key} entry={x} first={i === 0} nowBefore={nowAt === i} todayIso={todayIso} {...rest} />
+          ))}
+          {nowAt === items.length && <NowLine />}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+// A thin orange line across today's list where "now" is (new idea, 2026-11-30).
+// It starts at the colour bars: row padding 1rem + time column + 0.75rem gap.
+function NowLine() {
+  return (
+    <li aria-label="Now" className="relative h-0">
+      <span className="absolute left-[6rem] sm:left-[7rem] right-4 -top-[5px] flex items-center z-10 pointer-events-none" aria-hidden="true">
+        <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shrink-0" />
+        <span className="h-0.5 flex-1 bg-orange-500" />
+      </span>
+    </li>
+  )
+}
+
+function TimeCell({ start, end, allDay, late }) {
+  return (
+    <span className="w-[4.5rem] sm:w-[5.5rem] shrink-0 text-right pt-0.5 tabular-nums">
+      {late ? (
+        <span className="text-sm text-red-600 dark:text-red-400">{late}</span>
+      ) : allDay ? (
+        <span className="text-sm text-charcoal-500 dark:text-charcoal-400">All day</span>
+      ) : (
+        <>
+          <span className="block text-sm font-medium">{fmtTime(start)}</span>
+          {end && <span className="block text-xs text-charcoal-500 dark:text-charcoal-400">{fmtTime(end)}</span>}
+        </>
+      )}
+    </span>
+  )
+}
+
+function AgendaRow({ entry, first, nowBefore, user, readOnly, onOpenEvent, onOpenTask, onFinishTask, todayIso }) {
+  const divider = first ? '' : 'border-t border-charcoal-200 dark:border-charcoal-800'
+  const base = 'w-full flex items-start gap-3 px-4 py-3 min-h-[56px] text-left'
+  const home = <span aria-label="Family" title="Family"> 🏠</span>
+
+  let body
+  if (entry.kind === 'holiday') {
+    body = (
+      <div className={base}>
+        <TimeCell allDay />
+        <span className="w-1 self-stretch rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+        <span className="flex-1 min-w-0 text-[15px] break-words">🎉 {entry.title}</span>
+      </div>
+    )
+  } else if (entry.kind === 'event') {
+    const ev = entry.item
+    const multi = ev.end_date && ev.end_date !== ev.start_date
+    const note = (ev.notes || '').split('\n')[0].trim()
+    const span = multi ? `${parseIso(ev.start_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${parseIso(ev.end_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''
+    const editable = canEditItem(user, ev)
+    const Tag = editable ? 'button' : 'div'
+    body = (
+      <Tag type={editable ? 'button' : undefined} onClick={editable ? () => onOpenEvent(ev) : undefined} className={`${base} ${editable ? 'hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors' : ''}`}>
+        <TimeCell start={entry.at} end={entry.at ? ev.end_time : null} allDay={!entry.at} />
+        <span
+          className="w-1 self-stretch rounded-full shrink-0"
+          style={{ backgroundColor: EVENT_COLORS[ev.color] || EVENT_COLORS.blue }}
+          aria-hidden="true"
+        />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[15px] break-words">{ev.title}{isFamily(ev) && home}</span>
+          {(note || span || (isFamily(ev) && ev.created_by && ev.created_by !== user?.name)) && (
+            <span className="block text-[13px] text-charcoal-500 dark:text-charcoal-400 break-words mt-0.5">
+              {[span, note, isFamily(ev) && ev.created_by && ev.created_by !== user?.name ? `Added by ${ev.created_by}` : ''].filter(Boolean).join(' · ')}
+            </span>
+          )}
+        </span>
+      </Tag>
+    )
+  } else {
+    const t = entry.item
+    const meta = []
+    if (isFamily(t)) meta.push(<span key="f"><span aria-label="Family">🏠</span> {t.assigned_to ? (t.assigned_to === user?.name ? 'you' : t.assigned_to) : 'Family'}</span>)
+    if (t.priority === 'High') meta.push(<span key="p">High</span>)
+    if (t.recurrence) meta.push(<span key="r">↻ Repeats</span>)
+    if (entry.late) meta.unshift(<span key="o" className="text-red-600 dark:text-red-400">Overdue</span>)
+    body = (
+      <div className={`${base} ${readOnly ? '' : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors cursor-pointer'}`} onClick={() => onOpenTask(t)}>
+        <TimeCell start={entry.at} allDay={!entry.at} late={entry.late ? dayWord(t.due_date, todayIso) : null} />
+        <TickCircle onClick={() => onFinishTask(t)} disabled={readOnly || !canCompleteItem(user, t)} label={`Mark "${t.title}" done`} />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[15px] break-words">{t.title}</span>
+          {meta.length > 0 && (
+            <span className="block text-[13px] text-charcoal-500 dark:text-charcoal-400 mt-0.5">
+              {meta.map((m, i) => <span key={i}>{i > 0 && ' · '}{m}</span>)}
+            </span>
+          )}
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      {nowBefore && <NowLine />}
+      <li className={divider}>{body}</li>
+    </>
   )
 }

@@ -14,6 +14,7 @@ from services.store.tasks import TASKS
 _PRIORITY_RANK = {"High": 0, "Medium": 1, "Low": 2}
 _EVENT_DAYS = 7
 _DATES_DAYS = 30
+_UP_NEXT_MAX = 50
 
 
 def _mine_to_do(user: dict, task: dict) -> bool:
@@ -35,7 +36,12 @@ def _tasks(user: dict, today: date) -> dict[str, Any]:
     ]
 
     def key(t: dict) -> tuple:
-        return (t.get("due_date") or "9999", _PRIORITY_RANK.get(t.get("priority"), 1), t["title"])
+        return (
+            t.get("due_date") or "9999",
+            t.get("due_time") or "99:99",
+            _PRIORITY_RANK.get(t.get("priority"), 1),
+            t["title"],
+        )
 
     overdue = sorted(
         (t for t in open_tasks if t.get("due_date") and t["due_date"] < today_s), key=key
@@ -63,6 +69,22 @@ def _events(user: dict, today: date) -> list[dict[str, Any]]:
         if first and first <= end and last >= start:
             out.append(event)
     return sorted(out, key=lambda e: (e.get("start_date", ""), e.get("start_time") or ""))[:15]
+
+
+def _up_next(user: dict, today: date) -> list[dict[str, Any]]:
+    """Timed events from today through the week, soonest first: the Up next
+    panel picks the next one (and the one after) by the person's own clock.
+    Today's earlier ones are included; the screen skips what has ended."""
+    start, end = today.isoformat(), (today + timedelta(days=_EVENT_DAYS)).isoformat()
+    timed = [
+        e
+        for e in family_scope.listing(EVENTS.rows, user, "all")
+        if e.get("start_time")
+        and not e.get("all_day")
+        and start <= (e.get("start_date") or "") <= end
+    ]
+    timed.sort(key=lambda e: (e["start_date"], e["start_time"], e.get("title", "")))
+    return timed[:_UP_NEXT_MAX]
 
 
 def _money(user: dict) -> list[dict[str, Any]]:
@@ -98,6 +120,7 @@ def summary(user: dict, today: date | None = None) -> dict[str, Any]:
         out["tasks"] = _tasks(user, today)
     if "calendar" not in off:
         out["events"] = _events(user, today)
+        out["up_next"] = _up_next(user, today)
     if "contacts" not in off:
         from services import people_reminders
 

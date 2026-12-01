@@ -139,13 +139,15 @@ MODULE = ModuleManifest(
         "blurb": "One page per house — rented or owned — pulling together every task, note, event, and expense you've tagged as belonging to it.",
         "howto": [
             "Create a home and pick Rent or Own — each has its own relevant fields (lease dates and rent for a rental, purchase details and mortgage payment for one you own).",
-            "Every home gets its own tag the moment you create it, shown on its Overview tab — apply that tag to a task, note, event, transaction, or contact anywhere else in the app and it shows up here automatically.",
+            "Each home is one page: what it costs at the top, then Needs attention (warranties running out, a lease ending, and maintenance tasks tagged with the home that are due soon), its things and its projects.",
+            "Use + Add for a thing (an appliance or system with its warranty), a project (with a budget) or a maintenance reminder. Tap a thing or project to change or remove it.",
+            'Every home gets its own tag the moment you create it, shown under About — apply that tag to a task, note, event, transaction, or contact anywhere else in the app and it shows up under "Tagged with this home" automatically.',
             "Link a landlord or lender straight to an existing Contact so their info stays in one place.",
             "If you share a household, an admin (or anyone granted pool management) can create a home that everyone shares instead of one just for themselves.",
             "Deleting a home moves it to Trash like everything else — restorable for 30 days. Tagged items elsewhere are never touched by deleting the home itself.",
         ],
         "tips": [
-            "The Overview tab shows a quick preview across every tagged item; Tasks, Notes, Money, and Events each get their own tab for the full list.",
+            "Switch homes, or start a new one, from the home's name at the top of the page.",
             "Renaming a home never changes its tag, so nothing you've already tagged gets orphaned.",
         ],
         "modules": ["homes"],

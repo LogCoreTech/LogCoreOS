@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
-import { ArrowUp, Check, ChevronDown, ChevronRight, MessagesSquare, Plus, Trash2, X } from 'lucide-react'
-import HelpButton from '../../../components/HelpButton'
+import {
+  ArrowUp, BookOpen, CalendarPlus, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CircleHelp,
+  Hourglass, ListChecks, MessageCircleQuestion, MessagesSquare, MoreHorizontal, PanelLeft, Search,
+  ShieldCheck, SquareCheck, SquarePen, StickyNote, Trash2, X, Zap,
+} from 'lucide-react'
+import Sheet, { SheetRow } from '../../../components/frame/Sheet'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { chat as chatApi } from './api'
 import { suggestions as sugApi, brain as brainApi, aiUsage as aiUsageApi } from '../../../lib/api'
@@ -28,6 +32,28 @@ const _DASHBOARD_PREVIEW_TOOLS = new Set(['add_dashboard_block', 'update_dashboa
 //
 // The last-open conversation pointer, so a reload reopens it.
 const LAST_CHAT_KEY = 'lc_chat_last_id'
+
+// Chat, redesigned 2026-11-30 to read like iMessage / ChatGPT (mockup
+// ALTAIR/projects/logcoreos/ui-redesign/mockups/chat.html): a slim header
+// (saved chats, the chat's name, ⋯ with Memory and the rest, new chat), your
+// messages in navy bubbles, the AI's answers as plain text, calmer plan and
+// approval cards (one line per change, one orange button + "Not now"), the
+// mode as a small pill inside the message box, a send button that stays grey
+// until there's text, and idea pills on a brand-new chat.
+
+// How the AI acts on what you ask (the `mode` sent with each message).
+const CHAT_MODES = [
+  { id: 'approve',  label: 'Ask first',  desc: 'Asks before each change', Icon: CircleCheck },
+  { id: 'plan',     label: 'Plan first', desc: 'Shows a plan before acting', Icon: ListChecks },
+  { id: 'auto',     label: 'Auto',       desc: 'Makes changes without asking', Icon: Zap },
+  { id: 'research', label: 'Research',   desc: 'Reads and searches the web, changes nothing', Icon: Search },
+]
+
+// Ideas on a brand-new chat; a tap sends it.
+const CHAT_SUGGESTIONS = ['Plan our week', "What's on today?", "What's due this week?", 'Help me write a note']
+
+// A 44 px tap area on phones around a smaller-looking pill.
+const _HIT44 = "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] md:before:hidden"
 
 
 // Dependency-free markdown rendering (2026-08-10) — no npm registry access in
@@ -161,7 +187,7 @@ function Markdown({ text }) {
   }
   flushList()
 
-  return <div className="space-y-1">{blocks}</div>
+  return <div className="space-y-2">{blocks}</div>
 }
 
 // Rich preview for a pending Dashboard-tool approval (2026-08-09) — reuses the
@@ -261,51 +287,117 @@ function DashboardBlockPreview({ step }) {
   )
 }
 
-function ProposalCard({ step, onConfirm, onCancel }) {
-  const { summary, actions } = step
+// The changes a plan or an approval card lists, one calm line each, with an
+// icon for the kind of thing it touches.
+function changeIcon(text) {
+  const t = String(text || '').toLowerCase()
+  if (/(event|calendar|schedule|appointment)/.test(t)) return CalendarPlus
+  if (/(task|to-?do|remind|chore)/.test(t)) return SquareCheck
+  if (/(note|journal)/.test(t)) return StickyNote
+  return Circle
+}
+
+// "create_task" -> "Create task"
+function toolWords(tool) {
+  const words = String(tool || '').replaceAll('_', ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+// The one value that says what a change is about ("Soccer practice").
+function changeSubject(input) {
+  if (!input || typeof input !== 'object') return ''
+  for (const key of ['title', 'name', 'summary', 'text', 'description', 'path', 'content']) {
+    const v = input[key]
+    if (typeof v === 'string' && v.trim()) return v.trim().length > 80 ? `${v.trim().slice(0, 79)}…` : v.trim()
+  }
+  return ''
+}
+
+const _ADD_RE = /^\s*(add|create|new|schedule|make|put)\b/i
+
+function CardButtons({ yes, onYes, onNo }) {
   return (
-    <div className="chat-fade-in mt-3 border border-orange-500/30 rounded-[var(--card-radius)] p-4 bg-orange-500/5">
-      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1 uppercase tracking-[0.14em]">📋 Proposed plan</p>
-      <p className="text-sm text-fg mb-3">{renderInline(summary, 'proposal-summary')}</p>
-      {actions?.length > 0 && (
-        <ul className="text-xs text-charcoal-600 dark:text-charcoal-300 space-y-1 mb-4">
-          {actions.map((a, i) => (
-            <li key={i} className="flex gap-2">
-              <span className="text-orange-500 shrink-0">·</span>
-              <span>{renderInline(a, `proposal-action-${i}`)}</span>
-            </li>
-          ))}
+    <div className="flex gap-2 mt-3">
+      <button type="button" onClick={onYes} className="btn-primary flex-1 sm:flex-none sm:min-w-[10rem] min-h-11 md:min-h-0">{yes}</button>
+      <button type="button" onClick={onNo} className="btn-secondary min-h-11 md:min-h-0">Not now</button>
+    </div>
+  )
+}
+
+function ProposalCard({ step, onConfirm, onCancel }) {
+  const { summary } = step
+  const actions = step.actions || []
+  const n = actions.length
+  const adds = n > 0 && actions.every(a => _ADD_RE.test(String(a)))
+  const yes = n > 1 ? (adds ? `Add all ${n}` : `Approve all ${n}`) : (adds ? 'Add it' : 'Approve')
+  return (
+    <div className="chat-fade-in mt-3 card p-4">
+      <p className="flex items-center gap-2 text-sm">
+        <ListChecks className="w-4 h-4 shrink-0" strokeWidth={2} />
+        <span className="font-semibold text-fg">Proposed plan</span>
+        {n > 0 && <span className="text-charcoal-500 dark:text-charcoal-400">· {n} change{n === 1 ? '' : 's'}</span>}
+      </p>
+      {summary && <p className="text-sm text-charcoal-600 dark:text-charcoal-300 mt-1.5">{renderInline(summary, 'proposal-summary')}</p>}
+      {n > 0 && (
+        <ul className="mt-2">
+          {actions.map((a, i) => {
+            const Icon = changeIcon(a)
+            return (
+              <li key={i} className="flex items-start gap-3 py-2.5 border-t first:border-t-0 border-charcoal-200 dark:border-charcoal-800">
+                <Icon className="w-4 h-4 mt-0.5 shrink-0 text-charcoal-500 dark:text-charcoal-400" strokeWidth={1.75} />
+                <span className="text-sm text-fg min-w-0 break-words">{renderInline(String(a), `proposal-action-${i}`)}</span>
+              </li>
+            )
+          })}
         </ul>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button onClick={onConfirm} className="btn-primary text-xs px-3 py-1.5">Confirm</button>
-        <button onClick={onCancel} className="btn-ghost text-xs px-3 py-1.5">Cancel</button>
-      </div>
+      <CardButtons yes={yes} onYes={onConfirm} onNo={onCancel} />
     </div>
   )
 }
 
 function ApprovalCard({ steps, onApprove, onDeny }) {
+  const [details, setDetails] = useState(false)
+  const n = steps.length
+  const adds = steps.every(s => /^(add|create)_/.test(s.tool || ''))
+  const yes = n > 1 ? (adds ? `Add all ${n}` : `Approve all ${n}`) : (adds ? 'Add it' : 'Approve')
   return (
-    <div className="chat-fade-in mt-3 border border-orange-500/30 rounded-[var(--card-radius)] p-4 bg-orange-500/5">
-      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-2 uppercase tracking-[0.14em]">⚠ Waiting for your approval</p>
-      <ul className="text-xs text-charcoal-600 dark:text-charcoal-300 space-y-1.5 mb-4">
-        {steps.map((s, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="text-orange-500 shrink-0">·</span>
-            <span className="min-w-0 break-words">
-              <span className="font-semibold">{s.tool.replaceAll('_', ' ')}</span>
-              {s.input && Object.keys(s.input).length > 0 && (
-                <span className="opacity-80"> — {Object.entries(s.input).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ')}</span>
-              )}
-            </span>
-          </li>
-        ))}
+    <div className="chat-fade-in mt-3 card p-4">
+      <p className="flex items-center gap-2 text-sm">
+        <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={2} />
+        <span className="font-semibold text-fg">Waiting for your OK</span>
+        <span className="text-charcoal-500 dark:text-charcoal-400">· {n} change{n === 1 ? '' : 's'}</span>
+      </p>
+      <ul className="mt-2">
+        {steps.map((s, i) => {
+          const Icon = changeIcon(s.tool)
+          const subject = changeSubject(s.input)
+          return (
+            <li key={i} className="flex items-start gap-3 py-2.5 border-t first:border-t-0 border-charcoal-200 dark:border-charcoal-800">
+              <Icon className="w-4 h-4 mt-0.5 shrink-0 text-charcoal-500 dark:text-charcoal-400" strokeWidth={1.75} />
+              <span className="text-sm min-w-0 break-words">
+                <span className="text-fg">{toolWords(s.tool)}</span>
+                {subject && <span className="text-charcoal-500 dark:text-charcoal-400"> · {subject}</span>}
+                {details && s.input && Object.keys(s.input).length > 0 && (
+                  <span className="block text-xs text-charcoal-500 dark:text-charcoal-400 mt-1">
+                    {Object.entries(s.input).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ')}
+                  </span>
+                )}
+              </span>
+            </li>
+          )
+        })}
       </ul>
-      <div className="flex flex-wrap gap-2">
-        <button onClick={onApprove} className="btn-primary text-xs px-3 py-1.5">Approve</button>
-        <button onClick={onDeny} className="btn-ghost text-xs px-3 py-1.5">Deny</button>
-      </div>
+      <button
+        type="button"
+        onClick={() => setDetails(d => !d)}
+        className="text-xs text-charcoal-500 dark:text-charcoal-400 hover:text-fg inline-flex items-center gap-1 mt-1 min-h-8"
+        aria-expanded={details}
+      >
+        {details ? <ChevronDown className="w-3.5 h-3.5" strokeWidth={2} /> : <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />}
+        {details ? 'Hide details' : 'Show details'}
+      </button>
+      <CardButtons yes={yes} onYes={onApprove} onNo={onDeny} />
     </div>
   )
 }
@@ -332,34 +424,33 @@ function AskUserQuestionCard({ step, onSubmit }) {
 
   return (
     <div className="chat-fade-in mt-3 card p-4">
-      <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1 uppercase tracking-[0.14em]">💬 {step.header || 'Question'}</p>
-      <p className="text-sm text-fg mb-3">{step.question}</p>
-      <div className="space-y-1.5 mb-4">
+      <p className="flex items-center gap-2 text-sm">
+        <MessageCircleQuestion className="w-4 h-4 shrink-0" strokeWidth={2} />
+        <span className="font-semibold text-fg">{step.header || 'A quick question'}</span>
+      </p>
+      <p className="text-sm text-fg mt-1.5 mb-2">{step.question}</p>
+      <div className="mb-3">
         {options.map((o, i) => {
           const isChecked = step.multi_select ? selected.includes(o.label) : selected === o.label
           return (
-            <label key={i} className="flex items-start gap-2 text-sm cursor-pointer">
+            <label key={i} className="flex items-start gap-3 py-2.5 min-h-11 border-t first:border-t-0 border-charcoal-200 dark:border-charcoal-800 text-sm cursor-pointer">
               <input
                 type={step.multi_select ? 'checkbox' : 'radio'}
                 name={`ask-user-question-${step.step}`}
                 checked={isChecked}
                 onChange={() => toggle(o.label)}
-                className="mt-0.5 shrink-0 accent-orange-500"
+                className="mt-0.5 w-4 h-4 shrink-0 accent-orange-500"
               />
               <span className="min-w-0">
-                <span className="font-semibold">{o.label}</span>
-                {o.description && <span className="text-charcoal-500 dark:text-charcoal-400"> — {o.description}</span>}
+                <span className="font-medium text-fg">{o.label}</span>
+                {o.description && <span className="text-charcoal-500 dark:text-charcoal-400"> · {o.description}</span>}
               </span>
             </label>
           )
         })}
       </div>
-      <button
-        onClick={submit}
-        disabled={!hasSelection}
-        className="btn-primary text-xs px-3 py-1.5"
-      >
-        Submit
+      <button type="button" onClick={submit} disabled={!hasSelection} className="btn-primary min-h-11 md:min-h-0">
+        Answer
       </button>
     </div>
   )
@@ -367,13 +458,11 @@ function AskUserQuestionCard({ step, onSubmit }) {
 
 function UsageConfirmCard({ onContinue, onCancel }) {
   return (
-    <div className="chat-fade-in mt-3 border border-red-500/30 rounded-[var(--card-radius)] p-4 bg-red-500/5">
-      <p className="text-xs font-semibold text-red-600 dark:text-red-400 mb-2 uppercase tracking-[0.14em]">
-        AI usage limit reached
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <button onClick={onContinue} className="btn-primary text-xs px-3 py-1.5">Continue anyway</button>
-        <button onClick={onCancel} className="btn-ghost text-xs px-3 py-1.5">Never mind</button>
+    <div className="chat-fade-in mt-3 card p-4 border-red-500/40 dark:border-red-500/40">
+      <p className="text-sm font-semibold text-red-600 dark:text-red-400">You&apos;ve reached your AI limit for now.</p>
+      <div className="flex flex-wrap gap-2 mt-3">
+        <button type="button" onClick={onContinue} className="btn-primary min-h-11 md:min-h-0">Continue anyway</button>
+        <button type="button" onClick={onCancel} className="btn-secondary min-h-11 md:min-h-0">Never mind</button>
       </div>
     </div>
   )
@@ -527,7 +616,9 @@ export default function Chat() {
   const [restoredRunningIds, setRestoredRunningIds] = useState(() => new Set())
   const [chatMode, setChatMode] = useState('approve')
   const [showModeDrawer, setShowModeDrawer] = useState(false)
-  const [showMemoryPopup, setShowMemoryPopup] = useState(false)
+  const [showMenu, setShowMenu] = useState(false)
+  // The open chat's saved name ('' for a new chat: the first message stands in).
+  const [chatTitle, setChatTitle] = useState('')
   const [showHistory, setShowHistory] = useState(false)
   const historyCardRef = useRef(null)
   // Found 2026-09-05 while systematically checking every popup in the app —
@@ -542,7 +633,6 @@ export default function Chat() {
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
   const modeRef = useRef(null)
-  const memoryRef = useRef(null)
 
   function setLoadingFor(id, isLoading) {
     setLoadingIds(prev => {
@@ -654,16 +744,6 @@ export default function Chat() {
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [showModeDrawer])
-
-  // Close memory popup when clicking outside
-  useEffect(() => {
-    if (!showMemoryPopup) return
-    function handler(e) {
-      if (memoryRef.current && !memoryRef.current.contains(e.target)) setShowMemoryPopup(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [showMemoryPopup])
 
   // Persist which chat_id is on screen so a reload reopens the same
   // conversation. A plain pointer, not a cache of the conversation itself.
@@ -823,6 +903,7 @@ export default function Chat() {
 
   function newChat() {
     setChatId(crypto.randomUUID())
+    setChatTitle('')
     setMessages([greeting(user)])
     setInput('')
   }
@@ -883,6 +964,7 @@ export default function Chat() {
         }
       }
       setChatId(session.chat_id)
+      setChatTitle(session.title || '')
       setMessages(parsed.length ? [greeting(user), ...parsed] : [greeting(user)])
       setShowHistory(false)
       chatApi.markSessionRead(session.chat_id).catch(() => {})
@@ -940,161 +1022,175 @@ export default function Chat() {
     } catch { return filename }
   }
 
+  const title = chatTitle || messages.find(m => m.role === 'user')?.content.split('\n')[0].slice(0, 60) || 'New chat'
+  const isEmpty = messages.length === 1 && !loading
+  const canSend = !!input.trim() && !loading
+  const mode = CHAT_MODES.find(m => m.id === chatMode) || CHAT_MODES[0]
+  const showUsage = usage && usage.mode !== 'off' && usage.pct !== null && usage.pct !== undefined
+
   return (
     <>
-    <div className="max-w-2xl mx-auto w-full flex flex-col flex-1 min-h-0">
-      <div className="flex items-center justify-between gap-3 flex-wrap mb-4 shrink-0">
-        <span className="flex items-center gap-2 min-w-0"><h1 className="page-title">AI Chat</h1><HelpButton section="chat" /></span>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={newChat}
-            className="btn-secondary px-3 py-1.5"
-            title="Start a new conversation"
-          >
-            <Plus className="w-4 h-4" strokeWidth={1.75} /> New Chat
-          </button>
-          <button
-            onClick={openHistory}
-            className="btn-ghost px-3 py-1.5"
-            title="Browse saved chats"
-          >
-            <MessagesSquare className="w-4 h-4" strokeWidth={1.75} /> Chats
-          </button>
-        </div>
+    <div className="max-w-3xl mx-auto w-full flex flex-col flex-1 min-h-0">
+      {/* Slim header: saved chats, the chat's name, ⋯, new chat */}
+      <div className="flex items-center gap-1 shrink-0 -mt-1 mb-1">
+        <button type="button" onClick={openHistory} className="btn-icon w-11 h-11 shrink-0" title="Saved chats" aria-label="Saved chats">
+          <PanelLeft className="w-5 h-5" strokeWidth={1.75} />
+        </button>
+        <h1 className="flex-1 min-w-0 text-center text-base font-semibold text-fg truncate px-1">{title}</h1>
+        <button type="button" onClick={() => setShowMenu(true)} className="btn-icon w-11 h-11 shrink-0" title="More" aria-label="More chat options">
+          <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+        </button>
+        <button type="button" onClick={newChat} className="btn-icon w-11 h-11 shrink-0" title="New chat" aria-label="New chat">
+          <SquarePen className="w-5 h-5" strokeWidth={1.75} />
+        </button>
       </div>
 
-
-      <div className="flex-1 min-h-0 space-y-4 pb-4 overflow-y-auto">
-        {messages.map((m, i) => (
-          <div key={i} className={`chat-fade-in flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            {m.role === 'assistant' && (
-              <div className="w-7 h-7 rounded-full bg-orange-500 flex items-center justify-center text-on-accent text-xs font-bold shrink-0 mr-2 mt-1">
-                L
-              </div>
-            )}
-            <div className="max-w-[85%]">
-              {m._proactive && (
-                <p className="text-[10px] text-orange-500 font-semibold mb-1 ml-1 uppercase tracking-[0.14em]">Proactive</p>
-              )}
-              <div
-                className={`px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap ${
-                  m.role === 'user'
-                    ? 'bg-orange-500/10 text-fg rounded-br-md'
-                    : 'card rounded-bl-md text-fg'
-                }`}
-              >
-                {m.role === 'assistant' ? <Markdown text={m.content} /> : m.content}
-              </div>
-              {m.role === 'assistant' && (() => {
-                const proposalStep = m.steps?.find(s => s.type === 'pending_plan')
-                const pendingWrites = m.steps?.filter(s => s.type === 'pending_write') || []
-                const pendingQuestion = m.steps?.find(s => s.type === 'pending_question')
-                const isLastMsg = i === messages.length - 1
-                return (
-                  <>
-                    <StepTrace steps={m.steps} />
-                    {proposalStep && isLastMsg && !loading && (
-                      <ProposalCard
-                        step={proposalStep}
-                        onConfirm={() => sendResume(m.runId, 'approve')}
-                        onCancel={() => sendResume(m.runId, 'decline')}
-                      />
-                    )}
-                    {pendingWrites.length > 0 && isLastMsg && !loading && (
-                      <>
-                        {(() => {
-                          const previewStep = pendingWrites.find(s => _DASHBOARD_PREVIEW_TOOLS.has(s.tool))
-                          return previewStep ? <DashboardBlockPreview step={previewStep} /> : null
-                        })()}
-                        <ApprovalCard
-                          steps={pendingWrites}
-                          onApprove={() => sendResume(m.runId, 'approve')}
-                          onDeny={() => sendResume(m.runId, 'decline')}
-                        />
-                      </>
-                    )}
-                    {pendingQuestion && isLastMsg && !loading && (
-                      <AskUserQuestionCard
-                        step={pendingQuestion}
-                        onSubmit={(answer) => sendResume(m.runId, undefined, answer)}
-                      />
-                    )}
-                    {m.mode === 'usage_confirm_required' && isLastMsg && !loading && (
-                      <UsageConfirmCard
-                        onContinue={() => send(null, m.triggerMsg, chatMode, true)}
-                        onCancel={() => setMessages(msgs => msgs.map((mm, idx) =>
-                          idx === i ? { ...mm, mode: undefined } : mm
-                        ))}
-                      />
-                    )}
-                  </>
-                )
-              })()}
-            </div>
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        {isEmpty ? (
+          <div className="h-full flex flex-col items-center justify-center text-center px-4 py-10">
+            <p className="font-display text-2xl text-fg">{messages[0].content}</p>
+            <p className="text-sm text-charcoal-500 dark:text-charcoal-400 mt-2 max-w-sm">
+              Ask about your week, add things to the family plan, or look something up.
+            </p>
           </div>
-        ))}
-        {loading && (
-          <div className="chat-fade-in flex justify-start">
-            <div className="w-7 h-7 rounded-full bg-orange-500 flex items-center justify-center text-on-accent text-xs font-bold shrink-0 mr-2 mt-1">L</div>
-            <div className="card px-4 py-2.5 rounded-2xl rounded-bl-md">
-              <span className="chat-thinking text-sm font-medium">Thinking…</span>
-            </div>
+        ) : (
+          <div className="space-y-5 pt-2 pb-4">
+            {messages.map((m, i) => (
+              m.role === 'user' ? (
+                <div key={i} className="chat-fade-in flex justify-end">
+                  <div className="max-w-[85%] md:max-w-[75%] px-4 py-2.5 rounded-2xl rounded-br-md bg-charcoal-800 text-white dark:bg-charcoal-700 text-[15px] leading-relaxed whitespace-pre-wrap break-words">
+                    {m.content}
+                  </div>
+                </div>
+              ) : (
+                <div key={i} className="chat-fade-in min-w-0">
+                  {m._proactive && <p className="section-label mb-1">A note from LogCore</p>}
+                  <div className="text-[15px] leading-relaxed text-fg break-words">
+                    <Markdown text={m.content} />
+                  </div>
+                  {(() => {
+                    const proposalStep = m.steps?.find(s => s.type === 'pending_plan')
+                    const pendingWrites = m.steps?.filter(s => s.type === 'pending_write') || []
+                    const pendingQuestion = m.steps?.find(s => s.type === 'pending_question')
+                    const isLastMsg = i === messages.length - 1
+                    return (
+                      <>
+                        <StepTrace steps={m.steps} />
+                        {proposalStep && isLastMsg && !loading && (
+                          <ProposalCard
+                            step={proposalStep}
+                            onConfirm={() => sendResume(m.runId, 'approve')}
+                            onCancel={() => sendResume(m.runId, 'decline')}
+                          />
+                        )}
+                        {pendingWrites.length > 0 && isLastMsg && !loading && (
+                          <>
+                            {(() => {
+                              const previewStep = pendingWrites.find(s => _DASHBOARD_PREVIEW_TOOLS.has(s.tool))
+                              return previewStep ? <DashboardBlockPreview step={previewStep} /> : null
+                            })()}
+                            <ApprovalCard
+                              steps={pendingWrites}
+                              onApprove={() => sendResume(m.runId, 'approve')}
+                              onDeny={() => sendResume(m.runId, 'decline')}
+                            />
+                          </>
+                        )}
+                        {pendingQuestion && isLastMsg && !loading && (
+                          <AskUserQuestionCard
+                            step={pendingQuestion}
+                            onSubmit={(answer) => sendResume(m.runId, undefined, answer)}
+                          />
+                        )}
+                        {m.mode === 'usage_confirm_required' && isLastMsg && !loading && (
+                          <UsageConfirmCard
+                            onContinue={() => send(null, m.triggerMsg, chatMode, true)}
+                            onCancel={() => setMessages(msgs => msgs.map((mm, idx) =>
+                              idx === i ? { ...mm, mode: undefined } : mm
+                            ))}
+                          />
+                        )}
+                      </>
+                    )
+                  })()}
+                </div>
+              )
+            ))}
+            {loading && (
+              <p className="chat-fade-in chat-thinking text-[15px] font-medium">Thinking…</p>
+            )}
           </div>
         )}
         <div ref={bottomRef} />
       </div>
 
-      {/* Composer — bordered toolbar (mode/usage/memory) + auto-growing input, boxed together.
-          Plain flow (not sticky/fixed — an earlier same-day sticky attempt
-          broke this and Notes both, reverted). No JS keyboard-avoidance code
-          at all (attempt 8) — relies entirely on Safari's native focus-scroll
-          plus index.html's interactive-widget=resizes-content. */}
+      {/* Composer: the box to type in, the mode as one small pill inside it,
+          and a send button that stays grey until there's something to send.
+          Plain flow (not sticky/fixed — an earlier sticky attempt broke this
+          and Notes both). No JS keyboard-avoidance code: Safari's native
+          focus-scroll plus index.html's interactive-widget=resizes-content. */}
       <div className="shrink-0 pt-2">
-        <div className="card p-2 space-y-1.5">
-          {/* Toolbar strip */}
-          <div className="flex items-center gap-2">
-            {/* Mode drawer — fixed width so the row never reflows between modes */}
+        {isEmpty && (
+          <div className="flex flex-wrap justify-center gap-x-2 gap-y-3 mb-3" aria-label="Ideas to start with">
+            {CHAT_SUGGESTIONS.map(s => (
+              <button key={s} type="button" onClick={() => send(null, s)} className={`pill ${_HIT44}`}>{s}</button>
+            ))}
+          </div>
+        )}
+        <form onSubmit={send} className="card rounded-2xl px-3 pt-2.5 pb-2 focus-within:border-charcoal-400 dark:focus-within:border-charcoal-600 transition-colors">
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={handleComposerKeyDown}
+            placeholder="Message LogCore…"
+            aria-label="Message"
+            rows={1}
+            className="block w-full bg-transparent resize-none focus:outline-none text-base leading-normal px-1 py-1 text-fg placeholder:text-charcoal-400"
+            style={{ maxHeight: 160, overflowY: 'auto' }}
+            disabled={loading}
+          />
+          <div className="flex items-center gap-2 mt-1">
+            {/* Mode picker — a small pill; its list opens above it */}
             <div className="relative" ref={modeRef}>
               <button
                 type="button"
                 onClick={() => setShowModeDrawer(o => !o)}
-                className="btn-ghost text-xs px-2 py-1 justify-between gap-1 w-[112px]"
-                title="Switch chat mode"
+                className={`pill ${_HIT44}`}
+                title="How the AI acts on what you ask"
+                aria-haspopup="true"
+                aria-expanded={showModeDrawer}
               >
-                <span>{chatMode === 'approve' ? '✓ Approve' : chatMode === 'plan' ? '📋 Plan' : chatMode === 'auto' ? '⚡ Auto' : '🔍 Research'}</span>
-                <ChevronDown className="w-3 h-3 opacity-60" strokeWidth={2} />
+                <mode.Icon className="w-4 h-4" strokeWidth={1.75} />
+                <span>{mode.label}</span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-60" strokeWidth={2} />
               </button>
               {showModeDrawer && (
-                <div className="absolute bottom-full mb-1 left-0 w-72 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-xl shadow-lg z-50 overflow-hidden">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
-                    <span className="section-label">Mode</span>
+                <div className="absolute bottom-full mb-2 left-0 w-72 max-w-[calc(100vw-3rem)] bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-xl shadow-lg z-50 overflow-hidden">
+                  <div className="flex items-center justify-between pl-3 pr-1 py-1 border-b border-charcoal-200 dark:border-charcoal-800">
+                    <span className="section-label">How it acts</span>
                     <button
+                      type="button"
                       onClick={() => setShowModeDrawer(false)}
-                      className="text-charcoal-400 hover:text-fg rounded p-0.5 -mr-0.5 transition-colors"
+                      className="btn-icon w-9 h-9"
                       aria-label="Close"
                     >
                       <X className="w-4 h-4" strokeWidth={1.75} />
                     </button>
                   </div>
-                  <div className="p-3 space-y-3">
-                    {[
-                      { id: 'approve',  label: '✓ Approve',   desc: 'AI asks before each change' },
-                      { id: 'plan',     label: '📋 Plan',      desc: 'AI proposes before acting' },
-                      { id: 'auto',     label: '⚡ Auto',     desc: 'AI executes without asking' },
-                      { id: 'research', label: '🔍 Research',  desc: 'Read-only analysis and web search' },
-                    ].map(m => (
+                  <div className="p-1">
+                    {CHAT_MODES.map(m => (
                       <button
                         key={m.id}
                         type="button"
                         onClick={() => { setChatMode(m.id); setShowModeDrawer(false) }}
-                        className="flex items-center justify-between w-full gap-3 text-left group"
+                        className="flex items-center gap-3 w-full text-left rounded-lg px-2.5 py-2 min-h-11 hover:bg-charcoal-100 dark:hover:bg-charcoal-800 transition-colors"
                       >
-                        <div className="min-w-0">
-                          <p className={`text-sm font-medium transition-colors ${chatMode === m.id ? 'text-orange-500' : 'group-hover:text-orange-500'}`}>
-                            {m.label}
-                          </p>
-                          <p className="text-xs text-charcoal-400 dark:text-charcoal-500">{m.desc}</p>
-                        </div>
+                        <m.Icon className="w-4 h-4 shrink-0 text-charcoal-500 dark:text-charcoal-400" strokeWidth={1.75} />
+                        <span className="min-w-0 flex-1">
+                          <span className={`block text-sm font-medium ${chatMode === m.id ? 'text-fg' : 'text-charcoal-700 dark:text-charcoal-200'}`}>{m.label}</span>
+                          <span className="block text-xs text-charcoal-500 dark:text-charcoal-400">{m.desc}</span>
+                        </span>
                         <Check className={`w-4 h-4 shrink-0 text-orange-500 ${chatMode === m.id ? '' : 'invisible'}`} strokeWidth={2} />
                       </button>
                     ))}
@@ -1103,16 +1199,13 @@ export default function Chat() {
               )}
             </div>
 
-            {/* AI usage indicator — hidden when the admin hasn't set a cap for this user */}
-            {usage && usage.mode !== 'off' && usage.pct !== null && (
+            {/* AI usage — only once it's worth a look (80% and up); the full
+                number is in the ⋯ menu. */}
+            {showUsage && usage.pct >= 80 && (
               <span
-                className={`badge shrink-0 ${
-                  usage.pct >= 100
-                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
-                    : usage.pct >= 80
-                      ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300'
-                      : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
-                }`}
+                className={`badge shrink-0 ${usage.pct >= 100
+                  ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                  : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300'}`}
                 title={`AI usage: ${usage.pct}% of your ${usage.period} limit`}
               >
                 {usage.pct}%
@@ -1121,132 +1214,103 @@ export default function Chat() {
 
             <div className="flex-1" />
 
-            {/* Memory pill — collapses the short/long-term memory links into one popup */}
-            <div className="relative" ref={memoryRef}>
-              <button
-                type="button"
-                onClick={() => setShowMemoryPopup(o => !o)}
-                title="Memory"
-                className="btn-ghost text-xs px-2.5 py-1 gap-1"
-              >
-                <span>🧠 Memory</span>
-                <ChevronDown className="w-3 h-3 opacity-60" strokeWidth={2} />
-              </button>
-              {showMemoryPopup && (
-                <div className="absolute bottom-full mb-1 right-0 w-72 bg-white dark:bg-charcoal-900 border border-charcoal-200 dark:border-charcoal-800 rounded-xl shadow-lg z-50 overflow-hidden">
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-charcoal-200 dark:border-charcoal-800">
-                    <span className="section-label">Memory</span>
-                    <button
-                      onClick={() => setShowMemoryPopup(false)}
-                      className="text-charcoal-400 hover:text-fg rounded p-0.5 -mr-0.5 transition-colors"
-                      aria-label="Close"
-                    >
-                      <X className="w-4 h-4" strokeWidth={1.75} />
-                    </button>
-                  </div>
-                  <div className="p-3 space-y-3">
-                    <button
-                      type="button"
-                      onClick={() => { setShowMemoryPopup(false); navigate('/brain?file=Short_Term_Memory.md', { state: { from: '/chat' } }) }}
-                      className="flex items-center justify-between w-full gap-3 text-left group"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium group-hover:text-orange-500 transition-colors">⏳ Short-term memory</p>
-                        <p className="text-xs text-charcoal-400 dark:text-charcoal-500">Recent context the AI keeps handy</p>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-charcoal-300 dark:text-charcoal-600 shrink-0" strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowMemoryPopup(false); navigate('/brain?file=Long_Term_Memory.md', { state: { from: '/chat' } }) }}
-                      className="flex items-center justify-between w-full gap-3 text-left group"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium group-hover:text-orange-500 transition-colors">📚 Long-term memory</p>
-                        <p className="text-xs text-charcoal-400 dark:text-charcoal-500">Durable facts and preferences</p>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-charcoal-300 dark:text-charcoal-600 shrink-0" strokeWidth={1.75} />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Input row */}
-          <form onSubmit={send} className="flex gap-2 items-end">
-            <textarea
-              ref={inputRef}
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={handleComposerKeyDown}
-              placeholder="Ask about your priorities, tasks, goals…"
-              rows={1}
-              className="input flex-1 resize-none leading-normal"
-              style={{ maxHeight: 160, overflowY: 'auto' }}
-              disabled={loading}
-            />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={!canSend}
               aria-label="Send message"
-              className="btn-primary px-3 py-2 shrink-0"
+              className={`w-11 h-11 md:w-9 md:h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                canSend
+                  ? 'bg-orange-500 hover:bg-orange-600 text-on-accent'
+                  : 'bg-charcoal-200 text-charcoal-400 dark:bg-charcoal-800 dark:text-charcoal-500 cursor-not-allowed'
+              }`}
             >
               <ArrowUp className="w-5 h-5" strokeWidth={2} />
             </button>
-          </form>
-        </div>
+          </div>
+        </form>
       </div>
     </div>
 
-      {/* Saved chats drawer — kept as a sibling of the page container above,
-          not a descendant: a `fixed inset-0` element nested inside a
-          transformed ancestor renders relative to that ancestor instead of
-          the true viewport (the same CSS trap found with the image lightbox
-          earlier this session — see docs/MEMORY.md). The page container has
-          no transform applied today, but keeping this structure costs
-          nothing and avoids re-introducing the trap if one ever is. */}
+      {/* ⋯ : memory and the rest */}
+      <Sheet open={showMenu} onClose={() => setShowMenu(false)} title="Chat menu" anchor="right">
+        <div className="px-2 py-2">
+          <SheetRow
+            icon={<MessagesSquare className="w-5 h-5" strokeWidth={1.75} />}
+            label="Saved chats"
+            onClick={() => { setShowMenu(false); openHistory() }}
+          />
+          <SheetRow
+            icon={<Hourglass className="w-5 h-5" strokeWidth={1.75} />}
+            label="Short-term memory"
+            hint="Recent context the AI keeps handy"
+            onClick={() => { setShowMenu(false); navigate('/brain?file=Short_Term_Memory.md', { state: { from: '/chat' } }) }}
+          />
+          <SheetRow
+            icon={<BookOpen className="w-5 h-5" strokeWidth={1.75} />}
+            label="Long-term memory"
+            hint="Lasting facts and preferences"
+            onClick={() => { setShowMenu(false); navigate('/brain?file=Long_Term_Memory.md', { state: { from: '/chat' } }) }}
+          />
+          <SheetRow
+            icon={<CircleHelp className="w-5 h-5" strokeWidth={1.75} />}
+            label="Help with Chat"
+            onClick={() => { setShowMenu(false); navigate('/help#chat') }}
+          />
+        </div>
+        {showUsage && (
+          <p className="px-5 py-3 border-t border-charcoal-200 dark:border-charcoal-800 text-sm text-charcoal-500 dark:text-charcoal-400">
+            AI use this {usage.period || 'period'}: <span className="font-medium text-fg">{usage.pct}%</span> of your limit
+          </p>
+        )}
+      </Sheet>
+
+      {/* Saved chats drawer, from the left (its button is on the left). A
+          sibling of the page container, not a descendant: a `fixed inset-0`
+          element inside a transformed ancestor renders relative to that
+          ancestor instead of the viewport (see docs/MEMORY.md). */}
       {showHistory && (
         <div className="fixed inset-0 z-50 flex">
-          <div className="flex-1 bg-black/40" onClick={() => setShowHistory(false)} />
-          <div ref={historyCardRef} className="w-80 max-w-[85vw] md:w-96 h-full bg-white dark:bg-charcoal-900 border-l border-charcoal-200 dark:border-charcoal-800 flex flex-col shadow-xl">
-
-            {/* Drawer header */}
-            <div className="flex items-center justify-between px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
-              <h3 className="section-label">Chats</h3>
+          <div ref={historyCardRef} className="w-80 max-w-[85vw] md:w-96 h-full bg-white dark:bg-charcoal-900 border-r border-charcoal-200 dark:border-charcoal-800 flex flex-col shadow-xl">
+            <div className="flex items-center gap-1 pl-4 pr-2 pb-1 pt-[max(0.5rem,env(safe-area-inset-top))] border-b border-charcoal-200 dark:border-charcoal-800 shrink-0">
+              <h2 className="font-display text-lg font-semibold flex-1 min-w-0">Chats</h2>
               <button
-                onClick={() => setShowHistory(false)}
-                aria-label="Close"
-                className="btn-icon -mr-2"
+                type="button"
+                onClick={() => { setShowHistory(false); newChat() }}
+                className="btn-icon w-11 h-11"
+                title="New chat"
+                aria-label="New chat"
               >
+                <SquarePen className="w-5 h-5" strokeWidth={1.75} />
+              </button>
+              <button type="button" onClick={() => setShowHistory(false)} aria-label="Close" className="btn-icon w-11 h-11">
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
-            {/* Drawer body — clicking a row opens it directly, no preview step */}
+            {/* Clicking a row opens it directly, no preview step */}
             <div className="flex-1 min-h-0 overflow-y-auto">
               {historyLoading ? (
                 <div className="flex items-center justify-center h-24">
                   <div className="w-5 h-5 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
                 </div>
               ) : sessions.length === 0 ? (
-                <p className="text-sm text-charcoal-400 dark:text-charcoal-500 text-center py-10">No chats yet.</p>
+                <p className="text-sm text-charcoal-500 dark:text-charcoal-400 text-center py-10">No saved chats yet.</p>
               ) : (
-                <div className="divide-y divide-charcoal-200 dark:divide-charcoal-800">
+                <div>
                   {sessions.map(session => (
                     <div
                       key={session.chat_id}
-                      className="flex items-center gap-2 px-4 py-3 hover:bg-charcoal-50 dark:hover:bg-charcoal-800 transition-colors group"
+                      className={`flex items-center gap-1 pl-4 pr-1 border-t first:border-t-0 border-charcoal-200 dark:border-charcoal-800 group transition-colors ${
+                        session.chat_id === chatId ? 'bg-orange-500/10' : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-800'
+                      }`}
                     >
                       <button
+                        type="button"
                         onClick={() => openSession(session)}
-                        className="flex-1 text-left min-w-0 flex items-center gap-2"
+                        className="flex-1 text-left min-w-0 flex items-center gap-2 py-3"
                       >
                         {session.status === 'running' ? (
-                          <span
-                            className="w-2 h-2 rounded-full bg-orange-500 shrink-0 animate-pulse"
-                            title="Still working…"
-                          />
+                          <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0 animate-pulse" title="Still working…" />
                         ) : session.unread ? (
                           <span
                             className="w-2 h-2 rounded-full bg-orange-500 shrink-0"
@@ -1256,21 +1320,22 @@ export default function Chat() {
                           <span className="w-2 h-2 shrink-0" />
                         )}
                         <span className="min-w-0 flex-1">
-                          <p className={`text-sm truncate ${session.unread ? 'font-semibold text-fg' : 'font-medium text-charcoal-700 dark:text-charcoal-200'}`}>
+                          <span className={`block text-sm truncate ${session.unread ? 'font-semibold text-fg' : 'font-medium text-charcoal-700 dark:text-charcoal-200'}`}>
                             {session.title || fmtFilename(session.filename)}
-                          </p>
-                          <p className="text-xs text-charcoal-400 dark:text-charcoal-500 mt-0.5 truncate">
+                          </span>
+                          <span className="block text-xs text-charcoal-500 dark:text-charcoal-400 mt-0.5 truncate">
                             {session.status === 'awaiting_approval' || session.status === 'awaiting_answer'
                               ? 'Needs your input'
                               : session.last_message_preview || fmtFilename(session.filename)}
-                          </p>
+                          </span>
                         </span>
                       </button>
                       <button
+                        type="button"
                         onClick={e => deleteSession(session, e)}
-                        className="shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-lg text-charcoal-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all"
+                        className="btn-icon w-11 h-11 shrink-0 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 hover:!text-red-500"
                         title="Delete chat"
-                        aria-label="Delete chat"
+                        aria-label={`Delete chat ${session.title || ''}`.trim()}
                       >
                         <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                       </button>
@@ -1279,8 +1344,8 @@ export default function Chat() {
                 </div>
               )}
             </div>
-
           </div>
+          <div className="flex-1 bg-black/40" onClick={() => setShowHistory(false)} />
         </div>
       )}
     </>

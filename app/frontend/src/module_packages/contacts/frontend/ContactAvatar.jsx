@@ -33,11 +33,14 @@ function defaultIcon(contact) {
 // the first place, so the frontend never needs (and never gets) a way to
 // look up an arbitrary user's presence directly. Purely visual now — see
 // the click handling on the photo/icon below.
+//
+// Green only while they are here now; no red "offline" dot (module redesign,
+// 2026-11-30: People). Tapping the face still says when they were last here.
 function PresenceDot({ online }) {
+  if (!online) return null
   return (
     <span
-      className={`absolute bottom-0 right-0 block w-2.5 h-2.5 rounded-full border-2 border-white dark:border-charcoal-900 pointer-events-none ${
-        online ? 'bg-green-500' : 'bg-red-500'}`}
+      className="absolute bottom-0 right-0 block w-2.5 h-2.5 rounded-full border-2 border-white dark:border-charcoal-900 pointer-events-none bg-green-600"
     />
   )
 }
