@@ -216,7 +216,7 @@
         "A Today screen is the new home page: what's overdue and due today, the family's week, upcoming birthdays and anniversaries, and the money you can see.",
         "A new look: warm paper and navy ink, six areas along the bottom of a phone or down the side of a computer, and every module redesigned around what you do most.",
         "One calendar with a Mine / Family / All view, as a week strip over a day-by-day list or a month grid.",
-        "Time blocks: set the repeating parts of someone's week, like \"Available, Mon–Fri 7 AM–7 PM\" or Focus time (Calendar → New → Time block). AI apps connected over MCP can read them with the new list_time_blocks tool.",
+        "Time blocks: set the repeating parts of someone's week, like \"Available, Mon–Fri 7 AM–7 PM\" or Focus time (Calendar → New → Time block). Kinds are Available, Work, Focus, House and Family, each with its own colour; a block can run past midnight, have start and end dates, and be changed for one day only (take a day off, or other hours). A Parent can add a block to someone else's calendar, and the month grid shows each day's blocks as coloured dots. AI apps connected over MCP can read them, and with Calendar write access add events and change blocks.",
         "People: birthday and anniversary reminders, \"who they are to the family\", and a profile page for each person that the AI can read.",
         "Money for a family: the family book is for Parents, everyone else's books are their own, and a Parent can run a book for a Kid.",
         "Homes keeps appliances with their warranties (a reminder a month before one ends) and projects with a budget. Your records now live in a real database beside the app, and backups include it."
