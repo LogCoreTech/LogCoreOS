@@ -8,6 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **More from time blocks.** Two new kinds, **Work** (blue) and **House** (green); Family blocks are now orange and Available is a light green shading. A block can run past midnight (an end time before the start ends the next day), can have first and last dates, and can be changed for **one day only**: open the block → "Changes for one day" → take that day off or give it other hours. A Parent can add a block to someone else's calendar ("For"); it is shared with the family. The month grid shows each day's blocks as small coloured dots. Events can have a kind too.
+- **For AI and MCP users:** new Calendar tools: `list_events`, and with Calendar → write, `add_event`, `create_time_block`, `update_time_block`, `delete_time_block`, `set_available_exception` (change one date's Available hours, e.g. "I'm off Friday") and `clear_available_exception`. `list_time_blocks` now returns one-day changes already applied (`exception: true`) and blocks that end the next day (`ends_next_day: true`).
+
 ## [0.9.0] — 2026-12-12
 
 ### Added

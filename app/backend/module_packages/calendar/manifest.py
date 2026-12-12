@@ -77,9 +77,19 @@ MODULE = ModuleManifest(
     get_router=_get_router,
     on_new_user=_on_new_user,
     owned_brain_paths=["Calendar"],
-    # Time blocks (2026-12-12): read-only, so it is grantable over MCP.
-    owned_agent_tools=["list_time_blocks"],
-    read_only_agent_tools=["list_time_blocks"],
+    # Time blocks + events for AI apps (2026-12-12). Reads are grantable over
+    # MCP with Calendar → read; the writes need Calendar → write.
+    owned_agent_tools=[
+        "list_time_blocks",
+        "list_events",
+        "add_event",
+        "create_time_block",
+        "update_time_block",
+        "delete_time_block",
+        "set_available_exception",
+        "clear_available_exception",
+    ],
+    read_only_agent_tools=["list_time_blocks", "list_events"],
     owned_block_types=["upcoming_events", "single_event"],
     owned_trash_types=["event", "time_block"],
     owned_search_providers=[
@@ -105,7 +115,8 @@ MODULE = ModuleManifest(
             "Switch the view with the small Mine / Family / All switch: Mine (your own events and tasks, plus family tasks that are yours to do), Family (everything the family shares) or All. It remembers your choice.",
             "The ⋯ menu chooses which task priorities show (High, Medium, Low), and has Trash and this guide.",
             "A new event or task starts on the side you're looking at; pick Mine or Family in the editor to change it.",
-            'Time blocks are the repeating parts of someone\'s week, like "Available, Mon–Fri 7 AM–7 PM" or "Focus": New → Time block, then a title, the kind (Available, Focus or Family), the hours and the days. They show as tinted rows in the day list. Share one with the family so everyone sees those hours.',
+            "Time blocks are the repeating parts of someone's week, like \"Available, Mon–Fri 7 AM–7 PM\" or \"Work, 6 AM–2 PM\": New → Time block, then the kind (Available, Work, Focus, House or Family), the hours and the days, and if you like a first and last date. An end time before the start runs into the next day. They show as tinted rows in the day list and as small dots on the month grid. Share one with the family so everyone sees those hours; a Parent can also add one to someone else's calendar with \"For\".",
+            "To change a block for one day only (a day off, or other hours), open it and use \"Changes for one day\". The usual hours stay for every other day.",
             "The ⋯ menu lists your time blocks (tap one to change or delete it) and can hide them from the day list.",
         ],
         "tips": [],

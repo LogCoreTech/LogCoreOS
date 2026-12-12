@@ -38,6 +38,8 @@ class EventCreate(BaseModel):
     color: str = "blue"
     notes: str | None = Field(None, max_length=5000)
     tags: list[str] | None = None
+    # Optional kind (2026-12-12): what the event is about, for kind colours.
+    kind: Literal["work", "house", "family"] | None = None
     # Mine ("private") or Family. Read by the routers, never stored in the record.
     scope: Literal["private", "family"] = "private"
 
@@ -87,6 +89,7 @@ class EventUpdate(BaseModel):
     color: str | None = None
     notes: str | None = Field(None, max_length=5000)
     tags: list[str] | None = None
+    kind: Literal["work", "house", "family"] | None = None
     scope: Literal["private", "family"] | None = None
 
     @field_validator("start_date")

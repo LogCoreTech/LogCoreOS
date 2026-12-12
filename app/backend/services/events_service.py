@@ -32,8 +32,10 @@ def add_event(user_name: str, event_data: dict) -> dict:
         "tags": event_data.get("tags") or [],
         "created_at": datetime.now(tz).isoformat(),
     }
-    for extra in ("created_by",):
-        if extra in event_data:
+    # kind (2026-12-12, optional): "work" | "house" | "family", for assistants
+    # that colour a calendar by kind (time blocks use the same words).
+    for extra in ("created_by", "kind"):
+        if event_data.get(extra) is not None:
             event[extra] = event_data[extra]
     EVENTS.rows.append(user_name, event)
 

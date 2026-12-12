@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { calendar as calendarApi } from './api'
 import TimeBlockModal from './TimeBlockModal'
-import { blocksOn, daysSummary, hoursSummary, kindColor, kindOf } from './timeBlocks'
+import { blocksOn, daysSummary, hoursSummary, kindColor, kindOf, kindTint } from './timeBlocks'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
 import { FAMILY, PRIVATE, canCompleteItem, canEditItem, isFamily, isGuest } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
@@ -79,8 +79,8 @@ function itemsOn(ds, events, tasks, todayIso, blocks = []) {
   const out = []
   const holiday = holidayOn(ds)
   if (holiday) out.push({ kind: 'holiday', key: `h-${ds}`, title: holiday, at: null })
-  for (const b of blocksOn(ds, blocks)) {
-    out.push({ kind: 'block', key: `b-${b.id}-${ds}`, item: b, at: b.start_time })
+  for (const occ of blocksOn(ds, blocks)) {
+    out.push({ kind: 'block', key: `b-${occ.block.id}-${ds}-${occ.start_time}`, item: occ.block, occ, at: occ.start_time })
   }
   for (const ev of events) {
     const last = ev.end_date || ev.start_date
@@ -398,6 +398,7 @@ export default function Calendar() {
             onEditEvent={openEvent}
             onAddTask={newTask}
             onAddEvent={newEvent}
+            dayMarks={ds => blocksOn(ds, dayBlocks).map(o => ({ key: `${o.block.id}-${o.start_time}`, color: kindColor(o.block), label: o.block.title }))}
             renderDetail={ds => (
               <div className="px-4 md:px-0 mt-4">
                 <DayBlock ds={ds} items={itemsOn(ds, allEvents, visibleTasks, todayIso, dayBlocks)} alwaysShow onAdd={readOnly ? null : () => setShowNew(true)} {...rowHandlers} />
@@ -596,23 +597,30 @@ function AgendaRow({ entry, first, nowBefore, user, readOnly, onOpenEvent, onOpe
     // A time block: a tinted band in its kind's colour, the way Google and
     // Apple Calendar shade working hours and focus time behind the day.
     const b = entry.item
+    const occ = entry.occ
     const color = kindColor(b)
     const editable = canEditItem(user, b)
     const Tag = editable ? 'button' : 'div'
     const whose = b.owner && b.owner !== user?.name ? b.owner : ''
+    const meta = [
+      kindOf(b).label !== b.title && kindOf(b).label,
+      occ.exception ? `Changed for this day${occ.note ? `: ${occ.note}` : ''}` : `↻ ${daysSummary(b.weekdays)}`,
+      occ.overnight && 'ends the next day',
+      whose,
+    ]
     body = (
       <Tag
         type={editable ? 'button' : undefined}
         onClick={editable ? () => onOpenBlock(b) : undefined}
         className={`${base} ${editable ? 'hover:brightness-95 dark:hover:brightness-110 transition' : ''}`}
-        style={{ backgroundColor: `${color}14` }}
+        style={{ backgroundColor: kindTint(b) }}
       >
-        <TimeCell start={b.start_time} end={b.end_time} />
+        <TimeCell start={occ.start_time} end={occ.end_time} />
         <span className="w-1 self-stretch rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
         <span className="flex-1 min-w-0">
           <span className="block text-[15px] break-words">{b.title}{isFamily(b) && home}</span>
           <span className="block text-[13px] text-charcoal-500 dark:text-charcoal-400 break-words mt-0.5">
-            {[kindOf(b).label !== b.title && kindOf(b).label, `↻ ${daysSummary(b.weekdays)}`, whose].filter(Boolean).join(' · ')}
+            {meta.filter(Boolean).join(' · ')}
           </span>
         </span>
       </Tag>

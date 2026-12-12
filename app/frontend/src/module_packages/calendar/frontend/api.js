@@ -1,7 +1,7 @@
 // Calendar's API client — built on the shared request/get/post/patch/del
 // helpers exported from the core lib/api.js, not a reimplementation of
 // fetch/credentials/header logic per module.
-import { get, post, patch, del } from '../../../lib/api'
+import { get, post, patch, put, del } from '../../../lib/api'
 
 export const calendar = {
   // scope: 'mine' (default) | 'family' | 'all'. Every record carries `scope` and `owner`.
@@ -16,4 +16,7 @@ export const calendar = {
   addBlock:    (body)       => post('/calendar/blocks', body),
   updateBlock: (id, body)   => patch(`/calendar/blocks/${id}`, body),
   removeBlock: (id)         => del(`/calendar/blocks/${id}`),
+  // One day's change on a block: { date, windows: [[from, to]] } ([] = off that day).
+  setBlockException:    (id, body) => put(`/calendar/blocks/${id}/exceptions`, body),
+  removeBlockException: (id, date) => del(`/calendar/blocks/${id}/exceptions/${date}`),
 }

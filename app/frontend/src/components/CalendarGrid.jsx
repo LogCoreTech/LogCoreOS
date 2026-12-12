@@ -156,7 +156,7 @@ function assignLanes(events, rowStart, rowEnd) {
   })
 }
 
-function WeekRow({ dates, events, visibleTasks, year, month, selectedDay, onSelectDay, onEditEvent, onEditTask, holidayMap }) {
+function WeekRow({ dates, events, visibleTasks, year, month, selectedDay, onSelectDay, onEditEvent, onEditTask, holidayMap, dayMarks }) {
   const rowStart     = dates[0]
   const rowEnd       = dates[6]
   const today        = todayStr()
@@ -256,9 +256,9 @@ function WeekRow({ dates, events, visibleTasks, year, month, selectedDay, onSele
                   : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-800/50'
               } ${!isCurrentMonth ? 'opacity-40' : ''}`}
             >
-              {/* Day number */}
-              <div className="px-1 pt-1 shrink-0" style={{ height: DAY_NUM_H }}>
-                <span className={`text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full ${
+              {/* Day number (+ the day's time-block dots, when the page passes dayMarks) */}
+              <div className="px-1 pt-1 shrink-0 flex items-start justify-between gap-0.5" style={{ height: DAY_NUM_H }}>
+                <span className={`text-xs font-semibold w-6 h-6 shrink-0 flex items-center justify-center rounded-full ${
                   isToday
                     ? 'bg-orange-500 text-on-accent'
                     : isSelected
@@ -267,6 +267,7 @@ function WeekRow({ dates, events, visibleTasks, year, month, selectedDay, onSele
                 }`}>
                   {dayNum}
                 </span>
+                {dayMarks && <DayMarks marks={dayMarks(ds)} />}
               </div>
 
               {/* Spacer — only as tall as lanes that touch this specific day */}
@@ -315,6 +316,20 @@ function WeekRow({ dates, events, visibleTasks, year, month, selectedDay, onSele
   )
 }
 
+// Small coloured dots for a day's time blocks (Calendar passes dayMarks).
+// Up to three, then a "+"; the title is in the tooltip and the day list below.
+function DayMarks({ marks }) {
+  if (!marks?.length) return null
+  return (
+    <span className="flex items-center gap-0.5 pt-2 pr-0.5 min-w-0" title={marks.map(m => m.label).join(', ')}>
+      {marks.slice(0, 3).map(m => (
+        <span key={m.key} className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: m.color }} aria-hidden="true" />
+      ))}
+      {marks.length > 3 && <span className="text-[9px] leading-none text-charcoal-400">+</span>}
+    </span>
+  )
+}
+
 export default function CalendarGrid({
   tasks,
   visibleTasks,
@@ -331,6 +346,9 @@ export default function CalendarGrid({
   // Optional: (day) => node. Replaces the built-in day panel under the grid
   // (Calendar's month view shows the same agenda rows as its list view).
   renderDetail,
+  // Optional: (day) => [{ key, color, label }]: dots beside the day number
+  // (Calendar's time blocks, 2026-12-12).
+  dayMarks,
 }) {
   const weekRows   = getWeekRows(year, month)
   const holidayMap = buildHolidayMap(year)
@@ -369,6 +387,7 @@ export default function CalendarGrid({
             onEditEvent={onEditEvent}
             onEditTask={onEditTask}
             holidayMap={holidayMap}
+            dayMarks={dayMarks}
           />
         ))}
       </div>

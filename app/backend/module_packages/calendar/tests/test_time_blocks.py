@@ -78,20 +78,23 @@ def test_the_request_shape_is_checked_at_the_door(brain, bad):
         _add(DAD, **bad)
 
 
-def test_a_block_must_end_after_it_starts_and_use_real_weekdays(brain):
+def test_a_block_needs_two_different_times_and_real_weekdays(brain):
     with pytest.raises(HTTPException) as exc:
-        _add(DAD, start_time="19:00", end_time="07:00")
+        _add(DAD, start_time="07:00", end_time="07:00")
     assert _status(exc) == 400
     with pytest.raises(HTTPException) as exc:
         _add(DAD, weekdays=[7])
+    assert _status(exc) == 400
+    with pytest.raises(HTTPException) as exc:
+        _add(DAD, starts_on="2026-12-20", ends_on="2026-12-01")
     assert _status(exc) == 400
 
 
 def test_an_update_is_checked_against_the_whole_block(brain):
     block = _add(DAD)
     with pytest.raises(HTTPException) as exc:
-        calendar.update_block(block["id"], calendar.BlockUpdate(start_time="20:00"), DAD)
-    assert _status(exc) == 400
+        calendar.update_block(block["id"], calendar.BlockUpdate(start_time="19:00"), DAD)
+    assert _status(exc) == 400  # 19:00-19:00
     changed = calendar.update_block(
         block["id"], calendar.BlockUpdate(end_time="17:00", weekdays=[5], kind="focus"), DAD
     )
@@ -265,7 +268,8 @@ def test_the_tool_is_offered_over_mcp_as_a_calendar_read_tool(brain):
     listed = mcp_service.handle_message(
         {"jsonrpc": "2.0", "id": 0, "method": "tools/list"}, key_user
     )
-    assert {t["name"] for t in listed["result"]["tools"]} == {"list_time_blocks"}
+    # A read grant offers only the two read tools, never the writes.
+    assert {t["name"] for t in listed["result"]["tools"]} == {"list_time_blocks", "list_events"}
 
     _add({"name": "Owner", "role": "admin", "feature_role": "member"})
     reply = mcp_service.handle_message(

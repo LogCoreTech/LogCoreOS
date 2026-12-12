@@ -940,14 +940,39 @@ Delete a calendar event.
 A time block is a repeating weekly stretch of one person's time, like Google or Apple Calendar's working hours and focus
 time. Mine or Family with the same rules as events (owner = the person whose time it is; a Parent may change a family
 block; only the owner makes it private again). Weekdays are `0` = Monday … `6` = Sunday; times are `HH:MM` in the
-owner's own timezone and a block ends after it starts on the same day. Code: `module_packages/calendar/backend/time_blocks.py`.
+owner's own timezone. Kinds: `available` (when the person may be reached), `work`, `focus`, `house`, `family`.
+Code: `module_packages/calendar/backend/time_blocks.py`.
 
+- An `end_time` earlier than `start_time` runs past midnight (it belongs to the day it starts; equal times are refused).
+- `starts_on` / `ends_on` (optional `YYYY-MM-DD`) limit the weeks it repeats in.
+- `exceptions`: one change per date, `{"date", "windows": [["HH:MM","HH:MM"], ...], "note"?}`; `windows: []` = off that
+  day; otherwise those hours replace the usual ones that day (also on a day it doesn't normally run).
+
+Routes:
 - `GET /calendar/blocks?scope=mine|family|all` — blocks this person can see, each with `scope` and `owner`.
-- `POST /calendar/blocks` — body `{"title": "Available", "kind": "available"|"focus"|"family", "start_time": "07:00", "end_time": "19:00", "weekdays": [0,1,2,3,4], "scope": "private"|"family"}` → 201 with the block.
-- `PATCH /calendar/blocks/{id}` — any of those fields; the whole block is checked after the change (400 if it would end before it starts). `scope` shares it or takes it back.
+- `POST /calendar/blocks` — body `{"title", "kind", "start_time", "end_time", "weekdays", "starts_on"?, "ends_on"?, "scope"?, "person"?}` → 201. `person` (a Parent only, an existing account) puts the block on that person's calendar; it is then Family.
+- `PATCH /calendar/blocks/{id}` — any of those fields except `person`; the whole block is checked after the change. `scope` shares it or takes it back.
 - `DELETE /calendar/blocks/{id}` — 204; the block goes to Trash (record type `time_block`).
+- `PUT /calendar/blocks/{id}/exceptions` — body `{"date", "windows", "note"?}`: add or replace that day's change. Returns the block.
+- `DELETE /calendar/blocks/{id}/exceptions/{date}` — that day goes back to the usual hours. Returns the block.
 
-AI / MCP: the read-only agent tool **`list_time_blocks`** `{start_date, end_date?, person?}` returns `{person, timezone, blocks: [...], days: [{date, weekday, blocks: [{block_id, title, kind, start_time, end_time}]}]}` for at most 62 days (default 7). Every day in the range is listed, so an empty `blocks` list means nothing is set. Another person's blocks are returned only when they are Family. Over MCP it sits in the Calendar group (grant Calendar → read).
+Events also take an optional `kind` (`work` | `house` | `family`) on create and update.
+
+AI / MCP tools (Calendar group; reads need Calendar → read, writes Calendar → write, and in the in-app chat writes wait
+for approval). Every write goes through the routes above, so the same rules apply; a refusal is `{"error": "..."}`.
+- **`list_time_blocks`** `{start_date, end_date?, person?}` → `{person, timezone, blocks, days: [{date, weekday, blocks:
+  [{block_id, title, kind, start_time, end_time, ends_next_day, exception, note?}]}]}`, at most 62 days (default 7). One-day
+  changes are applied (`exception: true`); a day off has no entry for that block; an empty list = nothing set. Another
+  person's blocks only when they are Family.
+- **`list_events`** `{start_date, end_date?}` → `{events: [{id, title, date, start_time, end_time, all_day, kind, scope,
+  owner}]}`, one entry per day an event covers, the person's own and the family's events.
+- **`add_event`** `{title, date, start_time?, end_time?, kind?, note?, scope?}` → `{id, event}`; kind sets the colour
+  (work blue, house green, family orange).
+- **`create_time_block`**, **`update_time_block`** `{block_id, ...}`, **`delete_time_block`** `{block_id}`; weekdays as
+  names (`"Monday"`, `"Mon"`) or numbers.
+- **`set_available_exception`** `{date, windows, note?}` — one date's Available hours for the key's person across all
+  their Available blocks (the windows on the first, the others off that day); `windows: []` = not available that day.
+  **`clear_available_exception`** `{date}` undoes it.
 
 ---
 
