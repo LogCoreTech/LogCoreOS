@@ -8,11 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-12
+
 ### Added
 
 - **Time blocks on the calendar.** Set the repeating parts of someone's week, like "Available, Mon–Fri 7 AM–7 PM", "Focus" or "Family" time: Calendar → New → Time block (a title, the kind, the hours and the days). They show as tinted rows in the day list, follow the Mine / Family / All view, and can be shared with the family like events. The ⋯ menu lists them and can hide them. Deleted blocks go to Trash. **For AI and MCP users:** a new read-only tool, `list_time_blocks`, returns a person's blocks day by day for a date range (in the Calendar group of MCP access), so an assistant can tell when someone is available.
 
-### Removed — family rework (in progress on the `family-rework` branch)
+### Removed — family rework
 
 - **Contacts' business parts**: company contacts with locations and hours, career history, custom fields, CSV import/export, and the interactions log with follow-up reminders (plus the Goals "Contacts: Number Field" metric and the Custom Fields dashboard block). Nothing is thrown away: on update, each logged interaction becomes a dated note on that person's profile page and each open follow-up becomes a task. **For API users:** `/contacts/fields`, `/contacts/import/csv*`, `/contacts/export/csv` and `/contacts/{id}/interactions*` are gone; the AI tool `log_interaction` became `person_note_add`.
 - **Demo mode** (`DEMO_MODE`, the one-click demo login, the nightly demo reset script). The "Example:" starter items every new account gets are unchanged.
@@ -21,7 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Custom feature roles.** Every account now has one of three family roles: **Parent** (everything), **Kid** (everything except money, contacts, homes and smart-home control) or **Guest** (only the home screen, tasks, calendar and family items), and an admin can switch single modules on or off for one account on top of that. **Nobody's access changes on update:** each account keeps exactly what it could use before, saved as per-account switches, and an account on a custom role moves to the closest of the three. One thing does stop working: an item that was shared with a custom role (rather than with a person or the household) is no longer shared with those people; share it with them again.
 - **Infisical secrets integration.** Secrets live in `docker/.env`. **If your instance pulled its secrets from Infisical, copy them into `docker/.env` before updating** (`SECRET_KEY` first, or everyone is signed out and 2FA secrets become unreadable).
 
-### Changed — Mine or Family, and the Family page (family rework, in progress)
+### Changed — Mine or Family, and the Family page (family rework)
 
 - **Every task and calendar event is now either Mine or Family.** A switch on the add/edit form decides: *Mine* is seen only by you, *Family* by everyone. Sharing something later, or taking it back, is the same switch.
 - **Family tasks can be assigned to someone.** They show up in that person's own Tasks and Calendar with a 🏠 mark, and that person can tick them off.
@@ -36,11 +38,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Notes are Mine or Family too.** In a note's (or a folder's) menu: "Share with family" or "Make it mine only". Sharing with one particular person is gone. When you update, a note that was shared with everyone becomes a Family note; a note that was shared with only some people becomes private again (so nobody new sees it), and you and they get a notice listing which notes.
 - For integrations: the `/api/v1/shared/...` routes are gone. Use `/api/v1/tasks` and `/api/v1/calendar/events` with `scope` (see `docs/API.md`).
 
-### Added — a real database under the hood (family rework, in progress)
+### Added — a real database under the hood (family rework)
 
 - **Before updating:** take a backup as usual (`docker/backup.sh`). On the first start the app also packs your whole Brain into `brain/_backups/pre-database-<date>.tar.gz` before copying anything into the database, and writes what it copied to `brain/_system/db_import_log.json`. Your old files are left exactly where they were. Going back to an older version after this means restoring that archive (or your backup), because changes made after the update live in the database.
 
-- **PostgreSQL now runs beside the app** (a second small container, set up for you). Nothing uses it for your data yet on this branch; modules move onto it stage by stage. It has no password to manage and no network port: only the app container can reach it.
+- **PostgreSQL now runs beside the app** (a second small container, set up for you). Your records live there now (see the entries below); writing (notes, journal, library pages) stays markdown files. It has no password to manage and no network port: only the app container can reach it.
 - **Backups include the database**: `docker/backup.sh` adds a database dump to the same archive as your Brain files, and its header shows the restore command.
 - The health check now reports a problem when the database is down, so a bad update rolls itself back.
 - **Accounts, sign-outs and admin settings now live in the database.** On the first start after updating, your existing accounts are copied over automatically (the old file is left in place, untouched).

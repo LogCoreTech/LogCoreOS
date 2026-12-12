@@ -207,6 +207,22 @@
   },
   "whats_new": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-12",
+      "highlights": [
+        "LogCore is now a home and family app. If you used the old Business side, download your data first: Settings → Account → Export (nothing is deleted; old Business and Team files stay on your server, just no longer shown).",
+        "Everything is either Mine or Family: tasks, calendar events, goals, notes and contacts each have one switch. Family tasks can be assigned to someone, and Parents can change any family item.",
+        "Three family roles: Parent, Kid and Guest. Nobody's access changes on update; an admin can still switch single modules on or off per person.",
+        "A Today screen is the new home page: what's overdue and due today, the family's week, upcoming birthdays and anniversaries, and the money you can see.",
+        "A new look: warm paper and navy ink, six areas along the bottom of a phone or down the side of a computer, and every module redesigned around what you do most.",
+        "One calendar with a Mine / Family / All view, as a week strip over a day-by-day list or a month grid.",
+        "Time blocks: set the repeating parts of someone's week, like \"Available, Mon–Fri 7 AM–7 PM\" or Focus time (Calendar → New → Time block). AI apps connected over MCP can read them with the new list_time_blocks tool.",
+        "People: birthday and anniversary reminders, \"who they are to the family\", and a profile page for each person that the AI can read.",
+        "Money for a family: the family book is for Parents, everyone else's books are their own, and a Parent can run a book for a Kid.",
+        "Homes keeps appliances with their warranties (a reminder a month before one ends) and projects with a budget. Your records now live in a real database beside the app, and backups include it."
+      ]
+    },
+    {
       "version": "0.8.0",
       "date": "2026-09-17",
       "highlights": [
