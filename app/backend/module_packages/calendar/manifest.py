@@ -71,16 +71,17 @@ MODULE = ModuleManifest(
     display_name="Calendar",
     description="A month view of your world: events you create plus any tasks that have a due date, all on one grid.",
     icon="📅",  # matches constants.js's existing nav icon
-    version="1.0.0",
+    version="1.1.0",  # 1.1.0 (2026-12-12): time blocks
     router_prefix="/api/v1/calendar",
     router_tags=["calendar"],
     get_router=_get_router,
     on_new_user=_on_new_user,
     owned_brain_paths=["Calendar"],
-    owned_agent_tools=[],  # no AI chat tools exist for calendar today — not adding new ones as part of converting what's already there
-    read_only_agent_tools=[],
+    # Time blocks (2026-12-12): read-only, so it is grantable over MCP.
+    owned_agent_tools=["list_time_blocks"],
+    read_only_agent_tools=["list_time_blocks"],
     owned_block_types=["upcoming_events", "single_event"],
-    owned_trash_types=["event"],
+    owned_trash_types=["event", "time_block"],
     owned_search_providers=[
         SearchProviderSpec(key="events", label="Calendar", resolve=_search_calendar),
     ],
@@ -104,6 +105,8 @@ MODULE = ModuleManifest(
             "Switch the view with the small Mine / Family / All switch: Mine (your own events and tasks, plus family tasks that are yours to do), Family (everything the family shares) or All. It remembers your choice.",
             "The ⋯ menu chooses which task priorities show (High, Medium, Low), and has Trash and this guide.",
             "A new event or task starts on the side you're looking at; pick Mine or Family in the editor to change it.",
+            'Time blocks are the repeating parts of someone\'s week, like "Available, Mon–Fri 7 AM–7 PM" or "Focus": New → Time block, then a title, the kind (Available, Focus or Family), the hours and the days. They show as tinted rows in the day list. Share one with the family so everyone sees those hours.',
+            "The ⋯ menu lists your time blocks (tap one to change or delete it) and can hide them from the day list.",
         ],
         "tips": [],
         "modules": ["calendar"],

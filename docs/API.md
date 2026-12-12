@@ -936,6 +936,19 @@ Update a calendar event. Only send fields to change.
 ### `DELETE /calendar/events/{event_id}`
 Delete a calendar event.
 
+### Time blocks (2026-12-12)
+A time block is a repeating weekly stretch of one person's time, like Google or Apple Calendar's working hours and focus
+time. Mine or Family with the same rules as events (owner = the person whose time it is; a Parent may change a family
+block; only the owner makes it private again). Weekdays are `0` = Monday … `6` = Sunday; times are `HH:MM` in the
+owner's own timezone and a block ends after it starts on the same day. Code: `module_packages/calendar/backend/time_blocks.py`.
+
+- `GET /calendar/blocks?scope=mine|family|all` — blocks this person can see, each with `scope` and `owner`.
+- `POST /calendar/blocks` — body `{"title": "Available", "kind": "available"|"focus"|"family", "start_time": "07:00", "end_time": "19:00", "weekdays": [0,1,2,3,4], "scope": "private"|"family"}` → 201 with the block.
+- `PATCH /calendar/blocks/{id}` — any of those fields; the whole block is checked after the change (400 if it would end before it starts). `scope` shares it or takes it back.
+- `DELETE /calendar/blocks/{id}` — 204; the block goes to Trash (record type `time_block`).
+
+AI / MCP: the read-only agent tool **`list_time_blocks`** `{start_date, end_date?, person?}` returns `{person, timezone, blocks: [...], days: [{date, weekday, blocks: [{block_id, title, kind, start_time, end_time}]}]}` for at most 62 days (default 7). Every day in the range is listed, so an empty `blocks` list means nothing is set. Another person's blocks are returned only when they are Family. Over MCP it sits in the Calendar group (grant Calendar → read).
+
 ---
 
 ## Suggestions

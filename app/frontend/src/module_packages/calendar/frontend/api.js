@@ -11,4 +11,9 @@ export const calendar = {
   getEvent:    (id)         => get(`/calendar/events/${id}`),
   updateEvent: (id, body)   => patch(`/calendar/events/${id}`, body),
   removeEvent: (id)         => del(`/calendar/events/${id}`),
+  // Time blocks: repeating weekly stretches of a person's time (2026-12-12).
+  blocks:      (scope = 'mine') => get(`/calendar/blocks?scope=${scope}`),
+  addBlock:    (body)       => post('/calendar/blocks', body),
+  updateBlock: (id, body)   => patch(`/calendar/blocks/${id}`, body),
+  removeBlock: (id)         => del(`/calendar/blocks/${id}`),
 }

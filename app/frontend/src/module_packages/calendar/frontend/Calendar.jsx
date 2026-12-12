@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleHelp, ListTodo, MoreHorizontal, Plus, Rows3, Trash2,
+  CalendarClock, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, CircleHelp, ListTodo, MoreHorizontal, Plus, Rows3, Trash2,
 } from 'lucide-react'
 import { calendar as calendarApi } from './api'
+import TimeBlockModal from './TimeBlockModal'
+import { blocksOn, daysSummary, hoursSummary, kindColor, kindOf } from './timeBlocks'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
 import { FAMILY, PRIVATE, canCompleteItem, canEditItem, isFamily, isGuest } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
@@ -37,6 +39,7 @@ const VIEWS = [
 ]
 const VIEW_KEY = 'lc_calendar_view'
 const LAYOUT_KEY = 'lc_calendar_layout' // 'agenda' | 'month'
+const BLOCKS_KEY = 'lc_calendar_blocks' // 'off' hides time blocks from the day list
 
 function saved(key) {
   try { return localStorage.getItem(key) } catch { return null }
@@ -70,10 +73,15 @@ function dayHeading(ds, today) {
 
 // Everything on one day, in order: all-day things first, then by time.
 // Today also carries the open tasks whose day has passed (marked overdue).
-function itemsOn(ds, events, tasks, todayIso) {
+// Time blocks (repeating stretches like "Available 7–19") sit at their start
+// time; the week strip leaves them out so its dots still mean "something planned".
+function itemsOn(ds, events, tasks, todayIso, blocks = []) {
   const out = []
   const holiday = holidayOn(ds)
   if (holiday) out.push({ kind: 'holiday', key: `h-${ds}`, title: holiday, at: null })
+  for (const b of blocksOn(ds, blocks)) {
+    out.push({ kind: 'block', key: `b-${b.id}-${ds}`, item: b, at: b.start_time })
+  }
   for (const ev of events) {
     const last = ev.end_date || ev.start_date
     if (ev.start_date > ds || last < ds) continue
@@ -105,6 +113,9 @@ export default function Calendar() {
   const [layout, setLayoutState] = useState(() => (saved(LAYOUT_KEY) === 'month' ? 'month' : 'agenda'))
   const [tasks, setTasks]   = useState([])
   const [events, setEvents] = useState([])
+  const [blocks, setBlocks] = useState([])
+  const [showBlocks, setShowBlocksState] = useState(() => saved(BLOCKS_KEY) !== 'off')
+  const [blockModal, setBlockModal] = useState(null) // null | { block } (block null = new)
   const [shownPriorities, setShownPriorities] = useState(PRIORITIES)
   const [showModal, setShowModal]       = useState(false)
   const [editTask, setEditTask]         = useState(null)
@@ -123,6 +134,10 @@ export default function Calendar() {
   function setView(next) {
     setViewState(next)
     remember(VIEW_KEY, next)
+  }
+  function setShowBlocks(next) {
+    setShowBlocksState(next)
+    remember(BLOCKS_KEY, next ? 'on' : 'off')
   }
   function setLayout(next) {
     setLayoutState(next)
@@ -168,12 +183,14 @@ export default function Calendar() {
     // One call each: my own records and the family's come back together,
     // every one marked with its `scope` and `owner`.
     const which = poolModuleVisible ? 'all' : 'mine'
-    const [t, e] = await Promise.allSettled([
+    const [t, e, b] = await Promise.allSettled([
       calendarApi.tasks(which),
       calendarApi.events(which),
+      calendarApi.blocks(which),
     ])
     if (t.status === 'fulfilled') setTasks(t.value)
     if (e.status === 'fulfilled') setEvents(e.value)
+    if (b.status === 'fulfilled') setBlocks(b.value)
     setLoading(false)
   }
 
@@ -223,6 +240,9 @@ export default function Calendar() {
   const allCalendarTasks = tasks.filter(t => t.status !== 'done').filter(showTask).map(mark)
   const visibleTasks = allCalendarTasks.filter(t => shownPriorities.includes(t.priority))
   const allEvents = events.filter(showEvent).map(mark)
+  // Blocks follow the same Mine / Family / All view as events.
+  const viewBlocks = blocks.filter(showEvent)
+  const dayBlocks = showBlocks ? viewBlocks : []
 
   // New items start on the side being looked at; a Guest only reads the family side.
   const newScope = view === 'family' ? FAMILY : PRIVATE
@@ -230,6 +250,12 @@ export default function Calendar() {
 
   function newEvent() { setShowNew(false); setEditEvent(null); setShowEventModal(true) }
   function newTask() { setShowNew(false); setEditTask(null); setShowModal(true) }
+  function newBlock() { setShowNew(false); setShowMore(false); setBlockModal({ block: null }) }
+  function openBlock(b) {
+    if (!canEditItem(user, b)) return
+    setShowMore(false)
+    setBlockModal({ block: b })
+  }
   function openEvent(ev) {
     if (!canEditItem(user, ev)) return
     setEditEvent(ev)
@@ -250,7 +276,7 @@ export default function Calendar() {
   const titleDate = layout === 'month' ? { m: month, y: year } : { m: sel.getMonth(), y: sel.getFullYear() }
   const filtersOn = shownPriorities.length < PRIORITIES.length
 
-  const rowHandlers = { user, readOnly, now, todayIso, onOpenEvent: openEvent, onOpenTask: openTask, onFinishTask: finishTask }
+  const rowHandlers = { user, readOnly, now, todayIso, onOpenEvent: openEvent, onOpenTask: openTask, onFinishTask: finishTask, onOpenBlock: openBlock }
 
   return (
     <div className={`w-full mx-auto space-y-4 ${layout === 'month' ? 'max-w-4xl' : 'max-w-3xl'}`}>
@@ -351,6 +377,7 @@ export default function Calendar() {
               selected={selected}
               events={allEvents}
               tasks={visibleTasks}
+              blocks={dayBlocks}
               onAdd={readOnly ? null : () => setShowNew(true)}
               {...rowHandlers}
             />
@@ -373,7 +400,7 @@ export default function Calendar() {
             onAddEvent={newEvent}
             renderDetail={ds => (
               <div className="px-4 md:px-0 mt-4">
-                <DayBlock ds={ds} items={itemsOn(ds, allEvents, visibleTasks, todayIso)} alwaysShow onAdd={readOnly ? null : () => setShowNew(true)} {...rowHandlers} />
+                <DayBlock ds={ds} items={itemsOn(ds, allEvents, visibleTasks, todayIso, dayBlocks)} alwaysShow onAdd={readOnly ? null : () => setShowNew(true)} {...rowHandlers} />
               </div>
             )}
           />
@@ -386,6 +413,7 @@ export default function Calendar() {
           <p className="section-label px-3 pb-1">New</p>
           <SheetRow icon={<CalendarPlus className="w-5 h-5" strokeWidth={1.75} />} label="Event" hint="Something happening at a time or on a day" onClick={newEvent} />
           <SheetRow icon={<ListTodo className="w-5 h-5" strokeWidth={1.75} />} label="Task" hint="Something to do, with a due date" onClick={newTask} />
+          <SheetRow icon={<CalendarClock className="w-5 h-5" strokeWidth={1.75} />} label="Time block" hint="Hours that repeat each week, like Available or Focus" onClick={newBlock} />
         </div>
       </Sheet>
 
@@ -402,6 +430,26 @@ export default function Calendar() {
               onClick={() => togglePriority(p)}
             />
           ))}
+          <div className="my-2 border-t border-charcoal-200 dark:border-charcoal-800" />
+          <p className="section-label px-3 pb-1">Time blocks</p>
+          <SheetRow
+            icon={<span className="w-5 inline-flex justify-center">{showBlocks && <Check className="w-4 h-4" strokeWidth={2} />}</span>}
+            label="Show in the day list"
+            active={showBlocks}
+            onClick={() => setShowBlocks(!showBlocks)}
+          />
+          {viewBlocks.map(b => (
+            <SheetRow
+              key={b.id}
+              icon={<span className="w-5 inline-flex justify-center"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: kindColor(b) }} /></span>}
+              label={`${b.title}${b.scope === 'family' ? ' 🏠' : ''}`}
+              hint={`${daysSummary(b.weekdays)} · ${hoursSummary(b)}${b.owner && b.owner !== user?.name ? ` · ${b.owner}` : ''}`}
+              onClick={canEditItem(user, b) ? () => openBlock(b) : undefined}
+            />
+          ))}
+          {!readOnly && (
+            <SheetRow icon={<Plus className="w-4 h-4" strokeWidth={1.75} />} label="New time block" onClick={newBlock} />
+          )}
           <div className="my-2 border-t border-charcoal-200 dark:border-charcoal-800" />
           <SheetRow
             icon={layout === 'month' ? <Rows3 className="w-4 h-4" strokeWidth={1.75} /> : <CalendarDays className="w-4 h-4" strokeWidth={1.75} />}
@@ -422,6 +470,14 @@ export default function Calendar() {
           onDelete={() => { setShowModal(false); setEditTask(null); load() }}
         />
       )}
+      {blockModal && (
+        <TimeBlockModal
+          block={blockModal.block}
+          defaultScope={newScope}
+          onClose={() => setBlockModal(null)}
+          onSave={() => { setBlockModal(null); load() }}
+        />
+      )}
       {showEventModal && (
         <EventModal
           event={editEvent}
@@ -435,8 +491,8 @@ export default function Calendar() {
   )
 }
 
-function Agenda({ days, selected, events, tasks, onAdd, ...rest }) {
-  const blocks = days.map(ds => ({ ds, items: itemsOn(ds, events, tasks, rest.todayIso) }))
+function Agenda({ days, selected, events, tasks, blocks: timeBlocks, onAdd, ...rest }) {
+  const blocks = days.map(ds => ({ ds, items: itemsOn(ds, events, tasks, rest.todayIso, timeBlocks) }))
   const anything = blocks.some(b => b.items.length > 0)
   if (!anything) {
     return (
@@ -522,7 +578,7 @@ function TimeCell({ start, end, allDay, late }) {
   )
 }
 
-function AgendaRow({ entry, first, nowBefore, user, readOnly, onOpenEvent, onOpenTask, onFinishTask, todayIso }) {
+function AgendaRow({ entry, first, nowBefore, user, readOnly, onOpenEvent, onOpenTask, onFinishTask, onOpenBlock, todayIso }) {
   const divider = first ? '' : 'border-t border-charcoal-200 dark:border-charcoal-800'
   const base = 'w-full flex items-start gap-3 px-4 py-3 min-h-[56px] text-left'
   const home = <span aria-label="Family" title="Family"> 🏠</span>
@@ -535,6 +591,31 @@ function AgendaRow({ entry, first, nowBefore, user, readOnly, onOpenEvent, onOpe
         <span className="w-1 self-stretch rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
         <span className="flex-1 min-w-0 text-[15px] break-words">🎉 {entry.title}</span>
       </div>
+    )
+  } else if (entry.kind === 'block') {
+    // A time block: a tinted band in its kind's colour, the way Google and
+    // Apple Calendar shade working hours and focus time behind the day.
+    const b = entry.item
+    const color = kindColor(b)
+    const editable = canEditItem(user, b)
+    const Tag = editable ? 'button' : 'div'
+    const whose = b.owner && b.owner !== user?.name ? b.owner : ''
+    body = (
+      <Tag
+        type={editable ? 'button' : undefined}
+        onClick={editable ? () => onOpenBlock(b) : undefined}
+        className={`${base} ${editable ? 'hover:brightness-95 dark:hover:brightness-110 transition' : ''}`}
+        style={{ backgroundColor: `${color}14` }}
+      >
+        <TimeCell start={b.start_time} end={b.end_time} />
+        <span className="w-1 self-stretch rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[15px] break-words">{b.title}{isFamily(b) && home}</span>
+          <span className="block text-[13px] text-charcoal-500 dark:text-charcoal-400 break-words mt-0.5">
+            {[kindOf(b).label !== b.title && kindOf(b).label, `↻ ${daysSummary(b.weekdays)}`, whose].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+      </Tag>
     )
   } else if (entry.kind === 'event') {
     const ev = entry.item

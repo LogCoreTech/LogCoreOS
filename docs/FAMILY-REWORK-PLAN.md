@@ -188,3 +188,18 @@ Private-layer modules can move onto the store layer too (a layer schema hook).
 - "Family" means everyone with an account except Guests; Guests see only what a Parent turns on for them.
 - Chat archives stay markdown files; only the session list moves to the database.
 - Interactions history is exported to each person's profile notes before the CRM tables are dropped (keep-all-data).
+
+## Maintainer's answers after go-live (Review, 2026-12-03)
+
+- **Mine / Family screens** (stage 3 switch on every task and event, Family page): "Good, keep going."
+- **Today as the home page** (stage 8): "Good", kept as built.
+- **Notes shared with only some people** (stage 4b import rule): "Private + notice (as built)", **with a new requirement**
+  in his note: "I still want the share to work with individuals as well."
+  - **Requirement:** sharing with chosen people must keep working. Beside Mine and Family, the writer can share an item
+    with one or more chosen accounts (example: a gift-ideas note shared with one parent, hidden from the kids). This
+    reverses part of "One sharing model" above, where per-person share entries were removed.
+  - Rules carried over from the import: never widen who sees an item without the writer doing it; a narrowed share
+    tells the people who lose access; Guests only see what a Parent turns on.
+  - To settle with the maintainer before building: which kinds get it (notes at least; tasks, events, contacts?),
+    whether the chosen person must accept (the old accept step was removed), and whether Parents see a Kid's
+    chosen-people shares. Tracked in `docs/TASKS.md` under the family rework.

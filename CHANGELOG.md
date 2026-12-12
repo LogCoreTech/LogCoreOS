@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Time blocks on the calendar.** Set the repeating parts of someone's week, like "Available, Mon–Fri 7 AM–7 PM", "Focus" or "Family" time: Calendar → New → Time block (a title, the kind, the hours and the days). They show as tinted rows in the day list, follow the Mine / Family / All view, and can be shared with the family like events. The ⋯ menu lists them and can hide them. Deleted blocks go to Trash. **For AI and MCP users:** a new read-only tool, `list_time_blocks`, returns a person's blocks day by day for a date range (in the Calendar group of MCP access), so an assistant can tell when someone is available.
+
 ### Removed — family rework (in progress on the `family-rework` branch)
 
 - **Contacts' business parts**: company contacts with locations and hours, career history, custom fields, CSV import/export, and the interactions log with follow-up reminders (plus the Goals "Contacts: Number Field" metric and the Custom Fields dashboard block). Nothing is thrown away: on update, each logged interaction becomes a dated note on that person's profile page and each open follow-up becomes a task. **For API users:** `/contacts/fields`, `/contacts/import/csv*`, `/contacts/export/csv` and `/contacts/{id}/interactions*` are gone; the AI tool `log_interaction` became `person_note_add`.
