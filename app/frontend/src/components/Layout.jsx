@@ -130,7 +130,7 @@ export default function Layout() {
     {searchOpen && <GlobalSearch onClose={() => setSearchOpen(false)} />}
 
     {/* Outside every overflow:hidden container on purpose (iOS fixed-position clipping). */}
-    <TabBar areas={areas} currentId={area?.id} />
+    <TabBar canUse={canUse} onMore={() => setMenu('pages')} />
 
     <AvatarMenu open={menu === 'avatar'} onClose={close} other={other} />
     <NewMenu open={menu === 'new'} onClose={close} canUse={canUse} />

@@ -1,5 +1,16 @@
 import { useNavigate } from 'react-router-dom'
-import { AREA_ICONS } from './icons'
+import { useLocation } from 'react-router-dom'
+import { Ellipsis } from 'lucide-react'
+import { AREA_ICONS, MODULE_ICONS } from './icons'
+
+// Phone tabs (2026-12-23, owner: mostly Altair via MCP; by hand only notes, journal, tasks):
+// Today, Notes, Journal, Tasks and a More tab that opens the full page list.
+const TABS = [
+  { id: 'today', label: 'Today', to: '/', icon: AREA_ICONS.today },
+  { id: 'notes', label: 'Notes', to: '/notes', icon: MODULE_ICONS.notes, module: 'notes' },
+  { id: 'journal', label: 'Journal', to: '/journal', icon: MODULE_ICONS.journal, module: 'journal' },
+  { id: 'tasks', label: 'Tasks', to: '/tasks', icon: MODULE_ICONS.tasks, module: 'tasks' },
+]
 
 // Phones (< 900 px): the areas, at most six, icon over a 12 px word, the
 // current one lit with a pill behind its icon. No More tab: the rest is in the
@@ -8,9 +19,11 @@ import { AREA_ICONS } from './icons'
 // Fixed AND rendered outside every overflow:hidden container (Layout puts it
 // last, outside the flex shell): Safari clips a fixed child to an
 // overflow:hidden ancestor in some cases (MEMORY.md gotcha on the bottom nav).
-export default function TabBar({ areas, currentId }) {
+export default function TabBar({ onMore, canUse = () => true }) {
   const navigate = useNavigate()
-  const shown = areas.slice(0, 6)
+  const { pathname } = useLocation()
+  const shown = TABS.filter(t => !t.module || canUse(t.module))
+  const currentId = shown.find(t => (t.to === '/' ? pathname === '/' : pathname === t.to || pathname.startsWith(`${t.to}/`)))?.id
   return (
     <nav
       aria-label="Main"
@@ -18,7 +31,7 @@ export default function TabBar({ areas, currentId }) {
     >
       <div className="flex">
         {shown.map(area => {
-          const Icon = AREA_ICONS[area.id]
+          const Icon = area.icon
           const on = area.id === currentId
           return (
             <button
@@ -37,6 +50,14 @@ export default function TabBar({ areas, currentId }) {
             </button>
           )
         })}
+        <button
+          type="button"
+          onClick={onMore}
+          className={`flex-1 min-w-0 flex flex-col items-center gap-1 pt-2 pb-1.5 text-xs ${currentId ? 'text-charcoal-500 dark:text-charcoal-400' : 'text-orange-600 dark:text-orange-400 font-semibold'}`}
+        >
+          <span className="flex items-center justify-center h-7 w-12 rounded-full"><Ellipsis className="w-[22px] h-[22px]" aria-hidden="true" /></span>
+          <span className="w-full text-center truncate px-0.5">More</span>
+        </button>
       </div>
     </nav>
   )

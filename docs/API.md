@@ -1648,3 +1648,16 @@ applies updates automatically vs. only queuing them for manual approval.
 
 ### `GET /health`
 Returns `{ "status": "ok" }`. No auth required. Used by Docker healthcheck.
+
+## Today screen — `/api/v1/daily` (2026-12-23)
+
+| Route | What |
+|---|---|
+| `GET /daily` | the whole screen: date, `days_to_baby`, `focus`, `chain` (streak, dots), `next3`, `areas`, `two_min` |
+| `GET /daily/chain`, `POST /daily/chain/check` / `uncheck` `{item, date?}` | the daily chain |
+| `GET/PUT /daily/focus` `{title, note}`, `POST /daily/focus/complete` | the Right now card |
+| `GET /daily/areas`, `POST /daily/areas/touch` `{area, note?, date?}` | the seven areas |
+| `GET/POST /daily/two-minute`, `DELETE /daily/two-minute/{id}` | the 2-minute list |
+| `GET/PUT /daily/settings` `{baby_due, clear_baby_due, chain_items, areas}` | settings |
+
+Every route has an MCP tool of the same meaning (`get_today`, `list_chain`, `check_off_chain`, …).

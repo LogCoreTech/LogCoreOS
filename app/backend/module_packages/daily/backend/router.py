@@ -1,4 +1,4 @@
-"""The Today screen's API (/api/v1/today). Same operations as the AI tools in
+"""The Today screen's API (/api/v1/daily). Same operations as the AI tools in
 agent_tools.py: one thin route per tool, all on the signed-in person's own data."""
 
 from datetime import date
@@ -6,10 +6,10 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from module_packages.today.backend import service
+from module_packages.daily.backend import service
 from routers.auth import require_module
 
-_require = require_module("today")
+_require = require_module("daily")
 router = APIRouter()
 
 

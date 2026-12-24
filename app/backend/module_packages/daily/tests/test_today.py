@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
 import pytest
 
-from module_packages.today.backend import service
-from module_packages.today.backend.agent_tools import READ_TOOLS, TOOL_SCHEMAS, execute
+from module_packages.daily.backend import service
+from module_packages.daily.backend.agent_tools import READ_TOOLS, TOOL_SCHEMAS, execute
 from services import auth_service, task_service
 
 T = date(2026, 12, 23)
@@ -210,7 +210,7 @@ def test_settings_chain_items_keep_history(user):
 
 
 def test_every_tool_has_a_schema_and_a_handler(user):
-    from module_packages.today.manifest import MODULE
+    from module_packages.daily.manifest import MODULE
 
     names = {t["name"] for t in TOOL_SCHEMAS}
     assert names == set(MODULE.owned_agent_tools)

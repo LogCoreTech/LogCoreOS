@@ -331,3 +331,9 @@ LogCoreOS/
 ## Update Rule
 
 Any time a new file or folder is added to this repo, add it here with a one-line description before the session ends.
+
+
+## Today screen (2026-12-23)
+
+- `app/backend/module_packages/daily/` — manifest, `backend/service.py` (chain/focus/areas/2-minute list in `user_kv`), `backend/agent_tools.py` (14 MCP tools), `backend/router.py` (`/api/v1/daily`), `tests/test_today.py`.
+- `app/frontend/src/module_packages/daily/` — manifest, `frontend/TodayHome.jsx` (the home at `/`), `frontend/api.js`. Phone tabs: `components/frame/TabBar.jsx`; old overview kept at `/overview`.

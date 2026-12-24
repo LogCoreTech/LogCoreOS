@@ -21,6 +21,7 @@ export default function PagesDrawer({ open, onClose, areas, other, onSearch }) {
     }))
     if (other.length) list.push({ label: 'Other', pages: other.map(m => ({ id: m.id, label: m.label, to: m.to, icon: m.icon })) })
     const yours = [
+      { id: 'overview', label: 'Overview (old Today)', to: '/overview' },
       { id: 'profile', label: 'Profile', to: '/profile' },
       { id: 'settings', label: 'Settings', to: '/settings' },
       { id: 'appearance', label: 'Appearance', to: '/settings/appearance' },

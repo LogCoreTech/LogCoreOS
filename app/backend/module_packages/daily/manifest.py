@@ -11,19 +11,19 @@ from module_registry import ModuleManifest
 
 
 def _get_router():
-    from module_packages.today.backend.router import router
+    from module_packages.daily.backend.router import router
 
     return router
 
 
 MODULE = ModuleManifest(
-    id="today",
+    id="daily",
     display_name="Today",
     description="One calm home screen: what to do right now, the daily chain, your next 3 tasks and the seven areas of life.",
     icon="☀️",
     version="1.0.0",
-    router_prefix="/api/v1/today",
-    router_tags=["today"],
+    router_prefix="/api/v1/daily",
+    router_tags=["daily"],
     get_router=_get_router,
     owned_brain_paths=[],
     owned_agent_tools=[
@@ -52,7 +52,7 @@ MODULE = ModuleManifest(
     ],
     uninstallable=True,
     help_section={
-        "id": "today",
+        "id": "daily",
         "icon": "☀️",
         "title": "Today",
         "blurb": "Your home screen: the one thing to do right now, a daily chain, your next 3 tasks and seven areas of life.",
@@ -64,6 +64,6 @@ MODULE = ModuleManifest(
             "The days-to-baby tile counts down to the due date set in Today settings.",
         ],
         "tips": [],
-        "modules": ["today"],
+        "modules": ["daily"],
     },
 )

@@ -7,6 +7,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import ForcePasswordChange from './components/ForcePasswordChange'
 import Layout from './components/Layout'
 import Today from './pages/Today'
+const TodayHome = lazy(() => import('./module_packages/daily/frontend/TodayHome.jsx'))
 import Brain from './pages/Brain'
 import Trash from './pages/Trash'
 import Settings from './pages/Settings'
@@ -81,7 +82,9 @@ export default function App() {
                 {/* Home is the Today screen (family rework, 2026-11-30): a core page every
                     signed-in person can always reach. Dashboards moved to /dashboards and
                     are routed like any other module below. */}
-                <Route path="/"         element={<Today />} />
+                <Route path="/"         element={<Suspense fallback={<PageSkeleton />}><TodayHome /></Suspense>} />
+                {/* The old overview, kept (not deleted): reached from More. */}
+                <Route path="/overview" element={<Today />} />
                 {MODULE_PACKAGES.map(pkg => {
                   const Page = lazy(pkg.loadPage)
                   return (

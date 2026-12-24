@@ -3,7 +3,7 @@ and changed here: the daily chain, the focus, the seven areas, the 2-minute
 list and the settings. Reads are grantable with Today -> read; writes need
 Today -> write. Same shape as the Calendar module's agent_tools.py."""
 
-from module_packages.today.backend import service
+from module_packages.daily.backend import service
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD (default: today)"}
 _NONE = {"type": "object", "properties": {}, "required": []}
