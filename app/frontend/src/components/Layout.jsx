@@ -134,7 +134,7 @@ export default function Layout() {
 
     <AvatarMenu open={menu === 'avatar'} onClose={close} other={other} />
     <NewMenu open={menu === 'new'} onClose={close} canUse={canUse} />
-    <PagesDrawer open={menu === 'pages'} onClose={close} areas={areas} other={other} onSearch={() => setSearchOpen(true)} />
+    <PagesDrawer open={menu === 'pages'} onClose={close} areas={areas} other={other} canUse={canUse} onSearch={() => setSearchOpen(true)} />
     </>
   )
 }

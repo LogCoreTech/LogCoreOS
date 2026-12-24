@@ -16,8 +16,8 @@ const DOT = {
 
 function Dots({ dots }) {
   return (
-    <div className="flex flex-wrap gap-1.5" aria-hidden="true">
-      {dots.map(d => <i key={d.date} className={`w-[18px] h-[18px] rounded-[5px] ${DOT[d.status] || DOT.none}`} />)}
+    <div className="flex gap-1 w-full" aria-hidden="true">
+      {dots.map(d => <i key={d.date} className={`flex-1 min-w-0 max-w-[18px] aspect-square rounded-[5px] ${DOT[d.status] || DOT.none}`} />)}
     </div>
   )
 }

@@ -8,17 +8,25 @@ import ModuleIcon from './ModuleIcon'
 // ☰ on wider screens: every page, grouped, with a filter box (the Portal's
 // "every page" drawer). Enter opens the first match; "Search everything"
 // hands the words to the app's search.
-export default function PagesDrawer({ open, onClose, areas, other, onSearch }) {
+export default function PagesDrawer({ open, onClose, areas, other, onSearch, canUse = () => true }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const go = to => { onClose(); setQ(''); navigate(to) }
 
   const groups = useMemo(() => {
-    const list = areas.map(a => ({
+    const list = [{
+      label: 'By hand',
+      pages: [
+        { id: 'notes', label: 'Notes', to: '/notes' },
+        { id: 'journal', label: 'Journal', to: '/journal' },
+        { id: 'tasks', label: 'Tasks', to: '/tasks' },
+      ].filter(p => canUse(p.id)),
+    }].filter(g => g.pages.length)
+    list.push(...areas.map(a => ({
       label: a.label,
       pages: a.sections.map(s => ({ id: s.id, label: s.sectionLabel, to: s.to, icon: s.icon })),
-    }))
+    })))
     if (other.length) list.push({ label: 'Other', pages: other.map(m => ({ id: m.id, label: m.label, to: m.to, icon: m.icon })) })
     const yours = [
       { id: 'overview', label: 'Overview (old Today)', to: '/overview' },
@@ -33,7 +41,7 @@ export default function PagesDrawer({ open, onClose, areas, other, onSearch }) {
     if (user?.role === 'admin') yours.push({ id: 'settings', label: 'Admin', to: '/settings/admin' })
     list.push({ label: 'You', pages: yours })
     return list
-  }, [areas, other, user?.role])
+  }, [areas, other, user?.role, canUse])
 
   const needle = q.trim().toLowerCase()
   const shown = groups

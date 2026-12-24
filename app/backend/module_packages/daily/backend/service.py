@@ -378,7 +378,14 @@ def touch_area(
 
 
 def list_two_min(user: str) -> list[dict]:
-    return load(user)["two_min"]
+    seen, out = set(), []
+    for it in load(user)["two_min"]:
+        key = " ".join(str(it.get("text", "")).lower().split())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(it)
+    return out
 
 
 def add_two_min(user: str, text: str) -> list[dict]:
@@ -387,6 +394,8 @@ def add_two_min(user: str, text: str) -> list[dict]:
         raise ValueError("Write the quick action")
 
     def fn(s):
+        if any(" ".join(i["text"].lower().split()) == " ".join(text.lower().split()) for i in s["two_min"]):
+            return
         s["two_min"].append({"id": uuid.uuid4().hex[:8], "text": text[:120]})
 
     _mutate(user, None, fn)
@@ -430,5 +439,5 @@ def get_today(user: str, today: date | None = None) -> dict:
         "chain": list_chain(user, t)["items"],
         "next3": top3,
         "areas": list_areas(user, t)["areas"],
-        "two_min": s["two_min"],
+        "two_min": list_two_min(user),
     }

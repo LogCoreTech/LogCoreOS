@@ -172,6 +172,12 @@ def test_areas_open_count_uses_task_category_and_tags(user):
 # -- 2 minutes and settings ------------------------------------------------------
 
 
+def test_two_minute_no_duplicates(user):
+    service.add_two_min("Anna Bailey", "Wipe the kitchen counters")
+    items = service.add_two_min("Anna Bailey", "  wipe the Kitchen counters ")
+    assert [i["text"].lower() for i in items].count("wipe the kitchen counters") == 1
+
+
 def test_two_minute_list(user):
     items = service.list_two_min("Anna Bailey")
     assert [i["text"] for i in items] == service.DEFAULT_TWO_MIN
