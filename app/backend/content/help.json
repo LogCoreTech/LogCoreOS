@@ -207,6 +207,16 @@
   },
   "whats_new": [
     {
+      "version": "0.10.0",
+      "date": "2026-12-24",
+      "highlights": [
+        "A new Today screen is home: the date, days to the baby (set the due date in Today settings), one \"Right now\" card with a DONE button, and a daily chain (Workout and Family prayer by default; never miss two days in a row).",
+        "Your next 3 tasks, seven life areas (when you last touched each, open tasks, \"nothing in N days\") and a 2-minute list sit on the same screen.",
+        "On a phone the bottom tabs are now Today, Week, Year and More; Notes, Journal and Tasks are pinned at the top of More.",
+        "AI apps connected over MCP can read and change Today: the chain, focus, areas and the 2-minute list."
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-12",
       "highlights": [

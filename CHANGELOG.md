@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-24
+
 ### Added
 
 - **Today screen (home).** One calm home: the date, days to the baby (set the due date in Today settings), a single "Right now" card with a DONE button, a daily chain (default Workout and Family prayer 8 PM; rule: never two days in a row missed, one miss forgiven), your next 3 tasks, seven life areas (last touched, open tasks, "nothing in N days") and a 2-minute list. The phone's bottom tabs are now Today, Notes, Journal, Tasks and More; every other page is under More, and the old overview is at `/overview`.
