@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.3] — 2026-12-25
+
+### Added
+
+- **Baby card, wave 2 (owner, 2026-12-25).** Sleep lengths shown on each sleep entry and a clearly labelled next-nap *estimate*; Sleep/Wake taps work offline and sync later (safe to retry); Night mode (Off / On / Auto) with a dark, low-glare card and 60 px buttons; a printable Doctor page in Baby health; growth CSV export; steps for logging from an iPhone Shortcut (`docs/BABY_SHORTCUT.md`).
+
 ## [0.13.2] — 2026-12-25
 
 ### Changed

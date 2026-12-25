@@ -153,6 +153,10 @@
   ],
   "faq": [
     {
+      "q": "What are Night mode, the next-nap time, the Doctor page and the growth CSV on the Baby card?",
+      "a": "Night mode (the moon button on the Baby card) cycles Off, On and Auto; it makes the card dark with bigger buttons and is kept on this phone only. Sleep entries show how long each sleep lasted, and the card shows a next-nap time that is only an ESTIMATE from recent sleep, not medical advice. In Baby health, the Doctor page is a one-page summary you can print or show at a visit, and the Growth tab has a Download growth as CSV button for a spreadsheet."
+    },
+    {
       "q": "What does the baby health log keep, and who can see it?",
       "a": "On the Today Baby card, open Health: temperature (100.4 F or higher under 3 months means call the doctor now, even before a birth date is set), weight and length with WHO growth percentiles (set boy or girl in the baby profile), jaundice and symptoms, medicine and vitamin D with the next time due, appointments with questions to ask, the CDC vaccine schedule counted from the birth date, and milestones with photos. Photos stay on your own box. Nothing is deleted (Hide and Restore); guests can't see any of it."
     },
@@ -210,6 +214,17 @@
     "note": "Found a bug, want a feature, or have a complaint? Email us and we'll take a look. For bug reports, include what you did, what you expected, and what happened (a screenshot helps a lot)."
   },
   "whats_new": [
+    {
+      "version": "0.13.3",
+      "date": "2026-12-25",
+      "highlights": [
+        "Night mode on the Baby card (Off, On or Auto): a dark, low-glare card with bigger buttons for 3 a.m. feeds.",
+        "Sleep entries show how long each sleep lasted, and the card gives a next-nap time. It is an estimate, not a promise.",
+        "Sleep and Wake taps are kept on your phone when the signal drops and saved when you're back online.",
+        "New Doctor page in Baby health: a one-page summary you can print or show at a visit.",
+        "Export the growth log as a CSV file to open in a spreadsheet."
+      ]
+    },
     {
       "version": "0.13.2",
       "date": "2026-12-25",
