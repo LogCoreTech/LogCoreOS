@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-25
+
+### Added
+
+- **Character Panel (Profile page, 2026-12-25).** The Profile page is now a game-style character screen for every member: a level (age in years; a baby's in 30-day months), a class, an XP bar to the next level, and sections that depend on the age mode (baby under 2, toddler 2-12, teen 13-17, adult 18+). Adults, teens and kids see habit streaks (from the Today chain), health stats only where data is saved (weight, height), goal progress (from Goals) and recent history. The household baby's own account shows today's feeds, sleep, diapers and tummy time as bars, the next-feed estimate, the WHO growth chart (3rd, 50th and 97th percentile lines with age and weight axes) and the fever guideline. A stat with no data is left out, estimates are labelled, medical lines say guideline, not a diagnosis. One data model for life: nothing was removed; every profile field is under "All details · edit profile". New backend module `character` (`GET /api/v1/character/me`), new page parts in `components/character/`. Tests in `module_packages/character/tests/`. Pictures: `docs/character-panel-{baby,adult,alldetails}-390.png`.
+
 ## [0.12.0] — 2026-12-25
 
 ### Added
