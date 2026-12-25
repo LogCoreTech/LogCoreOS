@@ -171,6 +171,19 @@ def test_rings_use_readings_and_drop_streak_fallback_only_then(anna):
     assert len(rings) <= 4
 
 
+def test_readings_never_appear_in_recent_history(anna):
+    """Watch readings are health data, not completed tasks or habit check-offs."""
+    before = panel.history_sections(anna, panel._tz("Anna"), NOW.date())
+    store.ingest("Anna", [
+        {"type": "steps", "value": 1, "start": "2026-12-25T08:00:00-06:00", "end": "2026-12-25T09:00:00-06:00", "source": "W"},
+        {"type": "steps", "value": 0, "start": "2026-12-25T09:00:00-06:00", "end": "2026-12-25T10:00:00-06:00", "source": "W"},
+        R(),
+    ])
+    after = panel.history_sections(anna, panel._tz("Anna"), NOW.date())
+    assert after == before
+    assert not any("step" in h["text"].lower() or "heart" in h["text"].lower() for h in panel.build(anna, NOW).get("history", []))
+
+
 def test_mcp_tool_is_read_only_summary(anna, ben):
     store.ingest("Anna", [R()])
     out = agent_tools.execute("get_health_summary", {"days": 3}, anna)
