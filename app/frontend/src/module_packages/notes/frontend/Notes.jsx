@@ -162,7 +162,7 @@ function NoteRow({ node, now, isOpen, selectMode, selected, onOpen, onToggleSele
         <SelectCheckbox checked={selected} onChange={() => onToggleSelect(node)} label={`Select ${node.name}`} className="inline-flex -ml-3" />
       )}
       <div className="flex-1 min-w-0">
-        <p className={`text-[15px] font-semibold truncate ${node.archived ? 'text-charcoal-500 dark:text-charcoal-400' : 'text-fg'}`}>{node.name}</p>
+        <p className={`text-[15px] font-semibold truncate ${node.archived ? 'text-charcoal-500 dark:text-charcoal-400' : 'text-fg'}`}>{node.name.replace(/\.md$/i, '')}</p>
         <p className="text-sm truncate mt-0.5 text-charcoal-500 dark:text-charcoal-400">
           <span className="font-medium text-charcoal-700 dark:text-charcoal-200">{when}</span>
           {node.archived && <span> · Archived</span>}

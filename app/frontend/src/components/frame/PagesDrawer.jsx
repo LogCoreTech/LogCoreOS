@@ -23,13 +23,17 @@ export default function PagesDrawer({ open, onClose, areas, other, onSearch, can
         { id: 'tasks', label: 'Tasks', to: '/tasks' },
       ].filter(p => canUse(p.id)),
     }].filter(g => g.pages.length)
+    // Don't list a page twice: the area sections below already hold some of these.
+    const inAreas = new Set(areas.flatMap(a => a.sections.map(x => x.to)))
+    list[0].pages = list[0].pages.filter(p => !inAreas.has(p.to))
+    if (!list[0].pages.length) list.shift()
     list.push(...areas.map(a => ({
       label: a.label,
       pages: a.sections.map(s => ({ id: s.id, label: s.sectionLabel, to: s.to, icon: s.icon })),
     })))
     if (other.length) list.push({ label: 'Other', pages: other.map(m => ({ id: m.id, label: m.label, to: m.to, icon: m.icon })) })
     const yours = [
-      { id: 'overview', label: 'Overview (old Today)', to: '/overview' },
+      { id: 'overview', label: 'Overview', to: '/overview' },
       { id: 'profile', label: 'Profile', to: '/profile' },
       { id: 'settings', label: 'Settings', to: '/settings' },
       { id: 'appearance', label: 'Appearance', to: '/settings/appearance' },

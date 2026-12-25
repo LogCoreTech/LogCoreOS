@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { daily } from './api'
 import BabyCard from './BabyCard'
+import { friendlyDue } from './babyUtil'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
 
 // The home screen (Today, A+C mix, 2026-12-23). One read: GET /api/v1/daily.
@@ -95,7 +96,7 @@ export default function TodayHome() {
                   <div className="flex items-center gap-2">
                     <span className="rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-2.5 py-0.5 text-xs">🔥 {it.streak} {it.streak === 1 ? 'day' : 'days'}</span>
                     <button type="button" onClick={() => act(it.today_done ? daily.uncheck : daily.check)(it.label)} aria-label={`${it.today_done ? 'Undo' : 'Check off'} ${it.label}`}
-                      className={`w-7 h-7 rounded-lg border-2 ${it.today_done ? 'bg-green-600 border-green-600 text-white' : 'border-charcoal-400'}`}
+                      className={`relative after:absolute after:-inset-2 after:content-[''] w-7 h-7 rounded-lg border-2 ${it.today_done ? 'bg-green-600 border-green-600 text-white' : 'border-charcoal-400'}`}
                       >{it.today_done ? '✓' : ''}</button>
                   </div>
                 </div>
@@ -110,10 +111,12 @@ export default function TodayHome() {
             {data.next3.length === 0 && <div className="text-sm text-charcoal-500">No open tasks.</div>}
             {data.next3.map(t => (
               <div key={t.id} className="flex items-center gap-3 py-1.5">
-                <button type="button" aria-label={`Done: ${t.title}`} className="w-6 h-6 rounded-lg border-2 border-charcoal-400"
-                  onClick={act(() => tasksApi.update(t.id, { status: 'done' }))} />
-                <span className="flex-1 min-w-0 truncate">{t.title}</span>
-                <span className="text-xs text-charcoal-500">{t.due_date || t.category || ''}</span>
+                <button type="button" aria-label={`Done: ${t.title}`} className="grid place-items-center min-w-[44px] min-h-[44px] -m-2.5"
+                  onClick={act(() => tasksApi.update(t.id, { status: 'done' }))}><span className="block w-6 h-6 rounded-lg border-2 border-charcoal-400" /></button>
+                <span className="flex-1 min-w-0 line-clamp-2">{t.title}</span>
+                {t.due_date
+                  ? (() => { const d = friendlyDue(t.due_date); return <span className={`text-xs shrink-0 ${d.overdue ? 'font-bold text-red-500' : 'text-charcoal-500'}`}>{d.text}</span> })()
+                  : <span className="text-xs text-charcoal-500 shrink-0">{t.category || ''}</span>}
               </div>
             ))}
           </Card>
