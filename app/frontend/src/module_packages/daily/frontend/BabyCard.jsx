@@ -39,12 +39,12 @@ export default function BabyCard() {
   const [limit, setLimit] = useState(8)
   const [notice, setNotice] = useState('')     // "Saved ✓" / "saved on this phone"
   const [waiting, setWaiting] = useState(() => pendingEntries().length)
-  const [undo, setUndo] = useState(null)       // { id } for 5 s after a hide
+  const [undo, setUndo] = useState([])         // ids hidden in the last 5 s, each with its own Undo
   const [timer, setTimer] = useState(readTimer)
   const [tick, setTick] = useState(() => Date.now())
   const panelRef = useRef(null)
   const noticeT = useRef(null)
-  const undoT = useRef(null)
+  const undoT = useRef({})
 
   const load = useCallback(async () => {
     try {
@@ -53,6 +53,8 @@ export default function BabyCard() {
     } catch (e) { if (pendingEntries().length === 0) setError(e.message || 'Could not load the baby log') }
   }, [limit])
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [load])
+  // when the card closes, no timer may fire on an unmounted card
+  useEffect(() => () => { clearTimeout(noticeT.current); Object.values(undoT.current).forEach(clearTimeout) }, [])
 
   const flash = text => {
     setNotice(text); clearTimeout(noticeT.current)
@@ -91,12 +93,13 @@ export default function BabyCard() {
     setBusy(true)
     try {
       await daily.babyHide(id); await load()
-      clearTimeout(undoT.current); setUndo({ id })
-      undoT.current = setTimeout(() => setUndo(null), 5000)
+      setUndo(u => [...u.filter(x => x !== id), id])
+      clearTimeout(undoT.current[id])
+      undoT.current[id] = setTimeout(() => setUndo(u => u.filter(x => x !== id)), 5000)
     } catch (e) { setError(e.message || 'Could not hide') } finally { setBusy(false) }
   }
-  const undoHide = async () => {
-    const id = undo?.id; setUndo(null); clearTimeout(undoT.current)
+  const undoHide = async id => {
+    setUndo(u => u.filter(x => x !== id)); clearTimeout(undoT.current[id])
     try { await daily.babyRestore(id); await load() } catch (e) { setError(e.message || 'Could not undo') }
   }
 
@@ -218,12 +221,12 @@ export default function BabyCard() {
       {showLog && recent.length >= limit && limit < 60 && (
         <button type="button" onClick={() => setLimit(l => l + 20)} className="mt-1 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 text-sm font-semibold">Show more</button>
       )}
-      {undo && (
-        <div role="status" data-testid="baby-undo" className="fixed left-3 right-3 bottom-20 z-50 mx-auto max-w-md flex items-center justify-between gap-3 rounded-xl bg-charcoal-900 dark:bg-charcoal-100 text-white dark:text-charcoal-900 px-4 py-2 shadow-lg">
+      {undo.map((id, i) => (
+        <div key={id} role="status" data-testid="baby-undo" style={{ bottom: `${5 + i * 3.5}rem` }} className="fixed left-3 right-3 z-50 mx-auto max-w-md flex items-center justify-between gap-3 rounded-xl bg-charcoal-900 dark:bg-charcoal-100 text-white dark:text-charcoal-900 px-4 py-2 shadow-lg">
           <span className="text-sm">Entry hidden</span>
-          <button type="button" onClick={undoHide} className="min-h-[44px] min-w-[44px] px-3 font-bold text-orange-400 dark:text-orange-600">Undo</button>
+          <button type="button" onClick={() => undoHide(id)} className="min-h-[44px] min-w-[44px] px-3 font-bold text-orange-400 dark:text-orange-600">Undo</button>
         </div>
-      )}
+      ))}
     </section>
   )
 }

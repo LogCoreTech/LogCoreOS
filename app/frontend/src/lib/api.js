@@ -22,6 +22,9 @@ function sessionStillValid() {
   return _sessionCheck
 }
 
+// An Error that also carries the HTTP status (callers like the baby offline queue classify by it).
+const httpError = (message, status) => Object.assign(new Error(message), { status })
+
 async function request(method, path, body, extraHeaders) {
   const res = await fetch(`${BASE}${path}`, {
     method,
@@ -39,9 +42,9 @@ async function request(method, path, body, extraHeaders) {
     if (path === '/auth/me' || !(await sessionStillValid())) {
       localStorage.removeItem('lc_user')
       window.location.href = '/login'
-      throw new Error('Session expired. Please sign in again.')
+      throw httpError('Session expired. Please sign in again.', 401)
     }
-    throw new Error('Request failed — please try again.')
+    throw httpError('Request failed — please try again.', 401)
   }
   if (res.status === 204) return null
   // A non-JSON body (a proxy's own error page, a bare-text 500 from
@@ -54,14 +57,14 @@ async function request(method, path, body, extraHeaders) {
   try {
     data = await res.json()
   } catch {
-    throw new Error(res.ok ? 'Unexpected response from server.' : `Request failed (${res.status}).`)
+    throw httpError(res.ok ? 'Unexpected response from server.' : `Request failed (${res.status}).`, res.status)
   }
   if (!res.ok) {
     const detail = data.detail
     const msg = Array.isArray(detail)
       ? detail.map(e => e.msg || String(e)).join('; ')
       : (detail || 'Request failed')
-    throw new Error(msg)
+    throw httpError(msg, res.status)
   }
   return data
 }
@@ -88,7 +91,7 @@ async function requestFile(method, path, file) {
   if (res.status === 401) {
     localStorage.removeItem('lc_user')
     if (!window.location.pathname.startsWith('/login')) window.location.href = '/login'
-    throw new Error('Session expired. Please sign in again.')
+    throw httpError('Session expired. Please sign in again.', 401)
   }
   if (res.status === 204) return null
   const data = await res.json()

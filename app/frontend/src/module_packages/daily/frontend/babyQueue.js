@@ -1,5 +1,5 @@
 import { daily } from './api'
-import { isRetryable, newEntryId } from './babyUtil'
+import { isRefusal, isRetryable, newEntryId } from './babyUtil'
 
 // Entries that could not reach the box (bad Wi-Fi) wait here, on this phone,
 // and are sent again. Each carries its own id so a retry can never log twice.
@@ -30,7 +30,7 @@ export async function flushQueue() {
   let sent = 0
   for (const item of pendingEntries()) {
     try { await daily.babyAdd(item) } catch (e) {
-      if (isRetryable(e)) break
+      if (isRetryable(e) || !isRefusal(e)) break // keep it; only a 400/422 refusal is dropped
       // the server refused this one for good: drop it so it can't block the rest
     }
     save(pendingEntries().filter(x => x.entry_id !== item.entry_id))

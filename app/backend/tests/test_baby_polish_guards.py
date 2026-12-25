@@ -34,7 +34,7 @@ def test_edit_and_hide_buttons_are_44px_and_hide_has_a_5_second_undo():
     for label in ("Edit this entry", "Hide this entry"):
         line = next(l for l in src.splitlines() if label in l)
         assert "min-h-[44px]" in line and "min-w-[44px]" in line
-    assert "setTimeout(() => setUndo(null), 5000)" in src and "babyRestore" in src
+    assert "), 5000)" in src and "undoT.current[id]" in src and "Object.values(undoT.current).forEach(clearTimeout)" in src and "babyRestore" in src
 
 
 def test_recent_entries_show_the_day_and_can_show_more():
@@ -71,7 +71,9 @@ def test_helpers_under_node():
         "m.dayLabel('2026-12-24 11:46 PM', n), m.dayLabel('2026-12-24 9:10 AM', n),"
         "m.dayLabel('2026-12-25 2:05 AM', n), m.dayLabel('2026-12-20 4:00 PM', n),"
         "m.friendlyDue('2026-12-26', n), m.friendlyDue('2026-12-22', n), m.friendlyDue('2026-12-25', n),"
-        "m.isRetryable(new TypeError('Failed to fetch')), m.isRetryable(new Error('A feed needs side'))]))})"
+        "m.isRetryable(new TypeError('Failed to fetch')), m.isRetryable(new Error('A feed needs side')),"
+        "...[401, 403, 429, 500, 503, 400, 422, 404].map(st => m.isRetryable(Object.assign(new Error('x'), { status: st }))),"
+        "m.isRefusal(Object.assign(new Error('x'), { status: 422 })), m.isRefusal(Object.assign(new Error('x'), { status: 401 }))]))})"
     )
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
     got = json.loads(out)
@@ -79,4 +81,11 @@ def test_helpers_under_node():
         "2h 14m", "45 min", "2h", "Last night 11:46 PM", "Yesterday 9:10 AM", "Today 2:05 AM", "Dec 20 4:00 PM",
         {"text": "Tomorrow", "overdue": False}, {"text": "3 days overdue", "overdue": True},
         {"text": "Today", "overdue": False}, True, False,
+        True, True, True, True, True, False, False, False, True, False,
     ]
+
+
+def test_a_save_on_a_lapsed_session_or_busy_server_is_kept_not_lost():
+    q = (D / "babyQueue.js").read_text()
+    assert "isRefusal" in q and "!isRefusal(e)) break" in q
+    assert "status" in (FRONT / "lib" / "api.js").read_text() and "httpError(" in (FRONT / "lib" / "api.js").read_text()

@@ -47,5 +47,13 @@ export const newEntryId = () =>
 // A save that failed because the network or server was down (worth retrying),
 // not because the server said "no" (a real error the person must see).
 export function isRetryable(e) {
+  const st = Number(e?.status) || 0 // lib/api.js puts the HTTP status on its errors
+  if (st === 401 || st === 403 || st === 429 || st >= 500) return true
   return e instanceof TypeError || /Request failed \(5\d\d\)/.test(String(e?.message || ''))
+}
+
+// The server said "this entry is wrong" (400/422): retrying can never work, so it may be dropped.
+export function isRefusal(e) {
+  const st = Number(e?.status) || 0
+  return st === 400 || st === 422
 }
