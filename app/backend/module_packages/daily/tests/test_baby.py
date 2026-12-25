@@ -340,3 +340,28 @@ def test_profile_update_makes_one_contact(users):
     baby_profile.update(ben, {"birth_date": "2026-12-25"})
     kids = [c for c in contacts_service.list_contacts(contacts_service.pool_for()) if c.get("relationship") == "child"]
     assert len(kids) == 1 and baby_profile.get()["contact_id"] == kids[0]["id"]
+
+
+def test_wet_and_dirty_diaper_is_one_entry_that_counts_in_both_totals(users):
+    anna, _ = users
+    baby.add_entry(anna, "diaper", diaper="both", now=NOW)
+    baby.add_entry(anna, "diaper", diaper="wet", now=NOW)
+    s = baby.summary(anna["name"], NOW)
+    assert s["diapers_today"] == 2  # two diapers, not three
+    assert (s["wet_today"], s["dirty_today"]) == (2, 1)
+
+
+def test_a_retried_save_with_the_same_entry_id_logs_once(users):
+    anna, _ = users
+    for _ in range(3):  # the phone retries after a lost answer
+        baby.add_entry(anna, "feed", side="R", minutes=12, entry_id="abc123def456", now=NOW)
+    assert len([e for e in baby.list_entries(anna["name"], None, 50, False)["entries"] if e["kind"] == "feed"]) == 1
+
+
+def test_entry_id_from_the_phone_must_be_plain_lowercase_letters_and_digits():
+    from pydantic import ValidationError
+    from module_packages.daily.backend.router import BabyBody
+    assert BabyBody(kind="feed", side="L", entry_id="abc123def456").entry_id == "abc123def456"
+    for bad in ("../x", "ABC123DEF", "a b c d e f", "ab"):
+        with pytest.raises(ValidationError):
+            BabyBody(kind="feed", side="L", entry_id=bad)

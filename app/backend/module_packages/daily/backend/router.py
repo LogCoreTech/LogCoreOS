@@ -5,7 +5,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from module_packages.daily.backend import baby, baby_health, baby_profile, service
 from routers.auth import require_module
@@ -146,6 +146,8 @@ class BabyBody(BaseModel):
     end_at: str | None = None
     note: str = ""
     milk: str | None = None
+    # Client-made id so a retried save (bad Wi-Fi) can never log twice.
+    entry_id: str | None = Field(default=None, pattern=r"^[a-z0-9]{6,32}$")
 
 
 class BabyEdit(BaseModel):
