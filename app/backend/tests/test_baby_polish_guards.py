@@ -89,3 +89,47 @@ def test_a_save_on_a_lapsed_session_or_busy_server_is_kept_not_lost():
     q = (D / "babyQueue.js").read_text()
     assert "isRefusal" in q and "!isRefusal(e)) break" in q
     assert "status" in (FRONT / "lib" / "api.js").read_text() and "httpError(" in (FRONT / "lib" / "api.js").read_text()
+
+
+# -- wave 2 (2026-12-25): sleep, night mode, doctor page, growth CSV ------------
+
+
+def test_sleep_toggle_goes_through_the_offline_queue_with_its_tap_time():
+    q = (D / "babyQueue.js").read_text()
+    assert "saveSleepToggle" in q and "op: 'sleep'" in q and "entry_id: item.entry_id" in q
+    src = card()
+    assert "saveSleepToggle" in src and "onClick={toggleSleep}" in src and "daily.babySleep" not in src
+
+
+def test_wake_window_is_labelled_an_estimate_and_sleep_durations_show():
+    src = card()
+    assert "Next nap about" in src and "(estimate)" in src and "wake-window" in src
+    assert "fmtMin(e.duration_minutes)" in src and "last sleep" in src
+
+
+def test_night_mode_has_a_toggle_big_buttons_and_auto():
+    src = card()
+    assert "night-toggle" in src and "min-h-[60px]" in src and "baby-night-v1" in src
+    assert "nightActive" in src and "'auto'" in src
+    util = (D / "babyUtil.js").read_text()
+    assert "h >= 21 || h < 6" in util
+
+
+def test_doctor_page_prints_only_itself_and_growth_exports_csv():
+    s = (D / "BabySummary.jsx").read_text()
+    assert "window.print()" in s and "@media print" in s and "baby-print" in s
+    h = (D / "BabyHealth.jsx").read_text()
+    assert "growth-csv" in h and "baby-growth.csv" in h and "BabySummary" in h
+    assert "growthCsv" in (D / "babyUtil.js").read_text()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_night_and_csv_helpers_run_under_node():
+    js = (D / "babyUtil.js").read_text().replace("export function", "function").replace("export const", "const")
+    prog = js + """
+const a = nightActive('auto', new Date(2026, 11, 25, 23, 0)), b = nightActive('auto', new Date(2026, 11, 25, 12, 0))
+const csv = growthCsv({ points: [{ on: '2026-12-25', age_days: 0, weight_kg: 3.4, weight_kg_pct: 50 }] })
+console.log(JSON.stringify([a, b, nightActive('on'), nightActive('off'), csv]))
+"""
+    out = subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [True, False, True, False, "on,age_days,weight_kg,weight_kg_pct,length_cm,length_cm_pct,head_cm,head_cm_pct\n2026-12-25,0,3.4,50,,,,\n"]

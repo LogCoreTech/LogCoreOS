@@ -57,3 +57,19 @@ export function isRefusal(e) {
   const st = Number(e?.status) || 0
   return st === 400 || st === 422
 }
+
+// Night mode: 'off' | 'on' | 'auto' (auto = dark and dim from 9 PM to 6 AM).
+export function nightActive(mode, now = new Date()) {
+  if (mode === 'on') return true
+  if (mode !== 'auto') return false
+  const h = now.getHours()
+  return h >= 21 || h < 6
+}
+
+// The growth table as CSV text (one row per measurement, with percentiles).
+export function growthCsv(g) {
+  const cols = ['on', 'age_days', 'weight_kg', 'weight_kg_pct', 'length_cm', 'length_cm_pct', 'head_cm', 'head_cm_pct']
+  const cell = v => (v == null ? '' : String(v).includes(',') ? `"${v}"` : String(v))
+  const rows = (g?.points || []).map(p => cols.map(c => cell(p[c])).join(','))
+  return [cols.join(','), ...rows].join('\n') + '\n'
+}

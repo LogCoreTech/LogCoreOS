@@ -25,11 +25,27 @@ export async function saveEntry(body) {
   }
 }
 
+// The Sleep / Wake button, saved the same way: the tap time and an id travel
+// with it, so sending it later (or twice) still gives one correct toggle.
+export async function saveSleepToggle() {
+  const item = { op: 'sleep', entry_id: newEntryId(), at: new Date().toISOString() }
+  try {
+    await daily.babySleep({ at: item.at, entry_id: item.entry_id })
+    return 'saved'
+  } catch (e) {
+    if (!isRetryable(e)) throw e
+    save([...pendingEntries(), item])
+    return 'queued'
+  }
+}
+
+const send = item => (item.op === 'sleep' ? daily.babySleep({ at: item.at, entry_id: item.entry_id }) : daily.babyAdd(item))
+
 // Send what is waiting, oldest first; stop at the first network failure.
 export async function flushQueue() {
   let sent = 0
   for (const item of pendingEntries()) {
-    try { await daily.babyAdd(item) } catch (e) {
+    try { await send(item) } catch (e) {
       if (isRetryable(e) || !isRefusal(e)) break // keep it; only a 400/422 refusal is dropped
       // the server refused this one for good: drop it so it can't block the rest
     }

@@ -365,3 +365,44 @@ def test_entry_id_from_the_phone_must_be_plain_lowercase_letters_and_digits():
     for bad in ("../x", "ABC123DEF", "a b c d e f", "ab"):
         with pytest.raises(ValidationError):
             BabyBody(kind="feed", side="L", entry_id=bad)
+
+
+# -- wave 2: sleep durations, wake window, offline sleep toggle, day report -------
+
+
+def test_sleep_duration_wake_window_and_report(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    baby_profile.update(anna, {"birth_date": "2026-11-10", "sex": "girl"})  # 6 weeks old
+    baby.add_entry(anna, "sleep", at=ago(150), end_at=ago(90), now=NOW)  # slept 60 min, woke 90 min ago
+    s = baby.summary("Anna", NOW)
+    assert s["last_sleep"]["minutes"] == 60 and s["last_sleep"]["awake_minutes"] == 90
+    w = s["wake_window"]
+    assert w["estimate"] is True and w["window_minutes"] == [60, 90] and w["age_weeks"] == 6
+    assert w["overdue"] is True and w["in_minutes"] == 75 - 90  # midpoint 75 min after waking
+    row = baby.list_entries("Anna")["entries"][0]
+    assert row["duration_minutes"] == 60
+    rep = baby.day_report("Anna", 3, NOW)
+    assert len(rep["days"]) == 3 and rep["days"][-1]["sleep_minutes"] == 60
+
+
+def test_no_wake_window_while_asleep_or_without_birth_date(users):
+    anna, _ = users
+    baby.add_entry(anna, "sleep", at=ago(150), end_at=ago(90), now=NOW)
+    assert baby.summary("Anna", NOW)["wake_window"] is None  # no birth date: no guess
+    baby.add_entry(anna, "sleep", at=ago(10), now=NOW)
+    assert baby.summary("Anna", NOW)["wake_window"] is None
+
+
+def test_sleep_toggle_with_id_is_safe_to_send_twice_and_keeps_the_tap_time(users):
+    anna, _ = users
+    start = baby.sleep_toggle(anna, NOW, at=ago(30), entry_id="abc123x")
+    again = baby.sleep_toggle(anna, NOW, at=ago(30), entry_id="abc123x")
+    assert start["state"] == "started" and again["id"] == start["id"]
+    assert len(baby.list_entries("Anna")["entries"]) == 1
+    stop = baby.sleep_toggle(anna, NOW, at=ago(5), entry_id="def456y")
+    stop2 = baby.sleep_toggle(anna, NOW, at=ago(5), entry_id="def456y")
+    assert stop["state"] == "stopped" and stop2["state"] == "stopped"
+    e = baby.list_entries("Anna")["entries"][0]
+    assert e["duration_minutes"] == 25 and e["end_at"] is not None

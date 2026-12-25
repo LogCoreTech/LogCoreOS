@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { daily } from './api'
+import BabySummary from './BabySummary'
+import { growthCsv } from './babyUtil'
 
 // Baby slice 2: health log, growth chart, visits + vaccines, firsts with photos.
 // Big targets and high contrast: made to be read at 3 AM. Plain facts only.
 const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 const BTN = 'w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3'
 const BOX = 'rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-2'
-const TABS = [['health', 'Health'], ['growth', 'Growth'], ['visits', 'Visits'], ['firsts', 'Firsts']]
+const TABS = [['health', 'Health'], ['growth', 'Growth'], ['visits', 'Visits'], ['firsts', 'Firsts'], ['summary', 'Doctor page']]
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const lbOz = oz => `${Math.floor(oz / 16)} lb ${Math.round((oz % 16) * 10) / 10} oz`
 
@@ -120,6 +122,13 @@ function Chart({ g, metric }) {
   )
 }
 
+function downloadCsv(g) {
+  const url = URL.createObjectURL(new Blob([growthCsv(g)], { type: 'text/csv' }))
+  const a = document.createElement('a')
+  a.href = url; a.download = 'baby-growth.csv'; document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 function GrowthTab({ g, reload }) {
   const [m, setM] = useState({ lb: '', oz: '', length: '', head: '' })
   const [msg, run] = useSave(reload)
@@ -156,6 +165,7 @@ function GrowthTab({ g, reload }) {
           {g.curves[k] ? <Chart g={g} metric={k} /> : <p className="text-sm text-charcoal-500">Chart appears once birth date and sex are set.</p>}
         </div>
       ))}
+      <button type="button" data-testid="growth-csv" disabled={g.points.length === 0} onClick={() => downloadCsv(g)} className="w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 text-sm font-semibold disabled:opacity-50">Download growth as CSV</button>
       <p className="text-xs text-charcoal-500">Dashed lines: 3rd, 15th, 50th (solid), 85th, 97th percentile. Source: {g.source}. A chart shows where a measurement sits; it is not medical advice. Ask your pediatrician what it means.</p>
     </div>
   )
@@ -263,7 +273,7 @@ export default function BabyHealth() {
   if (!h || !g || !v) return <p className="mt-3 text-charcoal-500">{err || 'Loading…'}</p>
   return (
     <div data-testid="baby-health" className="mt-3 space-y-3">
-      <div className="grid grid-cols-4 gap-1" role="tablist">
+      <div className="grid grid-cols-3 gap-1" role="tablist">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`rounded-xl py-2 text-sm font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{label}</button>
@@ -273,6 +283,7 @@ export default function BabyHealth() {
       {tab === 'growth' && <GrowthTab g={g} reload={reload} />}
       {tab === 'visits' && <VisitsTab h={h} v={v} reload={reload} />}
       {tab === 'firsts' && <FirstsTab h={h} reload={reload} />}
+      {tab === 'summary' && <BabySummary />}
     </div>
   )
 }

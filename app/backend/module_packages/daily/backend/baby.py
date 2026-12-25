@@ -175,27 +175,40 @@ def add_entry(
     return e
 
 
-def sleep_toggle(user: dict, now: datetime | None = None) -> dict:
-    """The one Sleep button: ends the open sleep if there is one, else starts one."""
+def sleep_toggle(user: dict, now: datetime | None = None, at: str | None = None, entry_id: str | None = None) -> dict:
+    """The one Sleep button: ends the open sleep if there is one, else starts one.
+
+    `at` = when the button was really tapped (an offline tap sent later);
+    `entry_id` = a client id so a retried tap never toggles twice."""
     _can_write(user)
-    t = _utc(now)
+    t = _parse(at, user["name"], "at") if at else _utc(now)
     box: dict[str, Any] = {}
 
     def mutate(cur):
         cur = cur or {"entries": []}
+        if entry_id:
+            for x in cur["entries"]:
+                if x["id"] == entry_id:
+                    box["entry"], box["state"] = x, "started"
+                    return cur  # this tap already happened
+                if x.get("stop_id") == entry_id:
+                    box["entry"], box["state"] = x, "stopped"
+                    return cur
         for x in reversed(cur["entries"]):
             if x["kind"] == "sleep" and not x.get("hidden") and x.get("end_at") is None:
                 x["end_at"] = _iso(max(t, datetime.fromisoformat(x["at"])))
+                if entry_id:
+                    x["stop_id"] = entry_id
                 box["entry"], box["state"] = x, "stopped"
                 return cur
         e = {
-            "id": uuid.uuid4().hex[:10],
+            "id": entry_id or uuid.uuid4().hex[:10],
             "kind": "sleep",
             "at": _iso(t),
             "end_at": None,
             "by": user["name"],
             "note": "",
-            "created_at": _iso(t),
+            "created_at": _iso(_utc(now)),
             "hidden": False,
         }
         cur["entries"].append(e)
@@ -293,6 +306,8 @@ def _local(user: str, iso: str) -> datetime:
 def _shape(user: str, e: dict) -> dict:
     out = dict(e)
     out["local_time"] = _local(user, e["at"]).strftime("%Y-%m-%d %I:%M %p").replace(" 0", " ")
+    if e["kind"] == "sleep" and e.get("end_at"):  # how long it lasted
+        out["duration_minutes"] = max(0, round((datetime.fromisoformat(e["end_at"]) - datetime.fromisoformat(e["at"])).total_seconds() / 60))
     return out
 
 
@@ -314,6 +329,29 @@ def list_entries(
 def _ago(minutes: float) -> str:
     m = int(round(minutes))
     return f"{m // 60}h {m % 60:02d}m" if m >= 60 else f"{m}m"
+
+
+# Typical awake time between sleeps by age (weeks): common pediatric-sleep guidance.
+# A rough guide that varies a lot from baby to baby; the card says "estimate".
+WAKE_WINDOWS = ((5, 45, 60), (9, 60, 90), (13, 75, 120), (18, 90, 150), (27, 120, 180), (40, 150, 210), (53, 180, 240), (10**6, 210, 300))
+
+
+def wake_window_for(age_days: int) -> tuple[int, int]:
+    weeks = max(0, age_days) // 7
+    for upto, lo, hi in WAKE_WINDOWS:
+        if weeks < upto:
+            return lo, hi
+    return WAKE_WINDOWS[-1][1], WAKE_WINDOWS[-1][2]
+
+
+def _baby_age_days(local_today) -> int | None:
+    try:
+        from module_packages.daily.backend import baby_profile
+
+        born = baby_profile.get().get("birth_date")
+        return (local_today - datetime.fromisoformat(born).date()).days if born else None
+    except Exception:
+        return None
 
 
 def summary(user: str, now: datetime | None = None) -> dict:
@@ -396,6 +434,31 @@ def summary(user: str, now: datetime | None = None) -> dict:
     def today_n(items):
         return sum(1 for e in items if at(e) >= day_start)
 
+    # the last finished sleep and, if the baby is awake, an age-based guess for the next nap
+    last_sleep, wake_window = None, None
+    done = [x for x in sleeps if x.get("end_at")]
+    if done:
+        ls = max(done, key=lambda x: x["end_at"])
+        woke = datetime.fromisoformat(ls["end_at"])
+        last_sleep = {
+            "minutes": max(0, round((woke - at(ls)).total_seconds() / 60)),
+            "woke_local_time": woke.astimezone(tz).strftime("%I:%M %p").lstrip("0"),
+            "awake_minutes": max(0, round((t - woke).total_seconds() / 60)),
+        }
+        age = _baby_age_days(local_now.date())
+        if open_sleep is None and age is not None and age >= 0 and woke <= t:
+            lo, hi = wake_window_for(age)
+            mid = woke + timedelta(minutes=(lo + hi) / 2)
+            wake_window = {
+                "estimate": True,
+                "age_weeks": age // 7,
+                "window_minutes": [lo, hi],
+                "next_nap_at": _iso(mid),
+                "next_nap_local": mid.astimezone(tz).strftime("%I:%M %p").lstrip("0"),
+                "in_minutes": round((mid - t).total_seconds() / 60),
+                "overdue": mid < t,
+            }
+
     pumps = [e for e in rows if e["kind"] == "pump"]
     tummies = [e for e in rows if e["kind"] == "tummy"]
     diaper_counts = {"wet": 0, "dirty": 0}
@@ -414,6 +477,8 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "sleeping": open_sleep,
         "sleep_today_minutes": round(slept),
         "sleep_today": _ago(slept) if slept else "0m",
+        "last_sleep": last_sleep,
+        "wake_window": wake_window,
         "feeds_today": today_n(feeds),
         "diapers_today": today_n(diapers),
         "wet_today": diaper_counts["wet"],
@@ -544,6 +609,49 @@ def import_from_note(user: dict, force: bool = False) -> dict:
         n += 1
     user_kv.set(FAMILY_STORE, IMPORT_KEY, {"at": _iso(_utc(None)), "rows": n})
     return {"imported": n}
+
+
+def day_report(user: str, days: int = 7, now: datetime | None = None) -> dict:
+    """Per-day totals for the last `days` local days (today included): the
+    numbers a pediatrician asks for. Facts only, no advice."""
+    days = max(1, min(int(days or 7), 31))
+    t = _utc(now)
+    tz = _tz(user)
+    today = t.astimezone(tz).date()
+    rows = [e for e in _load() if not e.get("hidden")]
+    out = []
+    for back in range(days - 1, -1, -1):
+        d = today - timedelta(days=back)
+        lo = datetime.combine(d, time(0, 0), tzinfo=tz).astimezone(timezone.utc)
+        hi = min(lo + timedelta(days=1), t)
+        day = [e for e in rows if lo <= datetime.fromisoformat(e["at"]) < lo + timedelta(days=1)]
+        slept = 0.0
+        for e in rows:
+            if e["kind"] != "sleep":
+                continue
+            a = datetime.fromisoformat(e["at"])
+            b = datetime.fromisoformat(e["end_at"]) if e.get("end_at") else t
+            s_, f_ = max(a, lo), min(b, hi)
+            if f_ > s_:
+                slept += (f_ - s_).total_seconds() / 60
+        feeds = [e for e in day if e["kind"] == "feed"]
+        dia = [e for e in day if e["kind"] == "diaper"]
+        out.append({
+            "date": d.isoformat(),
+            "feeds": len(feeds),
+            "bottle_oz": round(sum(e.get("oz") or 0 for e in feeds if e["side"] == "bottle"), 1),
+            "wet": sum(1 for e in dia if e["diaper"] in ("wet", "both")),
+            "dirty": sum(1 for e in dia if e["diaper"] in ("dirty", "both")),
+            "sleep_minutes": round(slept),
+            "pumped_oz": round(sum(e.get("oz") or 0 for e in day if e["kind"] == "pump"), 1),
+            "tummy_minutes": round(sum(e.get("minutes") or 0 for e in day if e["kind"] == "tummy")),
+        })
+    full = out[:-1] or out  # today is still going: leave it out of the averages
+    n = len(full)
+    avg = lambda k: round(sum(x[k] for x in full) / n, 1)
+    return {"days": out, "averages": {"feeds": avg("feeds"), "wet": avg("wet"), "dirty": avg("dirty"),
+                                      "sleep_minutes": round(sum(x["sleep_minutes"] for x in full) / n)},
+            "averages_over_days": n}
 
 
 def card(user: dict, now: datetime | None = None) -> dict:

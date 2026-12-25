@@ -178,9 +178,27 @@ def baby_add(body: BabyBody, user: dict = Depends(_require)):
     return _run(baby.add_entry, user, **body.model_dump())
 
 
+class SleepBody(BaseModel):
+    at: str | None = None  # when the button was really tapped (sent later from the phone's queue)
+    entry_id: str | None = Field(default=None, pattern=r"^[a-z0-9]{6,32}$")
+
+
 @router.post("/baby/sleep")
-def baby_sleep(user: dict = Depends(_require)):
-    return _run(baby.sleep_toggle, user)
+def baby_sleep(body: SleepBody | None = None, user: dict = Depends(_require)):
+    b = body or SleepBody()
+    return _run(baby.sleep_toggle, user, at=b.at, entry_id=b.entry_id)
+
+
+@router.get("/baby/report")
+def baby_report(days: int = 7, user: dict = Depends(_not_guest)):
+    """The pediatrician page: per-day totals + profile + growth + visits in one read."""
+    return {
+        "report": baby.day_report(user["name"], days),
+        "profile": baby_profile.get(),
+        "growth": baby_health.growth(),
+        "overview": baby_health.overview(),
+        "vaccines": baby_health.vaccine_schedule(),
+    }
 
 
 @router.post("/baby/entries/{entry_id}/hide")
