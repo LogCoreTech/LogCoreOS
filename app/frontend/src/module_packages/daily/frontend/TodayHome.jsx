@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { daily } from './api'
+import BabyCard from './BabyCard'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
 
 // The home screen (Today, A+C mix, 2026-12-23). One read: GET /api/v1/daily.
@@ -63,6 +64,7 @@ export default function TodayHome() {
 
       <div className="grid gap-x-4 min-[900px]:grid-cols-[1.2fr_1fr]">
         <div>
+          <BabyCard />
           <Card className="text-center py-6">
             <div className="text-xs text-charcoal-500">Right now</div>
             {focus ? (

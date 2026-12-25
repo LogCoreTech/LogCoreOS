@@ -8,6 +8,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-25
+
+### Added
+
+- **Baby log, slice 2: health.** Temperature (under 3 months, 100.4 F or higher says call the doctor now, with or without a birth date), weight and length with WHO growth percentiles and a chart, jaundice and symptoms, medicine and vitamin D with the next time due, appointments with questions, the CDC vaccine schedule from the birth date, and milestones with photos (JPEG, PNG, WebP or HEIC, up to 10 MB, kept on the box; hidden milestones don't serve their photos). The baby profile has a boy/girl field that picks the growth chart. Bad request bodies get a 422, never a 500. Nothing is deleted: Hide and Restore; guests are blocked.
+- **For AI and MCP users:** 16 new Today tools: `log_temperature`, `log_baby_weight`, `log_baby_measurement`, `log_jaundice`, `log_medicine`, `log_vitamin_d`, `log_symptom`, `get_baby_health`, `get_baby_growth`, `add_baby_appointment`, `edit_baby_health_record`, `get_baby_health_log`, `hide_baby_health_record`, `get_baby_vaccines`, `mark_baby_vaccine_done`, `add_baby_milestone`. API: `/api/v1/daily/baby/health`, `/growth`, `/vaccines`, `/milestones`.
+
+## [0.11.0] — 2026-12-25
+
+### Added
+
+- **Baby log on the Today screen.** A Baby card shows time since the last feed and side, the next feed estimate, the last diaper and sleep so far today. One tap logs Feed L / Feed R / Bottle / Wet / Dirty / Sleep; Pump, Tummy 5 min and "Log with details" add pumping, tummy time, bottle milk type and notes. Shared by the whole family; a wrong entry is hidden (and can be restored), never deleted. A Baby profile holds the birth record (all optional) and links a child contact. The note `Family/Baby Log` is imported once if it has rows.
+- **For AI and MCP users:** new Today tools: `add_baby_entry`, `stop_baby_sleep`, `list_baby_entries`, `baby_summary`, `hide_baby_entry`, `log_feed`, `log_pump`, `log_diaper`, `log_sleep`, `log_tummy_time`, `get_baby_today`, `get_baby_log`, `edit_baby_entry`, `get_baby_profile`, `update_baby_profile`, `create_birth_record` (reads need Today → read). API: `/api/v1/daily/baby*`.
+
+## [0.10.0] — 2026-12-24
+
 ### Added
 
 - **Today screen (home).** One calm home: the date, days to the baby (set the due date in Today settings), a single "Right now" card with a DONE button, a daily chain (default Workout and Family prayer 8 PM; rule: never two days in a row missed, one miss forgiven), your next 3 tasks, seven life areas (last touched, open tasks, "nothing in N days") and a 2-minute list. The phone's bottom tabs are now Today, Notes, Journal, Tasks and More; every other page is under More, and the old overview is at `/overview`.

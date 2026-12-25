@@ -153,6 +153,10 @@
   ],
   "faq": [
     {
+      "q": "What does the baby health log keep, and who can see it?",
+      "a": "On the Today Baby card, open Health: temperature (100.4 F or higher under 3 months means call the doctor now, even before a birth date is set), weight and length with WHO growth percentiles (set boy or girl in the baby profile), jaundice and symptoms, medicine and vitamin D with the next time due, appointments with questions to ask, the CDC vaccine schedule counted from the birth date, and milestones with photos. Photos stay on your own box. Nothing is deleted (Hide and Restore); guests can't see any of it."
+    },
+    {
       "q": "How do I get the AI to actually do things for me?",
       "a": "Open Chat and ask in plain language. In the default Approve mode the AI reads your Brain freely and, whenever it wants to make a change, pauses and shows it to you — nothing happens until you click Approve."
     },
@@ -206,6 +210,37 @@
     "note": "Found a bug, want a feature, or have a complaint? Email us and we'll take a look. For bug reports, include what you did, what you expected, and what happened (a screenshot helps a lot)."
   },
   "whats_new": [
+    {
+      "version": "0.12.0",
+      "date": "2026-12-25",
+      "highlights": [
+        "Baby health log: temperature (100.4 F or higher under 3 months says call the doctor now), weight and length, jaundice, symptoms, medicine and vitamin D with the next time due.",
+        "Growth chart with WHO percentiles; set boy or girl in the baby profile to pick the right chart.",
+        "Appointments with questions to ask, and the CDC vaccine schedule counted from the birth date.",
+        "Milestones with photos, kept on your own box. Nothing is deleted: wrong entries can be hidden and restored.",
+        "AI apps connected over MCP can log and read all of it (16 new tools)."
+      ]
+    },
+    {
+      "version": "0.11.0",
+      "date": "2026-12-25",
+      "highlights": [
+        "A Baby card on the Today screen: time since the last feed and which side, when the next feed is likely, the last diaper and sleep so far today.",
+        "One tap logs Feed L, Feed R, Bottle, Wet, Dirty or Sleep; the whole family sees and adds to the same log. A wrong entry can be hidden and restored, never lost.",
+        "Pump, tummy time, bottle milk type and notes can be logged with details, and a Baby profile holds the birth record (every field optional).",
+        "AI apps connected over MCP can log feeds, diapers, sleep, pumping and tummy time and read the day's summary."
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "date": "2026-12-24",
+      "highlights": [
+        "A new Today screen is home: the date, days to the baby (set the due date in Today settings), one \"Right now\" card with a DONE button, and a daily chain (Workout and Family prayer by default; never miss two days in a row).",
+        "Your next 3 tasks, seven life areas (when you last touched each, open tasks, \"nothing in N days\") and a 2-minute list sit on the same screen.",
+        "On a phone the bottom tabs are now Today, Week, Year and More; Notes, Journal and Tasks are pinned at the top of More.",
+        "AI apps connected over MCP can read and change Today: the chain, focus, areas and the 2-minute list."
+      ]
+    },
     {
       "version": "0.9.0",
       "date": "2026-12-12",
