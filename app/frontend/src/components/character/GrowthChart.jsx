@@ -29,7 +29,7 @@ function xTicks(X) {
   return [0, 6, 12, 18, 24].map(m => [m * 30.4, m ? (m === 12 ? '1y' : m === 24 ? '2y' : `${m}mo`) : '0'])
 }
 
-export default function GrowthChart({ growth }) {
+export default function GrowthChart({ growth, birthLine }) {
   const have = Object.keys(METRICS).filter(m => growth.points.some(p => p[m] != null) && growth.curves[m])
   const [metric, setMetric] = useState(have[0] || 'weight_kg')
   if (!have.length) return null
@@ -78,6 +78,10 @@ export default function GrowthChart({ growth }) {
         ))}
         <line x1={PL} x2={PL} y1={PT} y2={H - PB} stroke="currentColor" strokeOpacity="0.4" />
         <line x1={PL} x2={W - PR} y1={H - PB} y2={H - PB} stroke="currentColor" strokeOpacity="0.4" />
+        {lines[0].d.length > 1 && lines[2].d.length > 1 && (
+          <path data-testid="growth-band" d={`${path(lines[2].d)} ${lines[0].d.slice().reverse().map(([d, v]) => `L${sx(d).toFixed(1)},${sy(M.conv(v)).toFixed(1)}`).join(' ')} Z`}
+            fill="#e8dcc6" fillOpacity="0.6" stroke="none" />
+        )}
         {lines.map(l => (
           <g key={l.p}>
             <path d={path(l.d)} fill="none" stroke="#9ca3af" strokeWidth={l.p === '50' ? 1.5 : 1} strokeDasharray={l.p === '50' ? '' : '4 3'} />
@@ -87,7 +91,8 @@ export default function GrowthChart({ growth }) {
         {pts.length > 1 && <path d={pts.map((p, i) => `${i ? 'L' : 'M'}${sx(p.age_days).toFixed(1)},${sy(M.conv(p[key])).toFixed(1)}`).join(' ')} fill="none" stroke="#c2410c" strokeWidth="2.5" />}
         {pts.map(p => <circle key={p.id || p.on} cx={sx(p.age_days)} cy={sy(M.conv(p[key]))} r="4" fill="#c2410c" />)}
       </svg>
-      <div className="text-[11px] text-charcoal-500">Age on the bottom, {M.unit} on the side. Lines: WHO 3rd, 50th (middle) and 97th percentile.</div>
+      {birthLine && key === 'weight_kg' && <div data-testid="birth-line" className="text-sm font-semibold mt-1">{birthLine}</div>}
+      <div className="text-[11px] text-charcoal-500">Age on the bottom, {M.unit} on the side. Grey band: typical range (WHO 3rd to 97th percentile); middle line is the 50th.</div>
     </div>
   )
 }

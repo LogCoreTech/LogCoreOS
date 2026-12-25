@@ -114,3 +114,55 @@ def test_baby_age_person_who_is_not_the_household_baby_gets_no_baby_log(anna):
 def test_manifest_loads():
     from module_packages.character.manifest import MODULE
     assert MODULE.id == "character" and MODULE.get_router() is not None
+
+
+def _baby_profile(anna, **extra):
+    c = contacts_service.get_self_contact("Anna", create_if_missing=True)
+    prof = {"contact_id": c["id"], "birth_date": "2026-12-15", "sex": "girl", "birth_weight_oz": 121, **extra}
+    user_kv.update(FAMILY_STORE, "baby_profile_v1", lambda cur: prof, {})
+    return c
+
+
+def test_baby_mix_rings_growth_care_and_one_birth_date(anna):
+    from datetime import timedelta
+    from module_packages.daily.backend import baby, baby_health
+    c = _baby_profile(anna)
+    contacts_service.update_contact(contacts_service.POOL_HOUSEHOLD, c["id"], {"birthday": "2026-11-01"})  # stale: must lose
+    for mins in (240, 120, 30):
+        baby.add_entry(anna, "feed", at=(NOW - timedelta(minutes=mins)).isoformat(), side="bottle", oz=3, now=NOW)
+    baby.add_entry(anna, "diaper", at=(NOW - timedelta(minutes=60)).isoformat(), diaper="wet", now=NOW)
+    baby.add_entry(anna, "sleep", at=(NOW - timedelta(hours=8)).isoformat(), end_at=(NOW - timedelta(hours=5)).isoformat(), now=NOW)
+    baby_health.log_measure(anna, weight_oz=129, length_in=20.5, on="2026-12-24", now=NOW)
+    baby_health.add_milestone(anna, "First smile", on="2026-12-24", now=NOW)
+    baby_health.add_appointment(anna, "2026-12-28T15:30:00+00:00", "Weight check", now=NOW)
+    baby_health.mark_vaccine(anna, "hepb-1", done_on="2026-12-15", now=NOW)
+    baby_health.mark_vaccine(anna, "rsv-1", done_on="2026-12-15", now=NOW)
+    p = panel.build(anna, NOW)
+    assert p["level"]["age_days"] == 10 and p["mode"] == "baby"  # profile birth date, not the contact's
+    b = p["baby"]
+    rings = {r["key"]: r for r in b["rings"]}
+    assert rings["feeds"]["value"].startswith("3") and "sleep" in rings and rings["diapers"]["sub"] == "1 wet · 0 dirty"
+    assert b["birth_line"] == "7 lb 9 oz at birth → 8 lb 1 oz now"
+    assert {r["key"] for r in b["growth_stats"]} >= {"weight", "length"}
+    assert len(b["sleep_trend"]) == 7 and b["sleep_trend"][-1]["minutes"] == 180
+    assert b["milestones"][0]["title"] == "First smile" and b["milestones"][0]["age"] == 9
+    assert b["care"]["visits"][0]["title"] == "Weight check" and b["care"]["visits"][0]["when"].startswith("Mon Dec 28, 9:30 AM")
+    assert b["care"]["next"]["label"] == "1-month shots" and b["care"]["done"][0]["on"] == "2026-12-15"
+    assert b["fever_rule"]
+
+
+def test_baby_mix_empty_baby_has_no_invented_parts(anna):
+    _baby_profile(anna, birth_weight_oz=None)
+    b = panel.build(anna, NOW)["baby"]
+    assert b["rings"] == [] and b["growth_stats"] == [] and b["sleep_trend"] == [] and b["milestones"] == [] and b["birth_line"] is None
+
+
+def test_adult_rings_use_real_habits_goals_and_level(anna):
+    from module_packages.daily.backend import service as daily
+    c = contacts_service.get_self_contact("Anna", create_if_missing=True)
+    contacts_service.update_contact(contacts_service.POOL_HOUSEHOLD, c["id"], {"birthday": "1990-06-01"})
+    p = panel.build(anna, NOW)
+    keys = [r["key"] for r in p["rings"]]
+    assert "level" in keys and not any(k in keys for k in ("sleep", "steps"))  # no source for those yet
+    lvl = next(r for r in p["rings"] if r["key"] == "level")
+    assert lvl["label"] == "Days" and lvl["sub"].startswith("to Level 37")

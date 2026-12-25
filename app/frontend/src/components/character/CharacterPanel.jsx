@@ -1,8 +1,10 @@
 import GrowthChart from './GrowthChart'
+import { useContactPhotoUrl } from '../../module_packages/contacts/frontend/ContactAvatar'
 
-// The Character Panel: a game-style screen for one person. Sections come from
-// /character/me and depend on the age mode; a stat with no data isn't sent, so
-// nothing here is invented.
+// The Character Panel, "mix" look (owner pick, 2026-12-25): a gradient hero and
+// 2x2 rings on top, bar/stat cards below. Sections come from /character/me and
+// depend on the age mode; a stat with no data isn't sent, so nothing here is
+// invented.
 
 const Card = ({ title, badge, children, tone = '' }) => (
   <section className={`rounded-2xl border p-4 mb-3 ${tone || 'border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900'}`}>
@@ -35,30 +37,50 @@ function StatRow({ icon, label, value, note, frac }) {
   )
 }
 
+const shortDate = iso => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+
 function Hero({ p }) {
   const lv = p.level
+  const photo = useContactPhotoUrl(p.contact?.id, p.contact?.photo_ext)
+  const emoji = p.mode === 'baby' ? '👶' : p.mode === 'toddler' ? '🧒' : '🧑'
+  const chip = lv ? (p.mode === 'baby' ? `Day ${lv.age_days} · LV ${lv.level}` : `LV ${lv.level}`) : null
+  const line = p.mode === 'baby' && p.birthday
+    ? `${p.class || p.mode_label} · born ${shortDate(p.birthday)}`
+    : `${lv ? `${lv.age_text} · ` : ''}${p.mode_label}${p.class && p.mode !== 'baby' ? ` · ⚔ ${p.class}` : ''}`
   return (
-    <Card>
-      <div className="flex flex-col items-center text-center">
-        <div className="relative">
-          <div className="w-24 h-24 rounded-full border-4 border-orange-700 bg-gradient-to-br from-orange-100 to-orange-300 flex items-center justify-center text-5xl">
-            {p.mode === 'baby' ? '👶' : p.mode === 'toddler' ? '🧒' : p.mode === 'teen' ? '🧑' : '🧑'}
-          </div>
-          {lv && <span data-testid="level-badge" className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-orange-700 text-white text-xs font-bold px-2.5 py-1">LV {lv.level}</span>}
-        </div>
-        <h1 className="mt-4 text-2xl font-bold">{p.name}</h1>
-        <div className="text-sm text-charcoal-500">{lv ? `${lv.age_text} · ` : ''}{p.mode_label}</div>
-        {p.class && <div className="mt-2 rounded-full bg-orange-100 text-orange-900 px-3 py-1 text-sm">⚔ Class: {p.class}</div>}
+    <section data-testid="hero" className="relative rounded-b-[2rem] -mx-4 -mt-4 mb-4 px-4 pt-6 pb-6 text-center text-white bg-gradient-to-br from-orange-300 via-orange-500 to-orange-800">
+      {chip && <span data-testid="level-badge" className="absolute top-4 right-4 rounded-full bg-white text-orange-800 text-sm font-bold px-3 py-1.5 shadow">{chip}</span>}
+      <div className="flex justify-center pt-8">
+        {photo
+          ? <img src={photo} alt="" className="w-24 h-24 rounded-full object-cover border-4 border-white/80" />
+          : <div className="text-7xl leading-none drop-shadow" aria-hidden="true">{emoji}</div>}
       </div>
-      {lv && (
-        <div className="mt-3">
-          <div className="flex justify-between text-sm mb-1"><span>XP to {lv.next}</span><b>{lv.xp} / {lv.xp_max} {lv.xp_unit}</b></div>
-          <Bar frac={lv.xp / lv.xp_max} />
-        </div>
-      )}
-    </Card>
+      <h1 className="mt-3 text-3xl font-bold">{p.name}</h1>
+      <div className="text-sm opacity-90">{line}</div>
+    </section>
   )
 }
+
+function Ring({ r }) {
+  const R = 38, C = 2 * Math.PI * R
+  const frac = Math.max(0, Math.min(1, r.frac || 0))
+  const color = r.tone === 'green' ? '#3f8f5b' : '#c2410c'
+  return (
+    <div data-testid="ring" className="rounded-2xl border border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900 py-3 flex flex-col items-center">
+      <div className="relative w-[104px] h-[104px]">
+        <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90" aria-hidden="true">
+          <circle cx="50" cy="50" r={R} fill="none" stroke="#e8dcc6" strokeWidth="9" />
+          <circle cx="50" cy="50" r={R} fill="none" stroke={color} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(frac * C).toFixed(1)} ${C.toFixed(1)}`} />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center text-xl font-bold">{r.value}</div>
+      </div>
+      <b className="mt-1">{r.label}</b>
+      <span className="text-xs text-charcoal-500 text-center px-1">{r.sub}</span>
+    </div>
+  )
+}
+
+const Rings = ({ rings }) => rings?.length > 0 && <div className="grid grid-cols-2 gap-3 mb-3">{rings.map(r => <Ring key={r.key} r={r} />)}</div>
 
 function Dots({ dots }) {
   const cls = { yes: 'bg-orange-400', missed: 'bg-charcoal-300 dark:bg-charcoal-700', today: 'border-2 border-orange-500', none: 'bg-charcoal-200 dark:bg-charcoal-800' }
@@ -79,16 +101,35 @@ function Habits({ habits }) {
   )
 }
 
+function SleepTrend({ days, hi }) {
+  const max = Math.max(...days.map(d => d.minutes), (hi || 0) * 60, 60)
+  return (
+    <Card title="Sleep trend · hours per day">
+      <div className="flex items-end gap-2 h-24" role="img" aria-label="Hours slept each of the last 7 days">
+        {days.map(d => <i key={d.date} title={`${(d.minutes / 60).toFixed(1)} h`} className="flex-1 rounded-lg bg-orange-400" style={{ height: `${Math.max(6, (d.minutes / max) * 100)}%` }} />)}
+      </div>
+      <div className="flex justify-between text-sm text-charcoal-500 mt-1"><span>{shortDate(days[0].date)}</span><span>today</span></div>
+    </Card>
+  )
+}
+
+function Care({ care }) {
+  const n = care.next
+  return (
+    <Card title="Vaccines & appointments">
+      {n && <StatRow icon="💉" label={n.label} value={n.when} frac={n.frac} note={n.count > 1 ? `${n.count} doses · guideline, your pediatrician decides` : 'guideline, your pediatrician decides'} />}
+      {care.visits.map((v, i) => <div key={i} className="py-0.5 text-sm">📅 {v.title} · {v.when}</div>)}
+      {care.done.map((d, i) => <div key={i} className="py-0.5 text-sm">✔ {d.text} · {shortDate(d.on)}</div>)}
+    </Card>
+  )
+}
+
 function BabyBody({ b }) {
   return (
     <>
-      {b.stats_today.length > 0 && (
-        <Card title="Stats today">
-          {b.stats_today.map(s => <StatRow key={s.key} icon={s.icon} label={s.label} value={s.value} frac={s.frac} note={s.target_label} />)}
-        </Card>
-      )}
+      <Rings rings={b.rings} />
       {b.next_feed && (
-        <Card title="Next feed" badge="Estimate">
+        <Card title="Next feed" badge="Estimate" tone="border-orange-200 bg-orange-50 dark:bg-orange-950/30 dark:border-orange-900">
           <div className="flex justify-between items-baseline">
             <span className="text-3xl font-bold">~{b.next_feed.time}</span>
             <span className="text-sm text-charcoal-500">avg gap {b.next_feed.avg_gap}</span>
@@ -97,14 +138,31 @@ function BabyBody({ b }) {
           <div className="text-[11px] text-charcoal-500 mt-1">{b.next_feed.note}</div>
         </Card>
       )}
-      {b.growth.available && (
-        <Card title="Growth · WHO percentile" badge="Guideline">
-          <GrowthChart growth={b.growth} />
+      {b.fever_rule && (
+        <section className="rounded-2xl border border-red-200 bg-red-50 dark:bg-red-950/40 dark:border-red-900 text-red-900 dark:text-red-200 p-4 mb-3">
+          <b className="block">{b.fever_rule.title}</b>
+          <span className="text-sm">{b.fever_rule.text}</span>
+          <div className="text-xs mt-1 opacity-80">{b.fever_rule.note}</div>
+        </section>
+      )}
+      {(b.growth_stats.length > 0 || b.growth.available) && (
+        <Card title="Growth stats" badge="Guideline">
+          {b.growth_stats.map(s => <StatRow key={s.key} icon={s.icon} label={s.label} value={s.value} frac={s.frac} note={s.pct != null ? `${Math.round(s.pct)}th percentile` : null} />)}
+          {b.growth.available && <div className="mt-3 pt-3 border-t border-charcoal-200 dark:border-charcoal-800"><GrowthChart growth={b.growth} birthLine={b.birth_line} /></div>}
         </Card>
       )}
       {!b.growth.available && b.growth.need.length > 0 && b.growth.points.length > 0 && (
         <Card title="Growth · WHO percentile"><p className="text-sm text-charcoal-500">Add the baby&apos;s {b.growth.need.join(' and ')} in All details to draw the WHO chart.</p></Card>
       )}
+      {b.sleep_trend.length > 0 && <SleepTrend days={b.sleep_trend} hi={b.sleep_typical_hi} />}
+      {b.milestones.length > 0 && (
+        <Card title="Milestones">
+          {b.milestones.map((m, i) => (
+            <div key={i} className="flex justify-between gap-2 py-1"><span>⭐ {m.title}</span><b className="text-sm text-charcoal-500 whitespace-nowrap">{shortDate(m.on)}{m.age != null ? ` · day ${m.age}` : ''}</b></div>
+          ))}
+        </Card>
+      )}
+      {b.care && <Care care={b.care} />}
       {b.history.length > 0 && (
         <Card title="Recent history">
           {b.history.map((h, i) => (
@@ -113,13 +171,6 @@ function BabyBody({ b }) {
             </div>
           ))}
         </Card>
-      )}
-      {b.fever_rule && (
-        <section className="rounded-2xl border border-red-200 bg-red-50 dark:bg-red-950/40 dark:border-red-900 text-red-900 dark:text-red-200 p-4 mb-3">
-          <b className="block">{b.fever_rule.title}</b>
-          <span className="text-sm">{b.fever_rule.text}</span>
-          <div className="text-xs mt-1 opacity-80">{b.fever_rule.note}</div>
-        </section>
       )}
     </>
   )
@@ -132,12 +183,13 @@ export default function CharacterPanel({ p, onDetails }) {
       {p.mode === 'baby' && p.baby && <BabyBody b={p.baby} />}
       {p.mode !== 'baby' && (
         <>
+          <Rings rings={p.rings} />
           {p.habits?.length > 0 && <Habits habits={p.habits} />}
           {p.health?.length > 0 && (
             <Card title="Health stats">{p.health.map(h => <StatRow key={h.label} label={h.label} value={h.value} />)}</Card>
           )}
           {p.goals?.length > 0 && (
-            <Card title="Goals">
+            <Card title="Goals · from Bailey Home">
               {p.goals.map(g => <StatRow key={g.id} label={`${g.title}${g.family ? ' 🏠' : ''}`} value={`${g.pct}%`} frac={g.pct / 100} />)}
             </Card>
           )}

@@ -88,6 +88,10 @@ def _n(v) -> str:
     return f"{v:g}" if isinstance(v, (int, float)) else str(v)
 
 
+def _ord(n: int) -> str:
+    return "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+
+
 def _hm(minutes: float) -> str:
     m = int(round(minutes))
     return f"{m // 60} h {m % 60:02d} m" if m >= 60 else f"{m} m"
@@ -133,6 +137,92 @@ def _per_day_average(rows: list[dict], kind: str, tz: ZoneInfo, today: date) -> 
     return round(sum(counts.values()) / len(counts), 1) if counts else None
 
 
+def _sleep_by_day(rows: list[dict], tz: ZoneInfo, today: date, now: datetime, n: int = 7) -> list[dict]:
+    """Minutes slept per local day for the last n days (today included), each sleep
+    clipped to the day; an open sleep runs to now. Days with no sleep logged stay 0."""
+    out = []
+    for i in range(n - 1, -1, -1):
+        d = today - timedelta(days=i)
+        lo = datetime.combine(d, datetime.min.time(), tzinfo=tz)
+        hi = lo + timedelta(days=1)
+        mins = 0.0
+        for e in rows:
+            if e["kind"] != "sleep" or e.get("hidden"):
+                continue
+            a = datetime.fromisoformat(e["at"])
+            b = datetime.fromisoformat(e["end_at"]) if e.get("end_at") else now
+            s, t = max(a, lo), min(b, hi, now)
+            if t > s:
+                mins += (t - s).total_seconds() / 60
+        out.append({"date": d.isoformat(), "minutes": round(mins)})
+    return out
+
+
+def _oz_text(oz: float) -> str:
+    lb, o = divmod(round(oz), 16)
+    return f"{lb} lb {o} oz"
+
+
+def _growth_stats(g: dict) -> tuple[list[dict], str | None]:
+    """Latest weight/length/head as bar rows (bar = WHO percentile) and the
+    'X at birth -> Y now' line. Only what was measured."""
+    rows = []
+    latest = g.get("latest", {})
+    w = latest.get("weight_kg")
+    if w:
+        rows.append({"key": "weight", "icon": "⚖", "label": "Weight", "value": _oz_text(w["value"] * 35.274), "pct": w.get("percentile")})
+    ln = latest.get("length_cm")
+    if ln:
+        rows.append({"key": "length", "icon": "📏", "label": "Length", "value": f"{ln['value'] / 2.54:.1f} in", "pct": ln.get("percentile")})
+    h = latest.get("head_cm")
+    if h:
+        rows.append({"key": "head", "icon": "🧠", "label": "Head", "value": f"{h['value'] / 2.54:.1f} in", "pct": h.get("percentile")})
+    for r in rows:
+        r["frac"] = r["pct"] / 100 if r.get("pct") is not None else None
+    line = None
+    pts = [p for p in g.get("points", []) if p.get("weight_kg")]
+    if len(pts) > 1 and pts[0].get("id") == "birth":
+        line = f"{_oz_text(pts[0]['weight_kg'] * 35.274)} at birth → {_oz_text(pts[-1]['weight_kg'] * 35.274)} now"
+    return rows, line
+
+
+def _ago_days(d: date, today: date) -> str:
+    n = (d - today).days
+    return "today" if n == 0 else f"in {n} day{'s' if n != 1 else ''}" if n > 0 else f"{-n} day{'s' if n != -1 else ''} ago"
+
+
+def _vaccines_and_visits(t: datetime, tz: ZoneInfo, today: date) -> dict | None:
+    from module_packages.daily.backend import baby_health
+
+    sched = baby_health.vaccine_schedule(today)["items"]
+    open_ = [i for i in sched if i["status"] != "done" and i.get("due")]
+    nxt = None
+    if open_:
+        first = min(open_, key=lambda i: (i["status"] == "upcoming", i["due"]))
+        d = date.fromisoformat(first["due"])
+        same = [i for i in open_ if i["due"] == first["due"]]
+        label = f"{first['from_months']}-month shots" if first["from_months"] else first["vaccine"]
+        days = (d - today).days
+        nxt = {"label": label, "count": len(same), "due": first["due"], "status": first["status"] if days <= 0 else "upcoming",
+               "when": "due now" if days <= 0 else _ago_days(d, today),
+               "frac": 1.0 if days <= 0 else max(0.05, min(1.0, 1 - days / 90))}
+    done = sorted((i for i in sched if i["status"] == "done"), key=lambda i: i["done_on"], reverse=True)[:2]
+    ov = baby_health.overview(t)
+    visits = []
+    for a in ov["appointments"]:
+        when = datetime.fromisoformat(a["at"].replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        if when >= t and not a.get("done"):
+            visits.append((when, a))
+    visits = [{"title": a.get("title") or "Appointment", "when": w.astimezone(tz).strftime("%a %b %d, %I:%M %p").replace(" 0", " ")}
+              for w, a in sorted(visits, key=lambda x: x[0])[:3]]
+    if not (nxt or done or visits):
+        return None
+    return {"next": nxt, "visits": visits,
+            "done": [{"text": f"{i['vaccine']} {i['dose']}".split(" (")[0], "on": i["done_on"]} for i in done]}
+
+
 def baby_sections(user: dict, contact: dict, now: datetime | None = None) -> dict:
     from module_packages.daily.backend import baby, baby_health, baby_profile, baby_growth
 
@@ -142,7 +232,8 @@ def baby_sections(user: dict, contact: dict, now: datetime | None = None) -> dic
     today = t.astimezone(tz).date()
     s = baby.summary(user["name"], now=t)
     log = baby.list_entries(user["name"], limit=300)["entries"]
-    days = (today - _date(prof.get("birth_date") or contact.get("birthday"))).days if (prof.get("birth_date") or contact.get("birthday")) else None
+    bd = _date(prof.get("birth_date"))  # ONE birth date for the baby: the profile's
+    days = (today - bd).days if bd else None
 
     stats = []
     avg_feed = _per_day_average(log, "feed", tz, today)
@@ -182,7 +273,36 @@ def baby_sections(user: dict, contact: dict, now: datetime | None = None) -> dic
     fever = None
     if ov.get("under_3_months") is not False:  # young, or birth date not known yet: show the rule
         fever = {"title": "Doctor's rule: fever", "text": ov["rule"], "note": GUIDE}
+    growth_rows, birth_line = _growth_stats(g)
+    typical = None
+    for limit, rng in SLEEP_TYPICAL:
+        if days is not None and days < limit:
+            typical = rng
+            break
+    rings = []
+    by = {x["key"]: x for x in stats}
+    if "feeds" in by:
+        f = by["feeds"]
+        rings.append({"key": "feeds", "value": f["value"] + (f"/{round(f['target'])}" if f.get("target") else ""), "label": "Feeds", "sub": "today", "frac": f.get("frac") or 0})
+    if "sleep" in by:
+        hi = typical[1] if typical else None
+        rings.append({"key": "sleep", "value": f"{s['sleep_today_minutes'] / 60:.0f}h", "label": "Sleep",
+                      "sub": f"of ~{hi} h" if hi else "today", "frac": by["sleep"].get("frac") or 0})
+    if "diapers" in by:
+        rings.append({"key": "diapers", "value": str(s["diapers_today"]), "label": "Diapers",
+                      "sub": f"{s['wet_today']} wet · {s['dirty_today']} dirty", "frac": by["diapers"].get("frac") or 0})
+    wp = (g.get("latest", {}).get("weight_kg") or {}).get("percentile")
+    if wp is not None:
+        n = round(wp)
+        rings.append({"key": "weight", "value": f"{n}{_ord(n)}", "label": "Weight", "sub": "percentile", "frac": wp / 100, "tone": "green"})
+    sleep_days = _sleep_by_day(log, tz, today, t)
+    ov_ms = ov.get("milestones", [])
+    milestones = [{"title": m["title"], "on": m["on"], "age": (_date(m["on"]) - _date(prof["birth_date"])).days if _date(prof.get("birth_date")) and _date(m["on"]) else None}
+                  for m in ov_ms[:6]]
     return {
+        "rings": rings, "growth_stats": growth_rows, "birth_line": birth_line,
+        "sleep_trend": sleep_days if any(d["minutes"] for d in sleep_days) else [], "sleep_typical_hi": typical[1] if typical else None,
+        "milestones": milestones, "care": _vaccines_and_visits(t, tz, today),
         "stats_today": stats, "next_feed": next_feed, "history": history, "fever_rule": fever,
         "growth": {"available": bool(g["points"]) and bool(g["curves"]), "need": g.get("need", []), "points": g["points"],
                    "curves": {m: {str(p): v for p, v in c.items() if str(p) in ("3", "50", "97")} for m, c in g["curves"].items()},
@@ -264,6 +384,26 @@ def health_sections(contact: dict) -> list[dict]:
     return out
 
 
+def adult_rings(habits: list[dict], goals: list[dict], lv: dict | None) -> list[dict]:
+    """Rings from data that exists: the two best habit streaks (a workout habit first),
+    average goal progress, days to the next level. Sleep and steps rings wait for a
+    source of that data; nothing is invented."""
+    rings = []
+    ranked = sorted(habits, key=lambda h: (not any(w in h["label"].lower() for w in ("workout", "exercise", "gym", "run")), -h["streak"]))
+    for h in ranked[:2]:
+        n = h["streak"]
+        rings.append({"key": f"habit-{h['id']}", "value": f"{n}🔥" if n else "0", "label": h["label"], "sub": "day streak",
+                      "frac": min(1.0, n / len(h["dots"])) if h["dots"] else 0})
+    if goals:
+        avg = round(sum(g["pct"] for g in goals) / len(goals))
+        rings.append({"key": "goals", "value": f"{avg}%", "label": "Goals", "sub": "average progress", "frac": avg / 100})
+    if lv:
+        left = lv["xp_max"] - lv["xp"]
+        rings.append({"key": "level", "value": str(left), "label": "Days", "sub": lv["next"].split(" (")[0].replace("Level ", "to Level "),
+                      "frac": lv["xp"] / lv["xp_max"], "tone": "green"})
+    return rings
+
+
 # -- the whole panel -----------------------------------------------------------------
 
 
@@ -281,8 +421,8 @@ def build(user: dict, now: datetime | None = None) -> dict:
 
         prof = baby_profile.get()
         is_baby = _is_household_baby(contact, prof)
-        if is_baby and not birthday:
-            birthday = prof.get("birth_date")
+        if is_baby and prof.get("birth_date"):
+            birthday = prof["birth_date"]  # ONE birth date for the baby: the profile's
     except Exception:
         prof = {}
     mode = age_mode(birthday, today) or "adult"
@@ -312,6 +452,7 @@ def build(user: dict, now: datetime | None = None) -> dict:
         goals = goal_sections(user)
         hist = history_sections(user, tz, today)
         health = health_sections(contact)
-        out.update({"habits": habits, "goals": goals, "history": hist, "health": health})
+        out.update({"habits": habits, "goals": goals, "history": hist, "health": health,
+                    "rings": adult_rings(habits, goals, lv)})
         out["sections"] = [k for k, v in (("habits", habits), ("health", health), ("goals", goals), ("history", hist)) if v]
     return out
