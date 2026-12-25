@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-25
+
+### Added
+
+- **Baby log, slice 2: health.** Temperature (under 3 months, 100.4 F or higher says call the doctor now, with or without a birth date), weight and length with WHO growth percentiles and a chart, jaundice and symptoms, medicine and vitamin D with the next time due, appointments with questions, the CDC vaccine schedule from the birth date, and milestones with photos (JPEG, PNG, WebP or HEIC, up to 10 MB, kept on the box; hidden milestones don't serve their photos). The baby profile has a boy/girl field that picks the growth chart. Bad request bodies get a 422, never a 500. Nothing is deleted: Hide and Restore; guests are blocked.
+- **For AI and MCP users:** 16 new Today tools: `log_temperature`, `log_baby_weight`, `log_baby_measurement`, `log_jaundice`, `log_medicine`, `log_vitamin_d`, `log_symptom`, `get_baby_health`, `get_baby_growth`, `add_baby_appointment`, `edit_baby_health_record`, `get_baby_health_log`, `hide_baby_health_record`, `get_baby_vaccines`, `mark_baby_vaccine_done`, `add_baby_milestone`. API: `/api/v1/daily/baby/health`, `/growth`, `/vaccines`, `/milestones`.
+
 ## [0.11.0] — 2026-12-25
 
 ### Added

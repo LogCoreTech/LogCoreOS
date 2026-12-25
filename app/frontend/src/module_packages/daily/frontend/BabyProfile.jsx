@@ -5,7 +5,7 @@ import { daily } from './api'
 // The baby's profile and birth record. Every field may be blank and filled in later.
 const IN = 'w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3 text-lg'
 const FIELDS = [
-  ['name', 'Name'], ['birth_date', 'Birth date', 'date'], ['birth_time', 'Birth time (e.g. 3:42 AM)'],
+  ['name', 'Name'], ['sex', 'Boy or girl (picks the WHO growth chart)'], ['birth_date', 'Birth date', 'date'], ['birth_time', 'Birth time (e.g. 3:42 AM)'],
   ['place', 'Place of birth'], ['hospital', 'Hospital'], ['pediatrician', 'Pediatrician'],
   ['delivery_type', 'Delivery type'], ['blood_type', 'Blood type (e.g. O+)'],
   ['birth_weight_oz', 'Birth weight (ounces)', 'num'], ['length_in', 'Length (inches)', 'num'],

@@ -281,3 +281,62 @@ def test_slice1_tools(users):
     assert "error" in execute("log_diaper", {"diaper": "?"}, anna)
     for t in ("get_baby_today", "get_baby_log", "get_baby_profile"):
         assert t in READ_TOOLS
+
+
+# -- reviewer fixes (s787) -----------------------------------------------------
+
+
+def test_edit_validates_and_leaves_entry_unchanged_on_error(users):
+    anna, _ = users
+    f = baby.add_entry(anna, "feed", at=ago(30), side="L", minutes=10, now=NOW)
+    for bad in ({"side": "up"}, {"minutes": -5}, {"oz": -1}):
+        with pytest.raises(ValueError):
+            baby.edit_entry(anna, f["id"], note="changed", **bad)
+    assert baby.list_entries("Anna")["entries"][0]["note"] == ""  # nothing half-applied
+    assert baby.edit_entry(anna, f["id"], side="bottle")["side"] == "bottle"
+    d = baby.add_entry(anna, "diaper", diaper="wet", now=NOW)
+    with pytest.raises(ValueError):
+        baby.edit_entry(anna, d["id"], side="L")
+    s = baby.add_entry(anna, "sleep", at=ago(60), end_at=ago(30), now=NOW)
+    with pytest.raises(ValueError):
+        baby.edit_entry(anna, s["id"], end_at=ago(90))
+
+
+def test_kind_error_lists_pump_and_tummy(users):
+    anna, _ = users
+    with pytest.raises(ValueError, match="pump, tummy"):
+        baby.add_entry(anna, "poke", now=NOW)
+
+
+def test_read_tools_do_not_run_the_note_import(users):
+    anna, _ = users
+    notes_service.create_folder("Anna", "Family")
+    notes_service.create_note("Anna", "Family/Baby Log", NOTE)
+    execute("baby_summary", {}, anna)
+    execute("get_baby_today", {}, anna)
+    assert baby.list_entries("Anna")["total"] == 0  # reads wrote nothing
+    baby.card(anna, NOW)  # the Today card still does the one-time import
+    assert baby.list_entries("Anna")["total"] > 0
+
+
+def test_guest_gets_403_on_baby_reads(users):
+    from fastapi import HTTPException
+
+    from module_packages.daily.backend import router
+
+    guest = auth_service.create_user("g2@example.com", "password123", "Gus2")
+    guest["feature_role"] = "guest"
+    with pytest.raises(HTTPException) as e:
+        router._not_guest(guest)
+    assert e.value.status_code == 403
+
+
+def test_profile_update_makes_one_contact(users):
+    from module_packages.daily.backend import baby_profile
+    from services import contacts_service
+
+    anna, ben = users
+    baby_profile.update(anna, {"name": "Rae"})
+    baby_profile.update(ben, {"birth_date": "2026-12-25"})
+    kids = [c for c in contacts_service.list_contacts(contacts_service.pool_for()) if c.get("relationship") == "child"]
+    assert len(kids) == 1 and baby_profile.get()["contact_id"] == kids[0]["id"]

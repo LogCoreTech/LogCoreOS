@@ -3,20 +3,29 @@ agent_tools.py: one thin route per tool, all on the signed-in person's own data.
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from module_packages.daily.backend import baby, baby_profile, service
+from module_packages.daily.backend import baby, baby_health, baby_profile, service
 from routers.auth import require_module
+from services import family_scope
 
 _require = require_module("daily")
 router = APIRouter()
 
 
+def _not_guest(user: dict = Depends(_require)) -> dict:
+    """The baby log is family-only: guests get 403 on reads as well as writes."""
+    if family_scope.is_guest(user):
+        raise HTTPException(status_code=403, detail="Guests can't see the baby log.")
+    return user
+
+
 def _run(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
-    except ValueError as exc:
+    except (ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
 
@@ -151,13 +160,13 @@ class BabyEdit(BaseModel):
 
 
 @router.get("/baby")
-def baby_card(user: dict = Depends(_require)):
+def baby_card(user: dict = Depends(_not_guest)):
     return baby.card(user)
 
 
 @router.get("/baby/entries")
 def baby_entries(
-    date: str | None = None, limit: int = 50, include_hidden: bool = False, user: dict = Depends(_require)
+    date: str | None = None, limit: int = 50, include_hidden: bool = False, user: dict = Depends(_not_guest)
 ):
     return baby.list_entries(user["name"], date, limit, include_hidden)
 
@@ -188,10 +197,102 @@ def baby_edit(entry_id: str, body: BabyEdit, user: dict = Depends(_require)):
 
 
 @router.get("/baby/profile")
-def baby_profile_get(user: dict = Depends(_require)):
+def baby_profile_get(user: dict = Depends(_not_guest)):
     return baby_profile.get()
 
 
 @router.put("/baby/profile")
 def baby_profile_put(body: dict, user: dict = Depends(_require)):
     return _run(baby_profile.update, user, body)
+
+
+# -- baby health, growth, visits, vaccines, firsts (slice 2) ----------------------
+
+_LOGGERS = {
+    "temp": baby_health.log_temp, "weight": baby_health.log_weight, "measure": baby_health.log_measure,
+    "jaundice": baby_health.log_jaundice, "medicine": baby_health.log_medicine,
+    "vitamin-d": baby_health.log_vitamin_d, "symptom": baby_health.log_symptom,
+    "appointment": baby_health.add_appointment, "milestone": baby_health.add_milestone,
+}
+
+
+@router.get("/baby/health")
+def baby_health_get(user: dict = Depends(_not_guest)):
+    return baby_health.overview()
+
+
+@router.get("/baby/health/records")
+def baby_health_records(type: str | None = None, include_hidden: bool = False, limit: int = 100,
+                        user: dict = Depends(_not_guest)):
+    return _run(baby_health.list_records, type, include_hidden, limit)
+
+
+_RESERVED = {"now", "user", "record_id"}
+
+
+def _check_body(body: dict, allowed) -> None:
+    """Unknown keys and the server-only 'now' are a 422, never a 500."""
+    bad = sorted(k for k in body if not isinstance(k, str) or k in _RESERVED or (allowed is not None and k not in allowed))
+    if bad:
+        raise HTTPException(status_code=422, detail="Not allowed: " + ", ".join(map(str, bad)))
+
+
+@router.post("/baby/health/{kind}")
+def baby_health_add(kind: str, body: dict, user: dict = Depends(_require)):
+    fn = _LOGGERS.get(kind)
+    if fn is None:
+        raise HTTPException(status_code=404, detail="Unknown kind: " + ", ".join(_LOGGERS))
+    import inspect
+    _check_body(body, set(inspect.signature(fn).parameters) - {"user"})
+    return _run(fn, user, **body)
+
+
+@router.patch("/baby/health/records/{record_id}")
+def baby_health_edit(record_id: str, body: dict, user: dict = Depends(_require)):
+    _check_body(body, {f for fields in baby_health.EDITABLE.values() for f in fields})
+    return _run(baby_health.edit_record, user, record_id, **body)
+
+
+@router.post("/baby/health/records/{record_id}/hide")
+def baby_health_hide(record_id: str, user: dict = Depends(_require)):
+    return _run(baby_health.set_hidden, user, record_id, True)
+
+
+@router.post("/baby/health/records/{record_id}/restore")
+def baby_health_restore(record_id: str, user: dict = Depends(_require)):
+    return _run(baby_health.set_hidden, user, record_id, False)
+
+
+@router.get("/baby/growth")
+def baby_growth_get(user: dict = Depends(_not_guest)):
+    return baby_health.growth()
+
+
+@router.get("/baby/vaccines")
+def baby_vaccines_get(user: dict = Depends(_not_guest)):
+    return baby_health.vaccine_schedule()
+
+
+class VaccineBody(BaseModel):
+    done_on: str | None = None
+    note: str = ""
+
+
+@router.post("/baby/vaccines/{code}/done")
+def baby_vaccine_done(code: str, body: VaccineBody, user: dict = Depends(_require)):
+    return _run(baby_health.mark_vaccine, user, code, body.done_on, body.note)
+
+
+@router.post("/baby/milestones/{record_id}/photo")
+async def baby_photo_add(record_id: str, file: UploadFile = File(...), on: str | None = Form(None),
+                         user: dict = Depends(_require)):
+    data = await file.read(baby_health.PHOTO_MAX + 1)  # never read more than the cap
+    return _run(baby_health.add_photo, user, record_id, data, file.content_type or "", on)
+
+
+@router.get("/baby/milestones/{record_id}/photo/{index}")
+def baby_photo_get(record_id: str, index: int, user: dict = Depends(_not_guest)):
+    path, mime = baby_health.photo_file(record_id, index)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such photo")
+    return FileResponse(str(path), media_type=mime)

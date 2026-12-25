@@ -1,5 +1,5 @@
 // Client for /api/v1/daily (the Today screen). Mirrors the AI/MCP tools.
-import { get, post, put, patch, del } from '../../../lib/api'
+import { get, post, put, patch, del, BASE } from '../../../lib/api'
 
 export const daily = {
   today:      ()                => get('/daily'),
@@ -20,4 +20,21 @@ export const daily = {
   babyProfile:()                => get('/daily/baby/profile'),
   babySaveProfile:(body)        => put('/daily/baby/profile', body),
   babyHide:   (id)              => post(`/daily/baby/entries/${encodeURIComponent(id)}/hide`, {}),
+  health:     ()                => get('/daily/baby/health'),
+  healthAdd:  (kind, body)      => post(`/daily/baby/health/${kind}`, body),
+  healthEdit: (id, body)        => patch(`/daily/baby/health/records/${encodeURIComponent(id)}`, body),
+  healthHide: (id)              => post(`/daily/baby/health/records/${encodeURIComponent(id)}/hide`, {}),
+  growth:     ()                => get('/daily/baby/growth'),
+  vaccines:   ()                => get('/daily/baby/vaccines'),
+  vaccineDone:(code, body)      => post(`/daily/baby/vaccines/${encodeURIComponent(code)}/done`, body),
+  photoUrl:   (id, i)           => `${BASE}/daily/baby/milestones/${encodeURIComponent(id)}/photo/${i}`,
+  addPhoto: async (id, file, on) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (on) fd.append('on', on)
+    const res = await fetch(`${BASE}/daily/baby/milestones/${encodeURIComponent(id)}/photo`, { method: 'POST', credentials: 'include', body: fd })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.detail || 'Could not add the photo')
+    return data
+  },
 }

@@ -105,7 +105,7 @@ def add_entry(
     name = user["name"]
     kind = (kind or "").strip().lower()
     if kind not in KINDS:
-        raise ValueError("kind must be feed, sleep, diaper or note")
+        raise ValueError("kind must be feed, sleep, diaper, pump, tummy or note")
     when = _parse(at, name, "at") if at else _utc(now)
     e: dict[str, Any] = {
         "id": entry_id or uuid.uuid4().hex[:10],
@@ -236,25 +236,43 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
         for x in cur["entries"]:
             if x["id"] != entry_id:
                 continue
+            y = dict(x)  # validate on a copy; the entry changes only if all of it is fine
             for k, v in changes.items():
                 if v is None:
                     continue
                 if k in ("at", "end_at"):
-                    x[k] = _iso(_parse(v, name, k)) if v != "" else None
+                    y[k] = _iso(_parse(v, name, k)) if v != "" else None
                 elif k in ("minutes", "oz"):
-                    x[k] = float(v)
+                    n = float(v)
+                    if n < 0:
+                        raise ValueError(f"{k} can't be negative")
+                    y[k] = n
                 elif k == "side":
-                    x[k] = v
+                    ok = {"feed": SIDES, "pump": PUMP_SIDES}.get(y["kind"])
+                    if ok is None:
+                        raise ValueError(f"A {y['kind']} entry has no side")
+                    s = {"left": "L", "right": "R", "l": "L", "r": "R", "b": "bottle", "both": "both"}.get(
+                        str(v).strip().lower(), str(v).strip()
+                    )
+                    if s.lower() == "bottle":
+                        s = "bottle"
+                    if s not in ok:
+                        raise ValueError("side must be " + ", ".join(ok))
+                    y[k] = s
                 elif k == "milk":
                     if v and v.lower() not in MILKS:
                         raise ValueError("milk must be breastmilk or formula")
-                    x[k] = v.lower()
+                    y[k] = v.lower()
                 elif k == "diaper":
                     if v.lower() not in DIAPERS:
                         raise ValueError("A diaper needs wet, dirty or both")
-                    x[k] = v.lower()
+                    y[k] = v.lower()
                 elif k == "note":
-                    x[k] = str(v).strip()
+                    y[k] = str(v).strip()
+            if y["kind"] == "sleep" and y.get("end_at") and datetime.fromisoformat(y["end_at"]) < datetime.fromisoformat(y["at"]):
+                raise ValueError("Sleep can't end before it starts")
+            x.clear()
+            x.update(y)
             x["edited_by"] = name
             box["e"] = x
         return cur

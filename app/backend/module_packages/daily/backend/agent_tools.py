@@ -3,11 +3,11 @@ and changed here: the daily chain, the focus, the seven areas, the 2-minute
 list and the settings. Reads are grantable with Today -> read; writes need
 Today -> write. Same shape as the Calendar module's agent_tools.py."""
 
-from module_packages.daily.backend import baby, baby_profile, service
+from module_packages.daily.backend import baby, baby_health, baby_profile, service
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD (default: today)"}
 _PROFILE = {
-    "name": {"type": "string"}, "birth_date": {"type": "string", "description": "YYYY-MM-DD"},
+    "name": {"type": "string"}, "sex": {"type": "string", "description": "boy or girl (picks the WHO growth chart)"}, "birth_date": {"type": "string", "description": "YYYY-MM-DD"},
     "birth_time": {"type": "string", "description": "e.g. 3:42 AM"}, "place": {"type": "string"},
     "hospital": {"type": "string"}, "pediatrician": {"type": "string"},
     "delivery_type": {"type": "string"}, "blood_type": {"type": "string", "description": "A+, O-, ..."},
@@ -15,6 +15,7 @@ _PROFILE = {
     "length_in": {"type": "number"}, "head_circumference_in": {"type": "number"},
     "apgar_1": {"type": "number"}, "apgar_5": {"type": "number"}, "notes": {"type": "string"},
 }
+_AT = {"type": "string", "description": "When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}
 _NONE = {"type": "object", "properties": {}, "required": []}
 
 
@@ -230,8 +231,92 @@ TOOL_SCHEMAS = [
         "description": "Create the birth record and the baby's person in Contacts (name, birth_date, birth_time, place, weight, length, head, APGAR, blood type, delivery type, pediatrician, hospital, notes; any may be blank). Refuses if one exists.",
         "input_schema": _obj(_PROFILE),
     },
+    {
+        "name": "log_temperature",
+        "description": "Log the baby's temperature (unit F or C). Returns the plain AAP fact: under 3 months, 100.4 F / 38 C or higher = call the doctor now (call_doctor_now is true then). No advice beyond that.",
+        "input_schema": _obj({"value": {"type": "number"}, "unit": {"type": "string", "enum": ["F", "C"]}, "method": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["value"]),
+    },
+    {
+        "name": "log_baby_weight",
+        "description": "Log a weight check: weight_oz, or lb and oz. Also feeds the growth chart (WHO percentile returned when birth date and sex are set).",
+        "input_schema": _obj({"weight_oz": {"type": "number"}, "lb": {"type": "number"}, "oz": {"type": "number"}, "on": _DATE, "note": {"type": "string"}}),
+    },
+    {
+        "name": "log_baby_measurement",
+        "description": "Log a growth check with weight_oz, length_in and/or head_in (inches). Returns WHO percentiles.",
+        "input_schema": _obj({"weight_oz": {"type": "number"}, "length_in": {"type": "number"}, "head_in": {"type": "number"}, "on": _DATE, "note": {"type": "string"}}),
+    },
+    {
+        "name": "log_jaundice",
+        "description": "Log a jaundice note (what was seen, optional bilirubin number from a test and where).",
+        "input_schema": _obj({"note": {"type": "string"}, "bilirubin": {"type": "number"}, "where": {"type": "string"}, "at": _AT}),
+    },
+    {
+        "name": "log_medicine",
+        "description": "Log a medicine given: name, dose, time; next_due or interval_hours sets when the next one is due.",
+        "input_schema": _obj({"name": {"type": "string"}, "dose": {"type": "string"}, "interval_hours": {"type": "number"}, "next_due": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["name"]),
+    },
+    {
+        "name": "log_vitamin_d",
+        "description": "Log vitamin D drops given (next due in 24 hours).",
+        "input_schema": _obj({"dose": {"type": "string"}, "at": _AT}),
+    },
+    {
+        "name": "log_symptom",
+        "description": "Log a symptom in plain words (e.g. 'congested', 'spit up a lot') with a free note.",
+        "input_schema": _obj({"symptom": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["symptom"]),
+    },
+    {
+        "name": "get_baby_health",
+        "description": "The health screen in one read: latest temperatures, jaundice notes, medicines and next-due times, symptoms, weights, appointments, firsts, and vaccines due now.",
+        "input_schema": _NONE,
+    },
+    {
+        "name": "get_baby_growth",
+        "description": "Growth points (birth + checks) with WHO percentiles for weight, length and head, and the latest of each. Needs the birth date and sex in the profile.",
+        "input_schema": _NONE,
+    },
+    {
+        "name": "add_baby_appointment",
+        "description": "Add a pediatrician visit: at (date/time), title, provider, questions to ask (list), said (what the doctor said, after).",
+        "input_schema": _obj({"at": _AT, "title": {"type": "string"}, "provider": {"type": "string"}, "questions": {"type": "array", "items": {"type": "string"}}, "said": {"type": "string"}}, ["at"]),
+    },
+    {
+        "name": "edit_baby_health_record",
+        "description": "Fix or add to a health record by id (from get_baby_health_log): e.g. an appointment's questions or said, a medicine's dose, a milestone's note.",
+        "input_schema": _obj({"id": {"type": "string"}, "at": {"type": "string"}, "on": {"type": "string"}, "note": {"type": "string"}, "name": {"type": "string"}, "dose": {"type": "string"}, "next_due": {"type": "string"}, "title": {"type": "string"}, "provider": {"type": "string"}, "questions": {"type": "array", "items": {"type": "string"}}, "said": {"type": "string"}, "symptom": {"type": "string"}, "weight_oz": {"type": "number"}, "length_in": {"type": "number"}, "head_in": {"type": "number"}, "bilirubin": {"type": "number"}, "done_on": {"type": "string"}}, ["id"]),
+    },
+    {
+        "name": "get_baby_health_log",
+        "description": "Health records newest first, with ids. Optional type: temp, measure, jaundice, medicine, symptom, appointment, vaccine, milestone.",
+        "input_schema": _obj({"type": {"type": "string"}, "limit": {"type": "integer"}, "include_hidden": {"type": "boolean"}}),
+    },
+    {
+        "name": "hide_baby_health_record",
+        "description": "Hide a wrong health record by id (nothing is deleted); restore=true brings it back.",
+        "input_schema": _obj({"id": {"type": "string"}, "restore": {"type": "boolean"}}, ["id"]),
+    },
+    {
+        "name": "get_baby_vaccines",
+        "description": "The CDC vaccine schedule birth to 2 years with due dates from the birth date, status (done, due, overdue, upcoming) and done dates. The pediatrician sets the real schedule.",
+        "input_schema": _NONE,
+    },
+    {
+        "name": "mark_baby_vaccine_done",
+        "description": "Mark a vaccine dose done by code (like dtap-1, hepb-2; codes are in get_baby_vaccines) on a date.",
+        "input_schema": _obj({"code": {"type": "string"}, "done_on": _DATE, "note": {"type": "string"}}, ["code"]),
+    },
+    {
+        "name": "add_baby_milestone",
+        "description": "Record a milestone or first (first smile, rolled over) with its date and a note. Photos are added on the screen.",
+        "input_schema": _obj({"title": {"type": "string"}, "on": _DATE, "note": {"type": "string"}}, ["title"]),
+    },
 ]
 READ_TOOLS = [
+    "get_baby_health",
+    "get_baby_growth",
+    "get_baby_health_log",
+    "get_baby_vaccines",
     "get_baby_today",
     "get_baby_log",
     "get_baby_profile",
@@ -270,19 +355,35 @@ def execute(name: str, inputs: dict, user: dict):
         "list_baby_entries": lambda: baby.list_entries(
             u, i.get("date"), i.get("limit") or 50, bool(i.get("include_hidden"))
         ),
-        "baby_summary": lambda: baby.card(user),
+        "baby_summary": lambda: baby.summary(u),
         "hide_baby_entry": lambda: baby.set_hidden(user, i.get("id"), not i.get("restore")),
         "log_feed": lambda: baby.add_entry(user, "feed", at=i.get("at"), side=i.get("side"), minutes=i.get("minutes"), oz=i.get("oz"), milk=i.get("milk"), note=i.get("note") or ""),
         "log_pump": lambda: baby.add_entry(user, "pump", at=i.get("at"), side=i.get("side") or "both", oz=i.get("oz"), minutes=i.get("minutes")),
         "log_diaper": lambda: baby.add_entry(user, "diaper", at=i.get("at"), diaper=i.get("diaper"), note=i.get("note") or ""),
         "log_sleep": lambda: baby.add_entry(user, "sleep", at=i["at"], end_at=i.get("end_at")) if i.get("at") else baby.sleep_toggle(user),
         "log_tummy_time": lambda: baby.add_entry(user, "tummy", at=i.get("at"), minutes=i.get("minutes")),
-        "get_baby_today": lambda: baby.card(user),
+        "get_baby_today": lambda: baby.summary(u),
         "get_baby_log": lambda: baby.list_entries(u, i.get("date"), i.get("limit") or 50, bool(i.get("include_hidden"))),
         "edit_baby_entry": lambda: baby.edit_entry(user, i.get("id"), **{k: v for k, v in i.items() if k != "id"}),
         "get_baby_profile": lambda: baby_profile.get(),
         "update_baby_profile": lambda: baby_profile.update(user, i),
         "create_birth_record": lambda: baby_profile.create_birth_record(user, i),
+        "log_temperature": lambda: baby_health.log_temp(user, i.get("value"), i.get("unit") or "F", at=i.get("at"), note=i.get("note") or "", method=i.get("method") or ""),
+        "log_baby_weight": lambda: baby_health.log_weight(user, i.get("weight_oz"), i.get("lb"), i.get("oz"), on=i.get("on"), note=i.get("note") or ""),
+        "log_baby_measurement": lambda: baby_health.log_measure(user, i.get("weight_oz"), i.get("length_in"), i.get("head_in"), on=i.get("on"), note=i.get("note") or ""),
+        "log_jaundice": lambda: baby_health.log_jaundice(user, i.get("note") or "", i.get("bilirubin"), i.get("where") or "", at=i.get("at")),
+        "log_medicine": lambda: baby_health.log_medicine(user, i.get("name"), i.get("dose") or "", at=i.get("at"), interval_hours=i.get("interval_hours"), next_due=i.get("next_due"), note=i.get("note") or ""),
+        "log_vitamin_d": lambda: baby_health.log_vitamin_d(user, i.get("dose") or "as directed", at=i.get("at")),
+        "log_symptom": lambda: baby_health.log_symptom(user, i.get("symptom"), i.get("note") or "", at=i.get("at")),
+        "get_baby_health": lambda: baby_health.overview(),
+        "get_baby_growth": lambda: baby_health.growth(),
+        "add_baby_appointment": lambda: baby_health.add_appointment(user, i.get("at"), i.get("title") or "Pediatrician visit", i.get("provider") or "", i.get("questions"), i.get("said") or ""),
+        "edit_baby_health_record": lambda: baby_health.edit_record(user, i.get("id"), **{k: v for k, v in i.items() if k != "id"}),
+        "get_baby_health_log": lambda: baby_health.list_records(i.get("type"), bool(i.get("include_hidden")), i.get("limit") or 100),
+        "hide_baby_health_record": lambda: baby_health.set_hidden(user, i.get("id"), not i.get("restore")),
+        "get_baby_vaccines": lambda: baby_health.vaccine_schedule(),
+        "mark_baby_vaccine_done": lambda: baby_health.mark_vaccine(user, i.get("code"), i.get("done_on"), i.get("note") or ""),
+        "add_baby_milestone": lambda: baby_health.add_milestone(user, i.get("title"), i.get("on"), i.get("note") or ""),
         "get_today_settings": lambda: service.get_settings(u),
         "set_today_settings": lambda: service.set_settings(
             u,

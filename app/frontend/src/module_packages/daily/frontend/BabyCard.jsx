@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { daily } from './api'
 import BabyProfile from './BabyProfile'
 import BabyForm from './BabyForm'
+import BabyHealth from './BabyHealth'
 
 // Baby card on Today: built to read at 3 AM (big text, one tap per log).
 // Shared by the whole family; every entry records who logged it.
@@ -65,7 +66,7 @@ export default function BabyCard() {
       </div>
 
       <p className="mt-2 text-base" data-testid="baby-counts">
-        Wet <b>{s.wet_today}</b> · Dirty <b>{s.dirty_today}</b> · {s.feeds_today === 1 ? 'Feed' : 'Feeds'} <b>{s.feeds_today}</b>
+        Wet <b>{s.wet_today}</b> · Dirty <b>{s.dirty_today}</b> · Feeds <b>{s.feeds_today}</b>
         {s.pumps_today > 0 && <> · Pumped <b>{s.pumped_oz_today} oz</b></>}
         {s.tummy_today_minutes > 0 && <> · Tummy <b>{s.tummy_today_minutes} min</b></>}
       </p>
@@ -87,6 +88,8 @@ export default function BabyCard() {
         <button type="button" onClick={() => { setEditing(null); setPanel(panel === 'form' ? '' : 'form') }} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-3 font-semibold">Log with details</button>
         <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-3 font-semibold">Baby profile</button>
       </div>
+      <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-3 font-semibold">Health · growth · visits · firsts</button>
+      {panel === 'health' && <BabyHealth />}
       {panel === 'form' && <BabyForm entry={editing} onDone={() => { setPanel(''); setEditing(null); load() }} />}
       {panel === 'profile' && <BabyProfile />}
 
