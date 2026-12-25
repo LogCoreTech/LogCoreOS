@@ -43,13 +43,13 @@ function Hero({ p }) {
   const lv = p.level
   const photo = useContactPhotoUrl(p.contact?.id, p.contact?.photo_ext)
   const emoji = p.mode === 'baby' ? '👶' : p.mode === 'toddler' ? '🧒' : '🧑'
-  const chip = lv ? (p.mode === 'baby' ? `Day ${lv.age_days} · LV ${lv.level}` : `LV ${lv.level}`) : null
+  const chip = lv ? (lv.age_short || lv.age_text) : null
   const line = p.mode === 'baby' && p.birthday
     ? `${p.class || p.mode_label} · born ${shortDate(p.birthday)}`
     : `${lv ? `${lv.age_text} · ` : ''}${p.mode_label}${p.class && p.mode !== 'baby' ? ` · ⚔ ${p.class}` : ''}`
   return (
     <section data-testid="hero" className="relative rounded-b-[2rem] -mx-4 -mt-4 mb-4 px-4 pt-6 pb-6 text-center text-white bg-gradient-to-br from-orange-300 via-orange-500 to-orange-800">
-      {chip && <span data-testid="level-badge" className="absolute top-4 right-4 rounded-full bg-white text-orange-800 text-sm font-bold px-3 py-1.5 shadow">{chip}</span>}
+      {chip && <span data-testid="age-badge" className="absolute top-4 right-4 rounded-full bg-white text-orange-800 text-sm font-bold px-3 py-1.5 shadow">{chip}</span>}
       <div className="flex justify-center pt-8">
         {photo
           ? <img src={photo} alt="" className="w-24 h-24 rounded-full object-cover border-4 border-white/80" />

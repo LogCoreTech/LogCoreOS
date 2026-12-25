@@ -8,6 +8,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.1] — 2026-12-25
+
+### Changed
+
+- **Phone fit (owner, 2026-12-25).** Today no longer runs wider than a phone: the Today column is a single `grid-cols-1` track (a wide child, such as the baby form's date field, used to stretch it past the screen), the baby card's stats, buttons and spacing are smaller, and the baby forms (log, profile, health) use smaller inputs and buttons with `min-w-0`. Checked at 320, 360, 390 and 430 px: no sideways scroll on Today, the baby panels, Calendar, Journal or Notes.
+- **Phone tab bar:** "Week" is now **Calendar**; the Year tab is gone on phones (desktop never had it in this bar) and Journal and Notes take its place. Goals stay reachable from Calendar and More.
+- **Character Panel:** the level badge is now plain age ("10 days", "3 mo", "1 yr", "29 yrs") from the profile's birth date; the adult ring "Days to Level N" reads "Days to next birthday" (or next month for a baby). Data unchanged; `level` is still in the API, plus `age_short`.
+
 ## [0.13.0] — 2026-12-25
 
 ### Added

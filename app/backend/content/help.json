@@ -211,6 +211,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.1",
+      "date": "2026-12-25",
+      "highlights": [
+        "Today now fits on a phone: smaller baby buttons, cards and form fields, nothing scrolls sideways.",
+        "The phone tab bar is Today, Calendar (was Week), Journal, Notes and More; the Year tab is gone on phones (goals are in Calendar).",
+        "The Character Panel shows plain age (10 days, 3 mo, 1 yr, 29 yrs) instead of a level."
+      ]
+    },
+    {
       "version": "0.13.0",
       "date": "2026-12-25",
       "highlights": [

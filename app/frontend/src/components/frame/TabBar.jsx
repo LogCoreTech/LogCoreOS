@@ -4,11 +4,12 @@ import { Ellipsis } from 'lucide-react'
 import { AREA_ICONS, MODULE_ICONS } from './icons'
 
 // Phone tabs (2026-12-23, owner: mostly Altair via MCP; by hand only notes, journal, tasks):
-// Today, Week (calendar), Year (goals) and a More tab; Notes, Journal and Tasks are pinned at the top of More.
+// Today, Calendar, Journal, Notes and a More tab (2026-12-25, owner: no Year tab on phones, its goals are in Calendar; Year stays on desktop).
 const TABS = [
   { id: 'today', label: 'Today', to: '/', icon: AREA_ICONS.today },
-  { id: 'week', label: 'Week', to: '/calendar', icon: MODULE_ICONS.calendar, module: 'calendar' },
-  { id: 'year', label: 'Year', to: '/goals', icon: MODULE_ICONS.goals, module: 'goals' },
+  { id: 'week', label: 'Calendar', to: '/calendar', icon: MODULE_ICONS.calendar, module: 'calendar' },
+  { id: 'journal', label: 'Journal', to: '/journal', icon: MODULE_ICONS.journal, module: 'journal' },
+  { id: 'notes', label: 'Notes', to: '/notes', icon: MODULE_ICONS.notes, module: 'notes' },
 ]
 
 // Phones (< 900 px): the areas, at most six, icon over a 12 px word, the

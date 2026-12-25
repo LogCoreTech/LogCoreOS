@@ -3,8 +3,8 @@ import { daily } from './api'
 
 // Baby slice 2: health log, growth chart, visits + vaccines, firsts with photos.
 // Big targets and high contrast: made to be read at 3 AM. Plain facts only.
-const IN = 'w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3 text-lg'
-const BTN = 'w-full rounded-xl bg-orange-500 text-on-accent font-bold text-lg py-4'
+const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
+const BTN = 'w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3'
 const BOX = 'rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-2'
 const TABS = [['health', 'Health'], ['growth', 'Growth'], ['visits', 'Visits'], ['firsts', 'Firsts']]
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
@@ -19,7 +19,7 @@ function useSave(reload) {
 }
 
 function Field({ label, children }) {
-  return <label className="block text-sm text-charcoal-500">{label}{children}</label>
+  return <label className="block min-w-0 text-sm text-charcoal-500">{label}{children}</label>
 }
 
 function HealthTab({ h, reload }) {
@@ -266,7 +266,7 @@ export default function BabyHealth() {
       <div className="grid grid-cols-4 gap-1" role="tablist">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={`rounded-xl py-3 font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{label}</button>
+            className={`rounded-xl py-2 text-sm font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{label}</button>
         ))}
       </div>
       {tab === 'health' && <HealthTab h={h} reload={reload} />}

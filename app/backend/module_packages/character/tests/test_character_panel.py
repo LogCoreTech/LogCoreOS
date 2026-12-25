@@ -35,6 +35,17 @@ def test_age_mode_switches_by_age():
     assert panel.age_mode("2027-01-05", t) is None  # not born yet
 
 
+def test_age_short_text():
+    t = date(2026, 12, 25)
+    assert panel.age_short("2026-12-15", t) == "10 days"
+    assert panel.age_short("2026-12-24", t) == "1 day"
+    assert panel.age_short("2026-09-25", t) == "3 mo"
+    assert panel.age_short("2025-12-20", t) == "1 yr"
+    assert panel.age_short("1997-06-30", t) == "29 yrs"
+    assert panel.age_short(None, t) is None
+    assert panel.level_info("2026-12-15", t)["age_short"] == "10 days"
+
+
 def test_level_and_xp():
     t = date(2026, 12, 25)
     b = panel.level_info("2026-12-15", t)
@@ -165,4 +176,4 @@ def test_adult_rings_use_real_habits_goals_and_level(anna):
     keys = [r["key"] for r in p["rings"]]
     assert "level" in keys and not any(k in keys for k in ("sleep", "steps"))  # no source for those yet
     lvl = next(r for r in p["rings"] if r["key"] == "level")
-    assert lvl["label"] == "Days" and lvl["sub"].startswith("to Level 37")
+    assert lvl["label"] == "Days" and lvl["sub"] == "to next birthday"

@@ -11,14 +11,14 @@ const DIAPER = { wet: 'Wet', dirty: 'Dirty', both: 'Wet + dirty' }
 
 function Stat({ label, children }) {
   return (
-    <div className="rounded-xl bg-charcoal-100 dark:bg-charcoal-800 px-3 py-2.5">
+    <div className="rounded-xl bg-charcoal-100 dark:bg-charcoal-800 px-2.5 py-2">
       <div className="text-[11px] tracking-widest uppercase text-charcoal-500">{label}</div>
-      <div className="text-2xl font-bold leading-tight">{children}</div>
+      <div className="text-xl font-bold leading-tight">{children}</div>
     </div>
   )
 }
 
-const BTN = 'rounded-xl font-bold text-lg py-4 active:scale-[0.97] disabled:opacity-50'
+const BTN = 'rounded-xl font-bold text-base py-3 active:scale-[0.97] disabled:opacity-50'
 
 export default function BabyCard() {
   const [s, setS] = useState(null)
@@ -47,25 +47,25 @@ export default function BabyCard() {
 
   const lf = s.last_feed, ld = s.last_diaper, nf = s.next_feed
   return (
-    <section data-testid="baby-card" className="rounded-2xl border border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900 p-4 mb-3">
+    <section data-testid="baby-card" className="rounded-2xl border border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900 p-3 mb-3">
       <h2 className="text-xs tracking-widest uppercase text-charcoal-500 mb-2">Baby</h2>
       {error && <p className="text-sm text-red-500 mb-2">{error}</p>}
       <div className="grid grid-cols-2 gap-2">
         <Stat label="Last feed">
-          {lf ? <>{lf.ago} ago<div className="text-base font-semibold text-orange-500">{lf.side === 'bottle' ? `Bottle${lf.oz ? ` ${lf.oz} oz` : ''}` : `${lf.side === 'L' ? 'Left' : 'Right'}${lf.minutes ? ` · ${lf.minutes} min` : ''}`}</div></> : '—'}
+          {lf ? <>{lf.ago} ago<div className="text-sm font-semibold text-orange-500">{lf.side === 'bottle' ? `Bottle${lf.oz ? ` ${lf.oz} oz` : ''}` : `${lf.side === 'L' ? 'Left' : 'Right'}${lf.minutes ? ` · ${lf.minutes} min` : ''}`}</div></> : '—'}
         </Stat>
         <Stat label="Next feed around">
-          {nf ? <>{nf.local_time}<div className={`text-base font-semibold ${nf.overdue ? 'text-red-400' : 'text-charcoal-500'}`}>{nf.overdue ? 'due now' : `in ${nf.in_minutes} min`}{lf?.next_side ? ` · ${lf.next_side === 'L' ? 'Left' : 'Right'} next` : ''}</div></> : <span className="text-charcoal-500 text-lg">after 2 feeds</span>}
+          {nf ? <>{nf.local_time}<div className={`text-sm font-semibold ${nf.overdue ? 'text-red-400' : 'text-charcoal-500'}`}>{nf.overdue ? 'due now' : `in ${nf.in_minutes} min`}{lf?.next_side ? ` · ${lf.next_side === 'L' ? 'Left' : 'Right'} next` : ''}</div></> : <span className="text-charcoal-500 text-base">after 2 feeds</span>}
         </Stat>
         <Stat label="Last diaper">
-          {ld ? <>{ld.ago} ago<div className="text-base font-semibold text-orange-500">{DIAPER[ld.diaper]}</div></> : '—'}
+          {ld ? <>{ld.ago} ago<div className="text-sm font-semibold text-orange-500">{DIAPER[ld.diaper]}</div></> : '—'}
         </Stat>
         <Stat label={s.sleeping ? 'Asleep now' : 'Sleep today'}>
-          {s.sleeping ? <>{s.sleeping.minutes} min<div className="text-base font-semibold text-orange-500">{s.sleep_today} today</div></> : s.sleep_today}
+          {s.sleeping ? <>{s.sleeping.minutes} min<div className="text-sm font-semibold text-orange-500">{s.sleep_today} today</div></> : s.sleep_today}
         </Stat>
       </div>
 
-      <p className="mt-2 text-base" data-testid="baby-counts">
+      <p className="mt-2 text-sm" data-testid="baby-counts">
         Wet <b>{s.wet_today}</b> · Dirty <b>{s.dirty_today}</b> · Feeds <b>{s.feeds_today}</b>
         {s.pumps_today > 0 && <> · Pumped <b>{s.pumped_oz_today} oz</b></>}
         {s.tummy_today_minutes > 0 && <> · Tummy <b>{s.tummy_today_minutes} min</b></>}
@@ -85,10 +85,10 @@ export default function BabyCard() {
         <button type="button" disabled={busy} onClick={add({ kind: 'tummy', minutes: 5 })} className={`${BTN} bg-charcoal-200 dark:bg-charcoal-700`}>Tummy 5 min</button>
       </div>
       <div className="grid grid-cols-2 gap-2 mt-2">
-        <button type="button" onClick={() => { setEditing(null); setPanel(panel === 'form' ? '' : 'form') }} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-3 font-semibold">Log with details</button>
-        <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-3 font-semibold">Baby profile</button>
+        <button type="button" onClick={() => { setEditing(null); setPanel(panel === 'form' ? '' : 'form') }} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Log with details</button>
+        <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Baby profile</button>
       </div>
-      <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-3 font-semibold">Health · growth · visits · firsts</button>
+      <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>
       {panel === 'health' && <BabyHealth />}
       {panel === 'form' && <BabyForm entry={editing} onDone={() => { setPanel(''); setEditing(null); load() }} />}
       {panel === 'profile' && <BabyProfile />}

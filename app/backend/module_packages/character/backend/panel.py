@@ -48,6 +48,20 @@ def _bday_in_year(b: date, year: int) -> date:
         return date(year, 2, 28)
 
 
+def age_short(birthday: str | None, today: date) -> str | None:
+    """Plain short age for the badge: "10 days", "3 mo", "1 yr", "29 yrs"."""
+    b = _date(birthday)
+    if not b or b > today:
+        return None
+    days = (today - b).days
+    if days < 60:
+        return f"{days} day{'s' if days != 1 else ''}"
+    if days < 365:
+        return f"{days // 30} mo"
+    yrs = years_old(b, today)
+    return f"{yrs} yr{'s' if yrs != 1 else ''}"
+
+
 def level_info(birthday: str | None, today: date) -> dict | None:
     """Level = completed months for a baby (30-day months), completed years after.
     XP bar = progress through the current level."""
@@ -59,12 +73,12 @@ def level_info(birthday: str | None, today: date) -> dict | None:
         lv, xp = days // 30, days % 30
         age = f"{days} day{'s' if days != 1 else ''} old" if days < 60 else f"{days // 30} months old"
         return {"level": lv, "xp": xp, "xp_max": 30, "xp_unit": "days",
-                "next": f"Level {lv + 1} ({lv + 1} month{'s' if lv else ''})", "age_text": age, "age_days": days}
+                "next": f"Level {lv + 1} ({lv + 1} month{'s' if lv else ''})", "age_text": age, "age_short": age_short(birthday, today), "age_days": days}
     yrs = years_old(b, today)
     last = _bday_in_year(b, today.year if (today.month, today.day) >= (b.month, b.day) else today.year - 1)
     nxt = _bday_in_year(b, last.year + 1)
     return {"level": yrs, "xp": (today - last).days, "xp_max": (nxt - last).days, "xp_unit": "days",
-            "next": f"Level {yrs + 1} (birthday)", "age_text": f"{yrs} years old", "age_days": days}
+            "next": f"Level {yrs + 1} (birthday)", "age_text": f"{yrs} years old", "age_short": age_short(birthday, today), "age_days": days}
 
 
 def class_for(mode: str | None, days: int | None) -> str | None:
@@ -399,7 +413,7 @@ def adult_rings(habits: list[dict], goals: list[dict], lv: dict | None) -> list[
         rings.append({"key": "goals", "value": f"{avg}%", "label": "Goals", "sub": "average progress", "frac": avg / 100})
     if lv:
         left = lv["xp_max"] - lv["xp"]
-        rings.append({"key": "level", "value": str(left), "label": "Days", "sub": lv["next"].split(" (")[0].replace("Level ", "to Level "),
+        rings.append({"key": "level", "value": str(left), "label": "Days", "sub": "to next birthday" if "birthday" in lv["next"] else "to next month",
                       "frac": lv["xp"] / lv["xp_max"], "tone": "green"})
     return rings
 

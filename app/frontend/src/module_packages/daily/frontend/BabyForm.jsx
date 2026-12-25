@@ -3,7 +3,7 @@ import { daily } from './api'
 
 // Log (or fix) one baby entry with details. Big inputs: made for 3 AM.
 const KINDS = [['feed', 'Feed'], ['pump', 'Pump'], ['diaper', 'Diaper'], ['sleep', 'Sleep'], ['tummy', 'Tummy time']]
-const IN = 'w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3 text-lg'
+const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 
 function toLocalInput(iso) {
   if (!iso) return ''
@@ -43,37 +43,37 @@ export default function BabyForm({ entry, onDone }) {
       {!entry && (
         <div className="flex flex-wrap gap-2">
           {KINDS.map(([k, l]) => (
-            <button key={k} type="button" onClick={() => set('kind', k)} className={`rounded-xl px-3 py-2 font-semibold ${f.kind === k ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{l}</button>
+            <button key={k} type="button" onClick={() => set('kind', k)} className={`rounded-xl px-2.5 py-1.5 text-sm font-semibold ${f.kind === k ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{l}</button>
           ))}
         </div>
       )}
       {(f.kind === 'feed' || f.kind === 'pump') && (
         <div className="flex gap-2">
           {sides.map(x => (
-            <button key={x} type="button" onClick={() => set('side', x)} className={`flex-1 rounded-xl py-3 font-bold ${f.side === x ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{x === 'bottle' ? 'Bottle' : x === 'both' ? 'Both' : x}</button>
+            <button key={x} type="button" onClick={() => set('side', x)} className={`flex-1 rounded-xl py-2.5 font-bold ${f.side === x ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{x === 'bottle' ? 'Bottle' : x === 'both' ? 'Both' : x}</button>
           ))}
         </div>
       )}
       {f.kind === 'feed' && f.side === 'bottle' && (
         <div className="flex gap-2">
           {['breastmilk', 'formula'].map(m => (
-            <button key={m} type="button" onClick={() => set('milk', f.milk === m ? '' : m)} className={`flex-1 rounded-xl py-3 font-semibold capitalize ${f.milk === m ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{m}</button>
+            <button key={m} type="button" onClick={() => set('milk', f.milk === m ? '' : m)} className={`flex-1 rounded-xl py-2.5 font-semibold capitalize ${f.milk === m ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{m}</button>
           ))}
         </div>
       )}
       {f.kind === 'diaper' && (
         <div className="flex gap-2">
           {['wet', 'dirty', 'both'].map(d => (
-            <button key={d} type="button" onClick={() => set('diaper', d)} className={`flex-1 rounded-xl py-3 font-semibold capitalize ${f.diaper === d ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{d}</button>
+            <button key={d} type="button" onClick={() => set('diaper', d)} className={`flex-1 rounded-xl py-2.5 font-semibold capitalize ${f.diaper === d ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{d}</button>
           ))}
         </div>
       )}
       <div className="grid grid-cols-2 gap-2">
         {(f.kind === 'feed' || f.kind === 'pump' || f.kind === 'tummy') && (
-          <label className="text-sm text-charcoal-500">Minutes<input className={IN} inputMode="decimal" value={f.minutes} onChange={e => set('minutes', e.target.value)} /></label>
+          <label className="min-w-0 text-sm text-charcoal-500">Minutes<input className={IN} inputMode="decimal" value={f.minutes} onChange={e => set('minutes', e.target.value)} /></label>
         )}
         {(f.kind === 'feed' || f.kind === 'pump') && (
-          <label className="text-sm text-charcoal-500">Ounces<input className={IN} inputMode="decimal" value={f.oz} onChange={e => set('oz', e.target.value)} /></label>
+          <label className="min-w-0 text-sm text-charcoal-500">Ounces<input className={IN} inputMode="decimal" value={f.oz} onChange={e => set('oz', e.target.value)} /></label>
         )}
       </div>
       <label className="block text-sm text-charcoal-500">{f.kind === 'sleep' ? 'Started' : 'When (blank = now)'}
@@ -88,7 +88,7 @@ export default function BabyForm({ entry, onDone }) {
         <input className={IN} value={f.note} onChange={e => set('note', e.target.value)} />
       </label>
       {err && <p className="text-sm text-red-500">{err}</p>}
-      <button type="button" onClick={save} className="w-full rounded-xl bg-orange-500 text-on-accent font-bold text-lg py-4">{entry ? 'Save changes' : 'Log it'}</button>
+      <button type="button" onClick={save} className="w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3">{entry ? 'Save changes' : 'Log it'}</button>
     </div>
   )
 }

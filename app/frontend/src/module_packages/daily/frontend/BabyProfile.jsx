@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { daily } from './api'
 
 // The baby's profile and birth record. Every field may be blank and filled in later.
-const IN = 'w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3 text-lg'
+const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 const FIELDS = [
   ['name', 'Name'], ['sex', 'Boy or girl (picks the WHO growth chart)'], ['birth_date', 'Birth date', 'date'], ['birth_time', 'Birth time (e.g. 3:42 AM)'],
   ['place', 'Place of birth'], ['hospital', 'Hospital'], ['pediatrician', 'Pediatrician'],
@@ -35,7 +35,7 @@ export default function BabyProfile() {
             value={p[k] ?? ''} onChange={e => setP({ ...p, [k]: e.target.value })} />
         </label>
       ))}
-      <button type="button" onClick={save} className="w-full rounded-xl bg-orange-500 text-on-accent font-bold text-lg py-4">Save profile</button>
+      <button type="button" onClick={save} className="w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3">Save profile</button>
       {msg && <p className="text-sm text-charcoal-500">{msg}</p>}
       {p.contact_id && <Link to="/contacts" className="block text-center underline text-orange-500">Open in Contacts (profile page and history)</Link>}
     </div>
