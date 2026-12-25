@@ -1,4 +1,5 @@
 import GrowthChart from './GrowthChart'
+import HealthTokens from './HealthTokens'
 import { useContactPhotoUrl } from '../../module_packages/contacts/frontend/ContactAvatar'
 
 // The Character Panel, "mix" look (owner pick, 2026-12-25): a gradient hero and
@@ -198,6 +199,7 @@ export default function CharacterPanel({ p, onDetails }) {
               {p.history.map((h, i) => <div key={i} className="py-0.5">{h.icon} {h.text} <span className="text-charcoal-500">· {h.when}</span></div>)}
             </Card>
           )}
+          <HealthTokens />
         </>
       )}
       <button type="button" data-testid="all-details" onClick={onDetails}
