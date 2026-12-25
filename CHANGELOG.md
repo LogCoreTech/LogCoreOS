@@ -8,6 +8,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.2] — 2026-12-25
+
+### Changed
+
+- **Baby card polish (owner, 2026-12-25).** Feed timer (minutes saved, started-at kept) and a "next side" hint; "Log with details" scrolls into view with Log it pinned; 44 px edit/hide with a 5-second Undo (several hides can be undone); day labels and Show more in Recent entries; a failed save is kept on the phone and retried (a client `entry_id` makes a retry safe, so nothing logs twice) with a "Saved ✓" cue; one-tap Wet + dirty (one entry); durations read "2h 14m"; Feed left/right wording. The offline queue keeps entries on 401/403/429/5xx and network errors and drops only 400/422.
+- **Clean-ups:** the More menu no longer repeats tabs, Overview label, `.md` hidden in note names, Next 3 shows friendly dates and an overdue mark, 44 px task and chain taps.
+
+### Fixed
+
+- Today no longer overflows at 1280 px (grid columns use `minmax(0, ...)`), with a source guard test.
+
 ## [0.13.1] — 2026-12-25
 
 ### Changed

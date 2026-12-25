@@ -211,6 +211,18 @@
   },
   "whats_new": [
     {
+      "version": "0.13.2",
+      "date": "2026-12-25",
+      "highlights": [
+        "Baby card: a feed timer, a hint for which side is next, and a one-tap Wet + dirty.",
+        "Edit and Hide buttons are bigger, and a hide can be undone for 5 seconds.",
+        "Recent entries show the day and a Show more button; durations read like 2h 14m.",
+        "If the signal drops, a baby entry is kept on your phone and saved when you're back online, never twice.",
+        "The More menu no longer repeats tabs, and Next 3 tasks show friendly dates with an overdue mark.",
+        "Today no longer runs past the edge on wide screens."
+      ]
+    },
+    {
       "version": "0.13.1",
       "date": "2026-12-25",
       "highlights": [
