@@ -63,7 +63,7 @@ export default function TodayHome() {
       </div>
       {error && <p className="text-sm text-red-600 mb-2">{error}</p>}
 
-      <div className="grid grid-cols-1 gap-x-4 min-[900px]:grid-cols-[1.2fr_1fr]">
+      <div className="grid grid-cols-1 gap-x-4 min-[900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div>
           <BabyCard />
           <Card className="text-center py-6">
