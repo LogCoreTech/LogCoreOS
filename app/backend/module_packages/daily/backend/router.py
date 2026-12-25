@@ -6,7 +6,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from module_packages.daily.backend import service
+from module_packages.daily.backend import baby, baby_profile, service
 from routers.auth import require_module
 
 _require = require_module("daily")
@@ -122,3 +122,76 @@ def settings_set(body: SettingsBody, user: dict = Depends(_require)):
         chain_items=body.chain_items,
         areas=body.areas,
     )
+
+
+# -- baby log (shared by the family) -------------------------------------------
+
+
+class BabyBody(BaseModel):
+    kind: str
+    at: str | None = None
+    side: str | None = None
+    minutes: float | None = None
+    oz: float | None = None
+    diaper: str | None = None
+    end_at: str | None = None
+    note: str = ""
+    milk: str | None = None
+
+
+class BabyEdit(BaseModel):
+    at: str | None = None
+    end_at: str | None = None
+    side: str | None = None
+    minutes: float | None = None
+    oz: float | None = None
+    milk: str | None = None
+    diaper: str | None = None
+    note: str | None = None
+
+
+@router.get("/baby")
+def baby_card(user: dict = Depends(_require)):
+    return baby.card(user)
+
+
+@router.get("/baby/entries")
+def baby_entries(
+    date: str | None = None, limit: int = 50, include_hidden: bool = False, user: dict = Depends(_require)
+):
+    return baby.list_entries(user["name"], date, limit, include_hidden)
+
+
+@router.post("/baby/entries")
+def baby_add(body: BabyBody, user: dict = Depends(_require)):
+    return _run(baby.add_entry, user, **body.model_dump())
+
+
+@router.post("/baby/sleep")
+def baby_sleep(user: dict = Depends(_require)):
+    return _run(baby.sleep_toggle, user)
+
+
+@router.post("/baby/entries/{entry_id}/hide")
+def baby_hide(entry_id: str, user: dict = Depends(_require)):
+    return _run(baby.set_hidden, user, entry_id, True)
+
+
+@router.post("/baby/entries/{entry_id}/restore")
+def baby_restore(entry_id: str, user: dict = Depends(_require)):
+    return _run(baby.set_hidden, user, entry_id, False)
+
+
+@router.patch("/baby/entries/{entry_id}")
+def baby_edit(entry_id: str, body: BabyEdit, user: dict = Depends(_require)):
+    return _run(baby.edit_entry, user, entry_id, **body.model_dump(exclude_unset=True))
+
+
+@router.get("/baby/profile")
+def baby_profile_get(user: dict = Depends(_require)):
+    return baby_profile.get()
+
+
+@router.put("/baby/profile")
+def baby_profile_put(body: dict, user: dict = Depends(_require)):
+    return _run(baby_profile.update, user, body)

@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-25
+
+### Added
+
+- **Baby log on the Today screen.** A Baby card shows time since the last feed and side, the next feed estimate, the last diaper and sleep so far today. One tap logs Feed L / Feed R / Bottle / Wet / Dirty / Sleep; Pump, Tummy 5 min and "Log with details" add pumping, tummy time, bottle milk type and notes. Shared by the whole family; a wrong entry is hidden (and can be restored), never deleted. A Baby profile holds the birth record (all optional) and links a child contact. The note `Family/Baby Log` is imported once if it has rows.
+- **For AI and MCP users:** new Today tools: `add_baby_entry`, `stop_baby_sleep`, `list_baby_entries`, `baby_summary`, `hide_baby_entry`, `log_feed`, `log_pump`, `log_diaper`, `log_sleep`, `log_tummy_time`, `get_baby_today`, `get_baby_log`, `edit_baby_entry`, `get_baby_profile`, `update_baby_profile`, `create_birth_record` (reads need Today → read). API: `/api/v1/daily/baby*`.
+
 ## [0.10.0] — 2026-12-24
 
 ### Added
