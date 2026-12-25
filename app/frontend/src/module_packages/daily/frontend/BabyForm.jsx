@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { daily } from './api'
+import { saveEntry } from './babyQueue'
 
 // Log (or fix) one baby entry with details. Big inputs: made for 3 AM.
 const KINDS = [['feed', 'Feed'], ['pump', 'Pump'], ['diaper', 'Diaper'], ['sleep', 'Sleep'], ['tummy', 'Tummy time']]
@@ -31,8 +32,9 @@ export default function BabyForm({ entry, onDone }) {
     if (f.kind === 'diaper') body.diaper = f.diaper
     if (f.kind === 'sleep' && f.end_at) body.end_at = f.end_at
     try {
-      if (entry) { const { kind, ...rest } = body; await daily.babyEdit(entry.id, rest) } else await daily.babyAdd(body)
-      onDone()
+      let r = 'saved'
+      if (entry) { const { kind, ...rest } = body; await daily.babyEdit(entry.id, rest) } else r = await saveEntry(body)
+      onDone(r)
     } catch (e) { setErr(e.message || 'Could not save') }
   }
   const sides = f.kind === 'pump' ? ['L', 'R', 'both'] : ['L', 'R', 'bottle']
@@ -43,14 +45,14 @@ export default function BabyForm({ entry, onDone }) {
       {!entry && (
         <div className="flex flex-wrap gap-2">
           {KINDS.map(([k, l]) => (
-            <button key={k} type="button" onClick={() => set('kind', k)} className={`rounded-xl px-2.5 py-1.5 text-sm font-semibold ${f.kind === k ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{l}</button>
+            <button key={k} type="button" onClick={() => set('kind', k)} className={`rounded-xl px-3 min-h-[44px] text-sm font-semibold ${f.kind === k ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{l}</button>
           ))}
         </div>
       )}
       {(f.kind === 'feed' || f.kind === 'pump') && (
         <div className="flex gap-2">
           {sides.map(x => (
-            <button key={x} type="button" onClick={() => set('side', x)} className={`flex-1 rounded-xl py-2.5 font-bold ${f.side === x ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{x === 'bottle' ? 'Bottle' : x === 'both' ? 'Both' : x}</button>
+            <button key={x} type="button" onClick={() => set('side', x)} className={`flex-1 rounded-xl min-h-[44px] py-2.5 font-bold ${f.side === x ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{x === 'bottle' ? 'Bottle' : x === 'both' ? 'Both' : x}</button>
           ))}
         </div>
       )}
@@ -88,7 +90,7 @@ export default function BabyForm({ entry, onDone }) {
         <input className={IN} value={f.note} onChange={e => set('note', e.target.value)} />
       </label>
       {err && <p className="text-sm text-red-500">{err}</p>}
-      <button type="button" onClick={save} className="w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3">{entry ? 'Save changes' : 'Log it'}</button>
+      <button type="button" onClick={save} className="sticky bottom-2 w-full min-h-[48px] rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3 shadow-lg">{entry ? 'Save changes' : 'Log it'}</button>
     </div>
   )
 }

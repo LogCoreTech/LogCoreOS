@@ -17,6 +17,7 @@ export const daily = {
   babySleep:  ()                => post('/daily/baby/sleep', {}),
   babyEntries:(limit = 8)       => get(`/daily/baby/entries?limit=${limit}`),
   babyEdit:   (id, body)        => patch(`/daily/baby/entries/${encodeURIComponent(id)}`, body),
+  babyRestore:(id)              => post(`/daily/baby/entries/${encodeURIComponent(id)}/restore`, {}),
   babyProfile:()                => get('/daily/baby/profile'),
   babySaveProfile:(body)        => put('/daily/baby/profile', body),
   babyHide:   (id)              => post(`/daily/baby/entries/${encodeURIComponent(id)}/hide`, {}),

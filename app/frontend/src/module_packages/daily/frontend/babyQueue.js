@@ -1,0 +1,40 @@
+import { daily } from './api'
+import { isRetryable, newEntryId } from './babyUtil'
+
+// Entries that could not reach the box (bad Wi-Fi) wait here, on this phone,
+// and are sent again. Each carries its own id so a retry can never log twice.
+const KEY = 'baby-pending-v1'
+
+export function pendingEntries() {
+  try { return JSON.parse(localStorage.getItem(KEY) || '[]') } catch { return [] }
+}
+const save = list => { try { localStorage.setItem(KEY, JSON.stringify(list)) } catch { /* storage full: nothing to do */ } }
+
+// Try to save now; on a network/server failure keep it and say so.
+// Returns 'saved' | 'queued'. Real refusals (the server said no) throw.
+export async function saveEntry(body) {
+  const item = { ...body, entry_id: body.entry_id || newEntryId() }
+  if (!item.at) item.at = new Date().toISOString() // the time of the tap, not of the retry
+  try {
+    await daily.babyAdd(item)
+    return 'saved'
+  } catch (e) {
+    if (!isRetryable(e)) throw e
+    save([...pendingEntries(), item])
+    return 'queued'
+  }
+}
+
+// Send what is waiting, oldest first; stop at the first network failure.
+export async function flushQueue() {
+  let sent = 0
+  for (const item of pendingEntries()) {
+    try { await daily.babyAdd(item) } catch (e) {
+      if (isRetryable(e)) break
+      // the server refused this one for good: drop it so it can't block the rest
+    }
+    save(pendingEntries().filter(x => x.entry_id !== item.entry_id))
+    sent += 1
+  }
+  return sent
+}
