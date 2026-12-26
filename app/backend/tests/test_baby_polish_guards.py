@@ -18,10 +18,12 @@ card = lambda: (D / "BabyCard.jsx").read_text()
 
 
 def test_feed_timer_remembers_a_running_timer_and_suggests_the_other_side():
-    src = card()
-    assert "baby-feed-timer-v1" in src and "Stop &amp; save" in src
-    assert "lf?.next_side" in src and "next side" in src
-    assert "at: new Date(t.start).toISOString()" in src  # logged from when it started
+    # 0.13.9: the timer lives on the server (it survives a closed app and stops by itself), so the phone keeps
+    # no copy; FeedFlow shows it, Stop opens the finish sheet, the card still suggests the other side.
+    src, flow = card(), (D / "FeedFlow.jsx").read_text()
+    assert "baby-feed-timer-v1" not in flow and "daily.timerStop" in flow and "stopped_at: stoppedAt" in flow
+    assert "lf?.next_side" in src and "Left' : 'Right'} next" in src
+    assert "Stops by itself at {limit} min" in flow
 
 
 def test_details_form_scrolls_into_view_and_log_it_stays_on_screen():
@@ -56,7 +58,7 @@ def test_one_tap_wet_plus_dirty_is_one_entry():
 
 def test_cleanups():
     assert "old Today" not in (FRONT / "components/frame/PagesDrawer.jsx").read_text()
-    assert "Feed L" not in card() and "SIDE[side]" in card()
+    assert "Feed L" not in card() and "SIDE[e.side]" in card()
     assert ".replace(/\\.md$/i, '')" in (FRONT / "module_packages/notes/frontend/Notes.jsx").read_text()
     today = (D / "TodayHome.jsx").read_text()
     assert "friendlyDue(t.due_date)" in today and "min-w-[44px]" in today
