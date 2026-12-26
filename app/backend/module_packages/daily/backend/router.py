@@ -400,7 +400,7 @@ def baby_birth_get(user: dict = Depends(_not_guest)):
 
 
 @router.put("/baby/birth")
-def baby_birth_put(body: dict, user: dict = Depends(_require)):
+def baby_birth_put(body: dict, user: dict = Depends(_not_guest)):
     allowed = set(baby_medical.EDITABLE["birth"]) | {"length_cm", "head_cm"}
     _check_body(body, allowed)
     return _run(baby_medical.set_birth, user, {k: v for k, v in body.items() if k != "at"}, body.get("at"))
