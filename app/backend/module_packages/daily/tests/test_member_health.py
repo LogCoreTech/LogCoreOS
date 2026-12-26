@@ -268,18 +268,58 @@ def test_private_by_default_and_the_other_parent_is_refused_everywhere(anna, jay
     assert [r["value"] for r in execute("get_member_timeline", {}, anna)["rows"]] == ["Migraine"]
 
 
-def test_nobody_but_the_owner_writes_a_grownups_record(anna, jaylin):
-    with pytest.raises(member_health.AccessDenied):
-        member_health.log_condition(jaylin, "Anna", "x", now=NOW)
+def test_only_the_owner_edits_or_hides_a_grownups_record(anna, jaylin, guest):
     rec = member_health.log_condition(anna, None, "Migraine", now=NOW)
+    assert "added_by" not in rec  # own login, own entry: no stamp
     member_health.set_share(anna, True)
-    for fn in (lambda: member_health.log_condition(jaylin, "Anna", "x", now=NOW),  # even shared: read only
-               lambda: member_health.edit_record(jaylin, rec["id"], "Anna", note="x"),
-               lambda: member_health.set_hidden(jaylin, rec["id"], "Anna")):
+    for fn in (lambda: member_health.edit_record(jaylin, rec["id"], "Anna", note="x"),
+               lambda: member_health.set_hidden(jaylin, rec["id"], "Anna"),
+               lambda: member_health.log_condition(guest, "Anna", "x", now=NOW)):
         with pytest.raises(member_health.AccessDenied):
             fn()
-    assert execute("log_member_health", {"member": "Anna", "kind": "condition", "name": "x"}, jaylin)["error"]
     assert [r["value"] for r in member_health.timeline(anna, "me")["rows"]] == ["Migraine"]
+
+
+def test_spouse_adds_with_added_by_stamp_and_gets_no_read_access(anna, jaylin):
+    r = member_health.log_condition(jaylin, "Anna", "Asthma", now=NOW)
+    assert r["by"] == "Jaylin" and r["added_by"] == "Added by Jaylin"
+    row = member_health.timeline(anna, "me")["rows"][0]
+    assert row["value"] == "Asthma" and row["added_by"] == "Added by Jaylin"
+    # adding opened nothing: still private to Jaylin
+    with pytest.raises(member_health.AccessDenied):
+        member_health.timeline(jaylin, "Anna")
+    with pytest.raises(member_health.AccessDenied):
+        member_health.export_rows(jaylin, "Anna")
+    assert execute("get_member_timeline", {"member": "Anna"}, jaylin)["error"]
+
+
+def test_agent_key_adds_for_the_parent_with_via_altair_stamp(anna, jaylin):
+    key_user = {**jaylin, "_api_key": {"id": 1, "name": "Altair"}}
+    out = execute("log_member_health", {"member": "Anna", "kind": "condition", "name": "Eczema"}, key_user)
+    assert out["added_by"] == "Added by Jaylin (via Altair)"
+    own = execute("log_member_health", {"kind": "condition", "name": "Own"}, key_user)
+    assert own["added_by"] == "Added by Jaylin (via Altair)"
+    rows = {r["value"]: r for r in member_health.timeline(anna, "me")["rows"]}
+    assert rows["Eczema"]["added_by"] == "Added by Jaylin (via Altair)"
+    with pytest.raises(member_health.AccessDenied):
+        member_health.timeline(jaylin, "Anna")  # still no read
+
+
+def test_baby_parent_add_keeps_working_and_key_stamps(anna, jaylin):
+    key_user = {**jaylin, "_api_key": {"id": 1}}
+    rec = baby_health._add(key_user, "temp", {"f": 98.6, "c": 37.0}, NOW)
+    assert rec["added_by"] == "Added by Jaylin (via Altair)"
+    plain = baby_health._add(anna, "temp", {"f": 98.6, "c": 37.0}, NOW)
+    assert "added_by" not in plain
+
+
+def test_guest_and_unknown_member_refused_on_add(anna, jaylin, guest):
+    with pytest.raises(member_health.AccessDenied):
+        member_health.log_condition(guest, "Anna", "x", now=NOW)
+    with pytest.raises(member_health.AccessDenied):
+        member_health.log_condition(guest, "me", "x", now=NOW)
+    with pytest.raises(ValueError):
+        member_health.log_condition(anna, "Nobody", "x", now=NOW)
 
 
 def test_share_switch_behaviour(anna, jaylin, guest):
@@ -408,7 +448,7 @@ def test_routes_are_guarded_and_map_errors(anna, jaylin, guest):
         router.member_health_add("me", "vitals", {"sys": 120, "dia": 80, "where": "gym"}, anna)
     assert e.value.status_code == 422
     with pytest.raises(HTTPException) as e:
-        router.member_health_add("Anna", "vitals", {"sys": 120, "dia": 80}, jaylin)
+        router.member_health_add("Anna", "vitals", {"sys": 120, "dia": 80}, guest)
     assert e.value.status_code == 403
     with pytest.raises(HTTPException) as e:
         router.member_record_edit("me", out["id"], {"where": "gym"}, anna)

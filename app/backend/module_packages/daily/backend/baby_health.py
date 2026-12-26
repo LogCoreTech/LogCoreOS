@@ -92,6 +92,8 @@ def _add(user: dict, rtype: str, fields: dict, now: datetime | None, at: str | N
         "created_at": _iso(t), "hidden": False, **fields,
     }
     rec["at"] = _iso(baby._parse(at, user["name"], "at")) if at else _iso(t)
+    if user.get("_api_key"):  # an agent key (Altair) did it for this parent
+        rec["added_by"] = f"Added by {user['name']} (via Altair)"
 
     def mutate(cur):
         cur = cur or {"records": []}

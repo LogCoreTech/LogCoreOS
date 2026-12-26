@@ -5,8 +5,9 @@ Where it lives, per member:
   moved or rewritten, so every old record reads as before. Both parents can read and write it.
 - a GROWN-UP's records are one list in that person's OWN store (`member_health_v1`, owner = their account name).
   Private to that person by default (`DEFAULT_SHARE_WITH_SPOUSE`); a per-person switch lets the other parent(s)
-  READ it. Only the owner ever writes it. No admin override: a parent cannot read the other parent's private
-  records through the screen, the API or the MCP tools.
+  READ it. The owner writes it; the OTHER parent may ADD entries (never edit or hide), each stamped
+  "Added by <name>" (+ " (via Altair)" when an agent key did it). Adding grants no read access: a parent still
+  cannot read the other parent's private records through the screen, the API or the MCP tools.
 
 Same rules as the baby's store: nothing is deleted ("hide" is reversible), each record says who logged it, no
 Social Security numbers, plain facts only (no diagnosis text, no advice). Fixed choices are pickers and the server
@@ -136,6 +137,24 @@ def _need_write(viewer: dict, owner: str) -> None:
         raise AccessDenied("Only the person themselves can add to their own health record.")
 
 
+def _need_add(viewer: dict, owner: str) -> None:
+    """Adding: the person themselves, either parent for the baby, or the other parent for a grown-up (stamped)."""
+    if owner == BABY or owner == viewer["name"]:
+        return _need_write(viewer, owner)
+    if family_scope.is_guest(viewer) or not family_scope.is_parent(viewer):
+        raise AccessDenied("Only a parent can add to another grown-up's health record.")
+    if not any(u["name"] == owner for u in _spouses_of(viewer["name"])):
+        raise AccessDenied(f"{owner} is not a grown-up in this family.")
+
+
+def stamp_for(viewer: dict, owner: str) -> str:
+    """'Added by Anthony' / 'Added by Anthony (via Altair)'; blank when the person added their own entry by hand."""
+    via = bool(viewer.get("_api_key"))
+    if owner == viewer["name"] and not via:
+        return ""
+    return f"Added by {viewer['name']}" + (" (via Altair)" if via else "")
+
+
 # -- storage ---------------------------------------------------------------------------------------
 
 
@@ -154,12 +173,14 @@ def _iso(dt):
 
 
 def _add(viewer: dict, owner: str, rtype: str, fields: dict, now=None, at=None) -> dict:
-    _need_write(viewer, owner)
+    _need_add(viewer, owner)
     if owner == BABY:
         return baby_health._add(viewer, rtype, fields, now, at)
     t = _now(now)
     rec: dict[str, Any] = {"id": uuid.uuid4().hex[:10], "type": rtype, "by": viewer["name"],
                            "created_at": _iso(t), "hidden": False, **fields}
+    if stamp_for(viewer, owner):
+        rec["added_by"] = stamp_for(viewer, owner)
     rec["at"] = _iso(baby._parse(at, viewer["name"], "at")) if at else _iso(t)
 
     def mutate(cur):
@@ -547,7 +568,7 @@ def _row(r: dict) -> dict:
     if r.get("note"):
         detail = " · ".join(x for x in (detail, r["note"]) if x)
     row = {"id": r["id"], "kind": ty, "source": "health", "ts": r.get("at", ""), "title": title, "value": value,
-           "detail": detail, "flag": flag, "by": r.get("by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
+           "detail": detail, "flag": flag, "by": r.get("by", ""), "added_by": r.get("added_by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
     if flag:
         row["ask_doctor"] = "Outside the range printed on the result. Ask your doctor." if r.get("range") else "Flagged result. Ask your doctor."
     return row
