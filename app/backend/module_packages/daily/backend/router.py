@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, service
+from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service
 from routers.auth import require_module
 from services import family_scope
 
@@ -417,6 +417,98 @@ async def baby_document_add(file: UploadFile = File(...), title: str = Form(""),
 @router.get("/baby/documents/{record_id}")
 def baby_document_get(record_id: str, user: dict = Depends(_not_guest)):
     path, mime = baby_medical.document_file(record_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such document")
+    return FileResponse(str(path), media_type=mime)
+
+
+# -- everyone's health history: /member/{name}/... ("baby", a grown-up's name, or "me") -------------------------
+# A grown-up's record is private to them unless they switch "share with spouse" on; the baby's is shared by
+# both parents. Someone else's private record is a 403 here, the same as in the MCP tools.
+
+
+def _run_member(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except member_health.AccessDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+class ShareBody(BaseModel):
+    share_with_spouse: bool
+
+
+@router.get("/member")
+def member_list(user: dict = Depends(_not_guest)):
+    return {"members": member_health.members_for(user), "adult_kinds": list(member_health.ADULT_TYPES)}
+
+
+@router.put("/member/share")
+def member_share(body: ShareBody, user: dict = Depends(_not_guest)):
+    return _run_member(member_health.set_share, user, body.share_with_spouse)
+
+
+@router.get("/member/{member}/timeline")
+def member_timeline(member: str, kinds: str | None = None, include_hidden: bool = False, limit: int = 500,
+                    before: str | None = None, user: dict = Depends(_not_guest)):
+    ks = [k.strip() for k in (kinds or "").split(",") if k.strip()]
+    return _run_member(member_health.timeline, user, member, ks or None, include_hidden, max(1, min(limit, 5000)), before)
+
+
+@router.get("/member/{member}/export")
+def member_export(member: str, user: dict = Depends(_not_guest)):
+    return _run_member(member_health.export_rows, user, member)
+
+
+@router.get("/member/{member}/blood-type")
+def member_blood_type_get(member: str, user: dict = Depends(_not_guest)):
+    return _run_member(member_health.get_blood_type, user, member)
+
+
+@router.put("/member/{member}/blood-type")
+def member_blood_type_put(member: str, body: dict, user: dict = Depends(_not_guest)):
+    _check_body(body, {"blood_type"})
+    return _run_member(member_health.set_blood_type, user, member, body.get("blood_type", ""))
+
+
+@router.post("/member/{member}/health/{kind}")
+def member_health_add(member: str, kind: str, body: dict, user: dict = Depends(_not_guest)):
+    fn = member_health.ADD_FUNCS.get(kind)
+    if fn is None:
+        raise HTTPException(status_code=404, detail="Unknown kind: " + ", ".join(member_health.ADD_FUNCS))
+    import inspect
+    _check_body(body, set(inspect.signature(fn).parameters) - {"viewer", "member"})
+    return _run_member(fn, user, member, **body)
+
+
+@router.patch("/member/{member}/records/{record_id}")
+def member_record_edit(member: str, record_id: str, body: dict, user: dict = Depends(_not_guest)):
+    _check_body(body, {f for fields in member_health.EDITABLE.values() for f in fields} | {f for fields in baby_health.EDITABLE.values() for f in fields})
+    return _run_member(member_health.edit_record, user, record_id, member, **body)
+
+
+@router.post("/member/{member}/records/{record_id}/hide")
+def member_record_hide(member: str, record_id: str, user: dict = Depends(_not_guest)):
+    return _run_member(member_health.set_hidden, user, record_id, member, True)
+
+
+@router.post("/member/{member}/records/{record_id}/restore")
+def member_record_restore(member: str, record_id: str, user: dict = Depends(_not_guest)):
+    return _run_member(member_health.set_hidden, user, record_id, member, False)
+
+
+@router.post("/member/{member}/documents")
+async def member_document_add(member: str, file: UploadFile = File(...), title: str = Form(""), doc_kind: str = Form("other"),
+                              note: str = Form(""), at: str | None = Form(None), user: dict = Depends(_not_guest)):
+    data = await file.read(baby_medical.DOC_MAX + 1)
+    return _run_member(member_health.add_document, user, member, data, file.content_type or "", title, doc_kind, note, at)
+
+
+@router.get("/member/{member}/documents/{record_id}")
+def member_document_get(member: str, record_id: str, user: dict = Depends(_not_guest)):
+    path, mime = _run_member(member_health.document_file, user, member, record_id)
     if path is None:
         raise HTTPException(status_code=404, detail="No such document")
     return FileResponse(str(path), media_type=mime)

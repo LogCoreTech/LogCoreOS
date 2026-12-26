@@ -81,6 +81,13 @@ MODULE = ModuleManifest(
         "log_baby_body_event",
         "log_baby_allergy",
         "get_baby_timeline",
+        "get_member_timeline",
+        "log_member_health",
+        "edit_member_health_record",
+        "hide_member_health_record",
+        "get_member_blood_type",
+        "set_member_blood_type",
+        "set_health_sharing",
     ],
     read_only_agent_tools=[
         "get_today",
@@ -100,6 +107,8 @@ MODULE = ModuleManifest(
         "get_baby_vaccines",
         "get_baby_birth_record",
         "get_baby_timeline",
+        "get_member_timeline",
+        "get_member_blood_type",
     ],
     uninstallable=True,
     help_section={

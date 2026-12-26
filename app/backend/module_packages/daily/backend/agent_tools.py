@@ -3,7 +3,7 @@ and changed here: the daily chain, the focus, the seven areas, the 2-minute
 list and the settings. Reads are grantable with Today -> read; writes need
 Today -> write. Same shape as the Calendar module's agent_tools.py."""
 
-from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, service
+from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD (default: today)"}
 _PROFILE = {
@@ -17,6 +17,7 @@ _PROFILE = {
 }
 _AT = {"type": "string", "description": "When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}
 _NONE = {"type": "object", "properties": {}, "required": []}
+_MEMBER = {"type": "string", "description": "Whose record: a family member's name (e.g. Anthony, Jaylin) or 'baby'. Blank = the person using the key."}
 
 
 def _obj(props: dict, required: list[str] | None = None) -> dict:
@@ -351,12 +352,67 @@ TOOL_SCHEMAS = [
         "input_schema": _obj({"kinds": {"type": "array", "items": {"type": "string"}}, "daily": {"type": "boolean"}, "include_hidden": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "before": {"type": "string"}}),
     },
     {
+        "name": "get_member_timeline",
+        "description": "ONE person's health history on one timeline, newest first. member = a family member's name ('baby', 'Anthony', 'Jaylin'; blank = you). A grown-up's record is private to that grown-up: asking for the other parent's returns an error unless they switched 'share with spouse' on. kinds narrows it (vitals, lab, condition, surgery, medicine, allergy, vaccine, appointment, family_history, postpartum, document); before = ISO time for the next page.",
+        "input_schema": _obj({"member": _MEMBER, "kinds": {"type": "array", "items": {"type": "string"}}, "include_hidden": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "before": {"type": "string"}}),
+    },
+    {
+        "name": "log_member_health",
+        "description": "Add a record to a grown-up's own health history (only the person themselves can; the other parent cannot write it). kind: vitals (sys, dia, pulse, where=visit|home cuff; one-off readings only, never continuous wearable data), lab (test: a1c, lipid_panel, cbc, cmp, tsh, vitamin_d, iron, psa or any name; value; unit; range AS PRINTED; a result outside it is marked 'ask your doctor'), condition (name in the doctor's words, status active|resolved, ended_on), surgery (name, where), medicine (name, dose, why, stopped_on), allergy (what, reaction, severity), vaccine (vaccine picker), appointment (title, provider, said), family_history (relative picker + condition), postpartum (postpartum_kind picker; mood_screen takes score as a plain number and the clinic's own wording; NO diagnosis text). at = when it happened (a past time is fine). Blood type is not a record: use set_member_blood_type. Plain facts only.",
+        "input_schema": _obj({
+            "member": _MEMBER,
+            "kind": {"type": "string", "enum": list(member_health.ADD_FUNCS)},
+            "at": _AT,
+            "sys": {"type": "number"}, "dia": {"type": "number"}, "pulse": {"type": "number"},
+            "where": {"type": "string", "description": "vitals: visit or home cuff. lab/surgery: the place"},
+            "test": {"type": "string", "description": "lab test: " + ", ".join(member_health.ADULT_LABS)},
+            "value": {"type": "string"}, "unit": {"type": "string"}, "range": {"type": "string"}, "flagged": {"type": "boolean"},
+            "name": {"type": "string"}, "status": {"type": "string", "enum": list(member_health.CONDITION_STATUS)}, "ended_on": {"type": "string"},
+            "dose": {"type": "string"}, "why": {"type": "string"}, "stopped_on": {"type": "string"},
+            "what": {"type": "string"}, "reaction": {"type": "string"}, "severity": {"type": "string", "enum": list(baby_medical.SEVERITIES)},
+            "vaccine": {"type": "string", "enum": list(member_health.ADULT_VACCINES)},
+            "title": {"type": "string"}, "provider": {"type": "string"}, "said": {"type": "string"},
+            "relative": {"type": "string", "enum": list(member_health.RELATIVES)}, "condition": {"type": "string"},
+            "postpartum_kind": {"type": "string", "enum": list(member_health.POSTPARTUM_KINDS)},
+            "score": {"type": "number", "description": "mood screening score, a plain number"}, "wording": {"type": "string", "description": "the clinic's own words for the result"},
+            "baby_entry_id": {"type": "string", "description": "postpartum feeding: link to a feed in the baby's log"},
+            "note": {"type": "string"},
+        }, ["kind"]),
+    },
+    {
+        "name": "edit_member_health_record",
+        "description": "Fix a record in a person's own history by id (same checks as adding; a value outside a picker's set is refused). member = whose record.",
+        "input_schema": _obj({"member": _MEMBER, "id": {"type": "string"}, "at": {"type": "string"}, "note": {"type": "string"}, "value": {"type": "string"}, "unit": {"type": "string"}, "range": {"type": "string"}, "sys": {"type": "number"}, "dia": {"type": "number"}, "pulse": {"type": "number"}, "name": {"type": "string"}, "status": {"type": "string", "enum": list(member_health.CONDITION_STATUS)}, "dose": {"type": "string"}, "why": {"type": "string"}, "stopped_on": {"type": "string"}, "ended_on": {"type": "string"}, "relative": {"type": "string", "enum": list(member_health.RELATIVES)}, "condition": {"type": "string"}, "vaccine": {"type": "string", "enum": list(member_health.ADULT_VACCINES)}, "score": {"type": "number"}, "wording": {"type": "string"}, "title": {"type": "string"}, "provider": {"type": "string"}, "said": {"type": "string"}, "severity": {"type": "string", "enum": list(baby_medical.SEVERITIES)}}, ["id"]),
+    },
+    {
+        "name": "hide_member_health_record",
+        "description": "Hide a wrong record in a person's own history by id (nothing is deleted); restore=true brings it back.",
+        "input_schema": _obj({"member": _MEMBER, "id": {"type": "string"}, "restore": {"type": "boolean"}}, ["id"]),
+    },
+    {
+        "name": "get_member_blood_type",
+        "description": "A person's blood type from their profile (Contacts), the one copy. Blank = not set.",
+        "input_schema": _obj({"member": _MEMBER}),
+    },
+    {
+        "name": "set_member_blood_type",
+        "description": "Set a person's blood type on their profile (Contacts). Only one of the picker values is accepted.",
+        "input_schema": _obj({"member": _MEMBER, "blood_type": {"type": "string", "enum": list(baby_medical.BLOOD_TYPES)}}, ["blood_type"]),
+    },
+    {
+        "name": "set_health_sharing",
+        "description": "Turn 'share my health history with my spouse' on or off, for yourself only. Off by default: your record is private to you.",
+        "input_schema": _obj({"share_with_spouse": {"type": "boolean"}}, ["share_with_spouse"]),
+    },
+    {
         "name": "add_baby_milestone",
         "description": "Record a milestone or first (first smile, rolled over) with its date and a note. Photos are added on the screen.",
         "input_schema": _obj({"title": {"type": "string"}, "on": _DATE, "note": {"type": "string"}}, ["title"]),
     },
 ]
 READ_TOOLS = [
+    "get_member_timeline",
+    "get_member_blood_type",
     "get_baby_timeline",
     "get_baby_birth_record",
     "get_baby_health",
@@ -375,6 +431,21 @@ READ_TOOLS = [
     "list_two_minute",
     "get_today_settings",
 ]
+
+
+def _log_member(user: dict, i: dict):
+    kind = i.get("kind")
+    fn = member_health.ADD_FUNCS.get(kind)
+    if fn is None:
+        raise ValueError("kind must be one of " + ", ".join(member_health.ADD_FUNCS))
+    import inspect
+    args = {k: v for k, v in i.items() if k not in ("kind", "member") and v is not None}
+    if kind == "postpartum" and "postpartum_kind" in args:
+        args["kind"] = args.pop("postpartum_kind")
+    bad = sorted(set(args) - set(inspect.signature(fn).parameters))
+    if bad:
+        raise ValueError("Not allowed for this kind: " + ", ".join(bad))
+    return fn(user, i.get("member"), **args)
 
 
 def execute(name: str, inputs: dict, user: dict):
@@ -439,6 +510,13 @@ def execute(name: str, inputs: dict, user: dict):
         "log_baby_body_event": lambda: baby_medical.log_body_event(user, i.get("kind"), i.get("label") or "", i.get("note") or "", at=i.get("at")),
         "log_baby_allergy": lambda: baby_medical.log_allergy(user, i.get("what"), i.get("reaction") or "", i.get("severity") or "unknown", i.get("note") or "", at=i.get("at")),
         "get_baby_timeline": lambda: baby_medical.timeline(u, i.get("kinds"), bool(i.get("daily")), bool(i.get("include_hidden")), max(1, min(int(i.get("limit") or 200), 200)), i.get("before")),
+        "get_member_timeline": lambda: member_health.timeline(user, i.get("member"), i.get("kinds"), bool(i.get("include_hidden")), max(1, min(int(i.get("limit") or 200), 200)), i.get("before")),
+        "log_member_health": lambda: _log_member(user, i),
+        "edit_member_health_record": lambda: member_health.edit_record(user, i.get("id"), i.get("member"), **{k: v for k, v in i.items() if k not in ("id", "member")}),
+        "hide_member_health_record": lambda: member_health.set_hidden(user, i.get("id"), i.get("member"), not i.get("restore")),
+        "get_member_blood_type": lambda: member_health.get_blood_type(user, i.get("member")),
+        "set_member_blood_type": lambda: member_health.set_blood_type(user, i.get("member"), i.get("blood_type") or ""),
+        "set_health_sharing": lambda: member_health.set_share(user, bool(i.get("share_with_spouse"))),
         "get_today_settings": lambda: service.get_settings(u),
         "set_today_settings": lambda: service.set_settings(
             u,
