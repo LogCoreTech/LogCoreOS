@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { daily } from './api'
 import BabySummary from './BabySummary'
 import BabyTimeline from './BabyTimeline'
+import SleepPanel from './SleepPanel'
 import { growthCsv } from './babyUtil'
 
 // Baby slice 2: health log, growth chart, visits + vaccines, firsts with photos.
@@ -9,7 +10,7 @@ import { growthCsv } from './babyUtil'
 const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 const BTN = 'w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3'
 const BOX = 'rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-2'
-const TABS = [['history', 'History'], ['health', 'Health'], ['growth', 'Growth'], ['visits', 'Visits'], ['firsts', 'Firsts'], ['summary', 'Doctor page']]
+const TABS = [['history', 'History'], ['sleep', 'Sleep'], ['health', 'Health'], ['growth', 'Growth'], ['visits', 'Visits'], ['firsts', 'Firsts'], ['summary', 'Doctor page']]
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const lbOz = oz => `${Math.floor(oz / 16)} lb ${Math.round((oz % 16) * 10) / 10} oz`
 
@@ -281,6 +282,7 @@ export default function BabyHealth() {
         ))}
       </div>
       {tab === 'history' && <BabyTimeline />}
+      {tab === 'sleep' && <SleepPanel member="baby" />}
       {tab === 'health' && <HealthTab h={h} reload={reload} />}
       {tab === 'growth' && <GrowthTab g={g} reload={reload} />}
       {tab === 'visits' && <VisitsTab h={h} v={v} reload={reload} />}

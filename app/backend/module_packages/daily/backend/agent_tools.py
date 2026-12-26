@@ -3,7 +3,7 @@ and changed here: the daily chain, the focus, the seven areas, the 2-minute
 list and the settings. Reads are grantable with Today -> read; writes need
 Today -> write. Same shape as the Calendar module's agent_tools.py."""
 
-from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service
+from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service, sleep_log
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD (default: today)"}
 _PROFILE = {
@@ -352,6 +352,11 @@ TOOL_SCHEMAS = [
         "input_schema": _obj({"kinds": {"type": "array", "items": {"type": "string"}}, "daily": {"type": "boolean"}, "include_hidden": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "before": {"type": "string"}}),
     },
     {
+        "name": "get_sleep",
+        "description": "Sleep for one person: per day night/day totals, naps, longest stretch, wakes, wake windows (baby, by age), 7/14-day averages, and which monitor or person logged each sleep. member = 'baby', a name, or blank for you. A grown-up's sleep is private unless they share it with their spouse. A hand entry always wins over a monitor's reading; hidden ones are listed separately and never deleted.",
+        "input_schema": _obj({"member": _MEMBER, "days": {"type": "integer", "minimum": 1, "maximum": 30}}),
+    },
+    {
         "name": "get_member_timeline",
         "description": "ONE person's health history on one timeline, newest first. member = a family member's name ('baby', 'Anthony', 'Jaylin'; blank = you). A grown-up's record is private to that grown-up: asking for the other parent's returns an error unless they switched 'share with spouse' on. kinds narrows it (vitals, lab, condition, surgery, medicine, allergy, vaccine, appointment, family_history, postpartum, document); before = ISO time for the next page.",
         "input_schema": _obj({"member": _MEMBER, "kinds": {"type": "array", "items": {"type": "string"}}, "include_hidden": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "before": {"type": "string"}}),
@@ -411,6 +416,7 @@ TOOL_SCHEMAS = [
     },
 ]
 READ_TOOLS = [
+    "get_sleep",
     "get_member_timeline",
     "get_member_blood_type",
     "get_baby_timeline",
@@ -510,6 +516,7 @@ def execute(name: str, inputs: dict, user: dict):
         "log_baby_body_event": lambda: baby_medical.log_body_event(user, i.get("kind"), i.get("label") or "", i.get("note") or "", at=i.get("at")),
         "log_baby_allergy": lambda: baby_medical.log_allergy(user, i.get("what"), i.get("reaction") or "", i.get("severity") or "unknown", i.get("note") or "", at=i.get("at")),
         "get_baby_timeline": lambda: baby_medical.timeline(u, i.get("kinds"), bool(i.get("daily")), bool(i.get("include_hidden")), max(1, min(int(i.get("limit") or 200), 200)), i.get("before")),
+        "get_sleep": lambda: sleep_log.view(user, member_health.resolve(user, i.get("member")), max(1, min(int(i.get("days") or 7), 30))),
         "get_member_timeline": lambda: member_health.timeline(user, i.get("member"), i.get("kinds"), bool(i.get("include_hidden")), max(1, min(int(i.get("limit") or 200), 200)), i.get("before")),
         "log_member_health": lambda: _log_member(user, i),
         "edit_member_health_record": lambda: member_health.edit_record(user, i.get("id"), i.get("member"), **{k: v for k, v in i.items() if k not in ("id", "member")}),

@@ -45,6 +45,15 @@ export const daily = {
     if (!res.ok) throw new Error(data.detail || 'Could not add the paper')
     return data
   },
+  sleepView:  (m, days = 14)    => get(`/daily/sleep/${encodeURIComponent(m)}?days=${days}`),
+  sleepToggle:(m, body = {})    => post(`/daily/sleep/${encodeURIComponent(m)}/toggle`, body),
+  sleepAdd:   (m, body)         => post(`/daily/sleep/${encodeURIComponent(m)}/add`, body),
+  sleepEdit:  (m, id, body)     => patch(`/daily/sleep/${encodeURIComponent(m)}/rows/${encodeURIComponent(id)}`, body),
+  sleepHide:  (m, id)           => post(`/daily/sleep/${encodeURIComponent(m)}/rows/${encodeURIComponent(id)}/hide`, {}),
+  sleepRestore:(m, id)          => post(`/daily/sleep/${encodeURIComponent(m)}/rows/${encodeURIComponent(id)}/restore`, {}),
+  sleepDevices:(m)              => get(`/daily/sleep/${encodeURIComponent(m)}/devices`),
+  sleepDeviceNew:(m, body)      => post(`/daily/sleep/${encodeURIComponent(m)}/devices`, body),
+  sleepDeviceRevoke:(m, id)     => del(`/daily/sleep/${encodeURIComponent(m)}/devices/${encodeURIComponent(id)}`),
   memberList: ()                => get('/daily/member'),
   memberTimeline: (m, q = '')   => get(`/daily/member/${encodeURIComponent(m)}/timeline${q ? '?' + q : ''}`),
   memberExport: m               => get(`/daily/member/${encodeURIComponent(m)}/export`),

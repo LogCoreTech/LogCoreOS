@@ -6,7 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## Unreleased (health-ingest)
+## 0.13.8 (loop round 5, branch loop-r5)
+
+- **Advanced sleep for Elora, Anthony and Jaylin.** A Sleep tab (baby: under Health; grown-ups: on their own page) with one big Start/Stop, last night and naps, day vs night, longest stretch, wakes, wake windows against her age, 7- and 14-day chart and a 7 PM-7 PM strip per day. New `sleep_log.py`, routes under `/api/v1/daily/sleep/...`, MCP tool `get_sleep`.
+- **One sleep source path.** A monitor, mat or watch sends sessions to `/api/v1/daily/sleep/ingest` with its own per-device token (hashed, shown once, revocable); same sleep sent twice is stored once, a longer resend extends it, every payload is kept raw. A day and a night monitor per person are fine. A hand entry always wins (device time under it is not counted, still stored); hiding is undoable, nothing is deleted; each row shows who or what logged it. A grown-up's sleep is private unless their "Share with spouse" switch is on (same rule as the History tab). Merges `health-ingest` (Apple Watch sleep readings show as "Watch" sessions).
+- Fix: the baby profile asks birth weight in lb + oz (the server still stores total ounces).
+
+## Unreleased (health-ingest, now merged into loop-r5)
 
 - **Health from an Apple Watch (no cloud).** New `health` module: per-member ingest tokens (hashed, revocable), a token-protected ingest endpoint for heart rate, sleep and steps (resting HR and SpO2 too), dedupe on member+type+start+end, every reading and raw payload kept. The Character Panel's Sleep, Steps and Heart rate rings now come from these readings (habit-streak rings only when there are none). Read-only AI/MCP tool `get_health_summary`. Setup: `docs/HEALTH_APPLE_WATCH.md`.
 

@@ -338,6 +338,7 @@ Any time a new file or folder is added to this repo, add it here with a one-line
 - `app/backend/module_packages/daily/` — manifest, `backend/service.py` (chain/focus/areas/2-minute list in `user_kv`), `backend/agent_tools.py` (14 MCP tools), `backend/router.py` (`/api/v1/daily`), `tests/test_today.py`.
 - `app/frontend/src/module_packages/daily/` — manifest, `frontend/TodayHome.jsx` (the home at `/`), `frontend/api.js`. Phone tabs: `components/frame/TabBar.jsx`; old overview kept at `/overview`.
 - `docs/BABY_TIMELINE.md` — baby medical timeline: row shape, plain-facts rule, SSN wall, how daily summaries from continuous metrics will join (hook only), demo seed.
+- sleep_log.py (0.13.8): sleep for the baby + every grown-up (sources manual/device/watch merged on read, manual wins, device tokens `lcsleep_`, raw kept in `sleep_raw_v1:<day>`), routes `/daily/sleep/...`, MCP `get_sleep`; UI `SleepPanel.jsx` (baby: Health > Sleep tab; grown-ups: Sleep tab on their page); tests `daily/tests/test_sleep_log.py`.
 - member_health.py (0.13.7): per-member health store + privacy switch; MemberHistory.jsx is its History tab; tests in daily/tests/test_member_health.py.
 
 - `app/backend/module_packages/health/`: Apple Watch readings (ingest tokens, dedupe, raw kept, summary, read-only MCP tool); setup in `docs/HEALTH_APPLE_WATCH.md`; token card `app/frontend/src/components/character/HealthTokens.jsx`.

@@ -149,3 +149,13 @@ def test_trends_exclude_today(anna):
         baby_sleep(anna, z(20 + n, 21), z(21 + n, 5))
     v = sleep_log.view(anna, "baby", 14, now=NOW)
     assert v["trend"]["avg7"] == 480 and v["trend"]["days_with_data"] == 6  # the 7th night is today, still going: left out
+
+
+def test_mcp_get_sleep_respects_privacy(anna, jaylin):
+    from module_packages.daily.backend.agent_tools import execute
+
+    sleep_log.add_manual(anna, "Anna", z(26, 23).isoformat(), z(27, 6).isoformat(), now=NOW)
+    assert "days" in execute("get_sleep", {"member": "baby"}, jaylin)
+    assert execute("get_sleep", {"member": "Anna"}, jaylin).get("error")
+    member_health.set_share(anna, True)
+    assert "days" in execute("get_sleep", {"member": "Anna"}, jaylin)
