@@ -24,6 +24,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **"Added by" on health history.** A parent can now ADD entries to the other parent's health history; each shows "Added by <name>" on the timeline (and "(via Altair)" when Altair's key added it, also for the baby's health records). Reading is unchanged: a grown-up's history stays private unless they switch on Share with spouse; editing and hiding stay with the owner.
+
 ## [0.13.7] — 2026-12-25
 
 ### Added

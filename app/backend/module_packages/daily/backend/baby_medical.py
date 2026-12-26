@@ -680,7 +680,7 @@ def _row(r: dict, tz) -> dict:
     if r.get("note"):
         detail = " · ".join(x for x in (detail, r["note"]) if x)
     row = {"id": r["id"], "kind": ty, "source": "health", "ts": ts, "title": title, "value": value,
-           "detail": detail, "flag": flag, "by": r.get("by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
+           "detail": detail, "flag": flag, "by": r.get("by", ""), "added_by": r.get("added_by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
     if flag:
         row["ask_doctor"] = _decorate(r).get("ask_doctor", ASK_DOCTOR)
     if ty == "temp":

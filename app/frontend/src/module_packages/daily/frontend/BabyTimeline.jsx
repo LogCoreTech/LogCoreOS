@@ -241,7 +241,7 @@ export default function BabyTimeline() {
               <span className="text-xl leading-6" aria-hidden="true">{ICONS[r.kind] || '•'}</span>
               <span className="flex-1 min-w-0 text-sm">
                 <b className={r.flag ? 'text-red-500' : ''}>{r.title}</b>{r.value ? ` · ${r.value}` : ''}{r.attachments?.length ? ' 📎' : ''}{r.hidden ? ' · hidden' : ''}
-                <br /><span className="text-charcoal-500">{fmt(r.ts)}{r.by ? ` · ${r.by}` : ''}{r.detail ? ` · ${r.detail}` : ''}</span>
+                <br /><span className="text-charcoal-500">{fmt(r.ts)}{r.added_by ? ` · ${r.added_by}` : r.by ? ` · ${r.by}` : ''}{r.detail ? ` · ${r.detail}` : ''}</span>
                 {r.flag && r.ask_doctor && <><br /><span className="text-red-500 font-semibold">{r.ask_doctor}</span></>}
               </span>
             </button>
