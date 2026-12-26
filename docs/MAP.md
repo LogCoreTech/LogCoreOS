@@ -342,3 +342,4 @@ Any time a new file or folder is added to this repo, add it here with a one-line
 - member_health.py (0.13.7): per-member health store + privacy switch; MemberHistory.jsx is its History tab; tests in daily/tests/test_member_health.py.
 
 - `app/backend/module_packages/health/`: Apple Watch readings (ingest tokens, dedupe, raw kept, summary, read-only MCP tool); setup in `docs/HEALTH_APPLE_WATCH.md`; token card `app/frontend/src/components/character/HealthTokens.jsx`.
+- `app/backend/module_packages/daily/backend/baby_member.py`: makes the baby a no-login household member (idempotent, backs up first; run command in CHANGELOG 0.13.9). `app/frontend/src/module_packages/daily/frontend/feedUnit.js`: ml/oz display + body helpers (family unit lives on the baby profile as `feed_unit`).
