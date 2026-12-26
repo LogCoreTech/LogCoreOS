@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { daily } from './api'
 import { newEntryId } from './babyUtil'
 import { saveEntry } from './babyQueue'
@@ -142,9 +142,8 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const switchTo = type => run(async () => { await daily.timerSwitch({ type, timer_id: tm.id }); await load() })
   const cancel = () => run(async () => { await daily.timerCancel({ timer_id: tm.id }); setCancelAsk(false); await load() })
 
-  const types = tm ? [...new Set(tm.segments.map(x => x.type))] : []
-  const breast = types.some(x => x !== 'bottle')
-  const bottle = types.includes('bottle')
+  // the finish sheet mirrors the server: a last side held under 20 s (with one before it) was a mis-tap
+  const segsAll = tm ? tm.segments : []
   const openFinish = () => { setStoppedAt(new Date(Date.now() + skew).toISOString()); setF({ ...blank(), thenBottle: false }); setSheet('finish') }
   const stop = () => run(async () => {
     await daily.timerStop({ timer_id: tm.id, stopped_at: stoppedAt || undefined, ...body(f, breast, bottle, unit) })
@@ -153,9 +152,15 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
 
   const nowMs = (sheet === 'finish' && stoppedAt) ? Date.parse(stoppedAt) : tick + skew
   const elapsed = tm ? nowMs - Date.parse(tm.started_at) : 0
+  const blip = sheet === 'finish' && segsAll.length > 1 && nowMs - Date.parse(segsAll[segsAll.length - 1].at) < 20000
+  const segs = blip ? segsAll.slice(0, -1) : segsAll
+  const endMs = blip ? Date.parse(segsAll[segsAll.length - 1].at) : nowMs
+  const types = [...new Set(segs.map(x => x.type))]
+  const breast = types.some(x => x !== 'bottle')
+  const bottle = types.includes('bottle')
   const live = {}
-  if (tm) tm.segments.forEach((sg, i) => {
-    const a = Date.parse(sg.at), b = i + 1 < tm.segments.length ? Date.parse(tm.segments[i + 1].at) : nowMs
+  segs.forEach((sg, i) => {
+    const a = Date.parse(sg.at), b = i + 1 < segs.length ? Date.parse(segs[i + 1].at) : endMs
     live[sg.type] = (live[sg.type] || 0) + Math.max(0, b - a)
   })
   const longMin = Math.floor(elapsed / 60000)
@@ -171,6 +176,16 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
     await onSaved(await saveEntry(entry)); setSheet(null)
   })
 
+  // on a phone the sheet / timer can sit below the fold of a tall card: bring it into view when it opens
+  const boxRef = useRef(null)
+  const boxKey = sheet || (tm ? 'timer' : '')
+  useEffect(() => {
+    const el = boxRef.current
+    if (boxKey && el && typeof el.scrollIntoView === 'function') {
+      try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }) } catch { /* old browser: stay put */ }
+    }
+  }, [boxKey])
+
   const unitToggle = (
     <button type="button" onClick={() => setUnit(unit === 'oz' ? 'ml' : 'oz')} className="min-h-[44px] px-3 text-sm underline text-charcoal-500" data-testid="unit-toggle">Amounts in {unit} (tap for {unit === 'oz' ? 'ml' : 'oz'})</button>
   )
@@ -178,7 +193,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
 
   if (sheet === 'finish' && tm) {
     return (
-      <div data-testid="finish-sheet" className="mt-3 rounded-xl border-2 border-orange-500 p-3">
+      <div ref={boxRef} data-testid="finish-sheet" className="mt-3 rounded-xl border-2 border-orange-500 p-3">
         <div className="text-center text-sm text-charcoal-500 mb-2">
           {types.map(t => `${NAME[t]} ${Math.max(1, Math.round((live[t] || 0) / 60000))} min`).join(' · ')}
         </div>
@@ -195,7 +210,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   if (sheet === 'earlier') {
     const isBottle = eSide === 'bottle'
     return (
-      <div data-testid="earlier-sheet" className="mt-3 rounded-xl border-2 border-orange-500 p-3">
+      <div ref={boxRef} data-testid="earlier-sheet" className="mt-3 rounded-xl border-2 border-orange-500 p-3">
         <div className="text-xs tracking-widest uppercase text-charcoal-500 mb-1">A feed that already happened</div>
         <div className="grid grid-cols-3 gap-2">
           {['L', 'R', 'bottle'].map(t => <Chip key={t} cls={cls} on={eSide === t} onClick={() => { setESide(t); setF(blank()) }} testid={`e-${t}`}>{NAME[t]}</Chip>)}
@@ -225,7 +240,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
 
   if (tm) {
     return (
-      <div data-testid="feed-timer" className="mt-3 rounded-xl border-2 border-orange-500 p-3 text-center">
+      <div ref={boxRef} data-testid="feed-timer" className="mt-3 rounded-xl border-2 border-orange-500 p-3 text-center">
         <div className="text-xs tracking-widest uppercase text-charcoal-500">Feeding · started by {tm.started_by}</div>
         <div className="text-5xl font-bold tabular-nums my-1" aria-live="off">{mmss(elapsed)}</div>
         <div className="grid grid-cols-3 gap-2 mt-2" role="group" aria-label="Left, right or bottle">

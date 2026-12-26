@@ -650,3 +650,31 @@ def test_edit_minutes_oz_side_recompute_derived_fields(users):
     assert not e.get("then_bottle")
     e = baby.edit_entry(anna, "tm0015", side="bottle")
     assert "outcome" not in e or e["outcome"] in ("finished", "left_some", "refused")
+
+
+def test_timer_switch_after_a_mis_tap_drops_the_blip(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "R", now=NOW, timer_id="tm0090")
+    r = baby.feed_timer_switch(anna, "bottle", now=NOW + timedelta(seconds=5))
+    assert [x["type"] for x in r["timer"]["segments"]] == ["bottle"] and r["timer"]["started_at"] == baby._iso(NOW)
+    e = baby.feed_timer_stop(anna, outcome="finished", oz=3.0, timer_id="tm0090", now=NOW + timedelta(minutes=10))["entry"]
+    assert e["side"] == "bottle" and "sides" not in e and "then_bottle" not in e
+
+
+def test_timer_switch_after_three_minutes_keeps_the_side(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "R", now=NOW, timer_id="tm0091")
+    r = baby.feed_timer_switch(anna, "bottle", now=NOW + timedelta(minutes=3))
+    assert [x["type"] for x in r["timer"]["segments"]] == ["R", "bottle"]
+
+
+def test_timer_stop_drops_a_short_last_segment_only_when_one_came_before(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0092")
+    baby.feed_timer_switch(anna, "R", now=NOW + timedelta(minutes=4))
+    e = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0092", now=NOW + timedelta(minutes=4, seconds=10))["entry"]
+    assert e["sides"] == {"L": 4.0} and "segments" not in e
+    # a lone short feed is kept, and shows at least 1 minute
+    baby.feed_timer_start(anna, "L", now=NOW + timedelta(minutes=30), timer_id="tm0093")
+    e2 = baby.feed_timer_stop(anna, outcome="little", timer_id="tm0093", now=NOW + timedelta(minutes=30, seconds=10))["entry"]
+    assert e2["sides"] == {"L": 1.0}

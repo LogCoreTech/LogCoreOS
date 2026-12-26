@@ -736,15 +736,29 @@ def _timer_raw() -> dict | None:
     return user_kv.get(FAMILY_STORE, KEY, {"entries": []}).get("timer")
 
 
-def _segment_minutes(timer: dict, end: datetime) -> dict[str, float]:
-    """Minutes per side/bottle, from the segments (switching keeps each side's minutes)."""
+MIS_TAP_SECONDS = 20  # a side held for less than this was a mis-tap: its time is not kept
+
+
+def _segment_minutes(timer: dict, end: datetime, final: bool = False) -> dict[str, float]:
+    """Minutes per side/bottle, from the segments (switching keeps each side's minutes).
+    final=True (the stop): a last segment under 20 s is dropped when an earlier one exists, and
+    every kept side shows at least 1 minute."""
     segs = timer["segments"]
+    if final and _last_is_blip(segs, end):
+        end = datetime.fromisoformat(segs[-1]["at"])
+        segs = segs[:-1]
     out: dict[str, float] = {}
     for i, sg in enumerate(segs):
         a = datetime.fromisoformat(sg["at"])
         b = datetime.fromisoformat(segs[i + 1]["at"]) if i + 1 < len(segs) else end
         out[sg["type"]] = out.get(sg["type"], 0.0) + max(0.0, (b - a).total_seconds() / 60)
+    if final:
+        return {k: max(1.0, round(v, 1)) for k, v in out.items()}
     return {k: round(v, 1) for k, v in out.items()}
+
+
+def _last_is_blip(segs: list[dict], end: datetime) -> bool:
+    return len(segs) > 1 and (end - datetime.fromisoformat(segs[-1]["at"])).total_seconds() < MIS_TAP_SECONDS
 
 
 def timer_view(timer: dict | None, t: datetime, user: str = "") -> dict | None:
@@ -833,6 +847,10 @@ def feed_timer_switch(user: dict, type: str, timer_id: str | None = None, now: d
             raise ValueError("No feed is running (it may have been stopped on the other phone).")
         if tm["segments"][-1]["type"] != kind:
             at_ = max(t, datetime.fromisoformat(tm["segments"][-1]["at"]))
+            if (at_ - datetime.fromisoformat(tm["segments"][-1]["at"])).total_seconds() < MIS_TAP_SECONDS:
+                tm["segments"].pop()  # the side just left was a mis-tap: its time is not kept
+                if tm["segments"] and tm["segments"][-1]["type"] == kind:
+                    return cur  # back on the side before the blip: carry on with that one
             tm["segments"].append({"type": kind, "at": _iso(at_), "by": user["name"]})
         return cur
 
@@ -874,7 +892,9 @@ def feed_timer_stop(
                 end = max(min(sa, t), datetime.fromisoformat(tm["segments"][-1]["at"]))
             except Exception:
                 end = t
-        mins = _segment_minutes(tm, end)
+        mins = _segment_minutes(tm, end, final=True)
+        if _last_is_blip(tm["segments"], end):
+            tm["segments"] = tm["segments"][:-1]  # the final mis-tap is not in the record either
         breast = {k: v for k, v in mins.items() if k in ("L", "R")}
         bottle_min = mins.get("bottle")
         if breast:
