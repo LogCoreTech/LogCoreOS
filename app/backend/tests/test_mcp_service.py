@@ -354,3 +354,21 @@ def test_module_disabled_for_the_person_drops_its_tools(admin):
     auth_service.update_user(admin["id"], {"disabled_modules": ["tasks"]})
     user = _key_user(admin, access={"tasks": "write", "core": "read"})
     assert "list_tasks" not in _tool_names(user)
+
+
+def test_baby_tools_live_in_the_today_group_and_only_show_with_that_grant(admin):
+    """The baby tools belong to the "daily" group (shown as "Today" in the key picker).
+    A key without that group sees no baby tools at all; this is why a connector can show
+    none: its key was made without Today access."""
+    groups = {g["id"]: g for g in mcp_service.catalog()}
+    assert groups["daily"]["label"] == "Today"
+    in_group = {t["name"] for t in groups["daily"]["tools"]}
+    assert {"add_baby_entry", "log_baby_weight", "log_baby_lab", "get_baby_timeline"} <= in_group
+    other = _tool_names(_key_user(admin, access={"tasks": "write"}))
+    assert not {"add_baby_entry", "log_baby_weight", "log_baby_lab", "get_baby_timeline"} & other
+    read = _tool_names(_key_user(admin, access={"daily": "read"}))
+    assert {"get_baby_timeline", "get_baby_birth_record", "get_baby_health"} <= read
+    assert not {"log_baby_lab", "add_baby_entry", "log_baby_weight"} & read
+    write = _tool_names(_key_user(admin, access={"daily": "write"}))
+    assert {"log_baby_lab", "log_baby_screen", "set_baby_birth_record", "log_baby_procedure",
+            "log_baby_body_event", "log_baby_allergy", "add_baby_entry", "log_baby_weight"} <= write

@@ -337,3 +337,4 @@ Any time a new file or folder is added to this repo, add it here with a one-line
 
 - `app/backend/module_packages/daily/` — manifest, `backend/service.py` (chain/focus/areas/2-minute list in `user_kv`), `backend/agent_tools.py` (14 MCP tools), `backend/router.py` (`/api/v1/daily`), `tests/test_today.py`.
 - `app/frontend/src/module_packages/daily/` — manifest, `frontend/TodayHome.jsx` (the home at `/`), `frontend/api.js`. Phone tabs: `components/frame/TabBar.jsx`; old overview kept at `/overview`.
+- `docs/BABY_TIMELINE.md` — baby medical timeline: row shape, plain-facts rule, SSN wall, how daily summaries from continuous metrics will join (hook only), demo seed.

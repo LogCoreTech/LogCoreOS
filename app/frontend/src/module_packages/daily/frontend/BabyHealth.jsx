@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { daily } from './api'
 import BabySummary from './BabySummary'
+import BabyTimeline from './BabyTimeline'
 import { growthCsv } from './babyUtil'
 
 // Baby slice 2: health log, growth chart, visits + vaccines, firsts with photos.
@@ -8,7 +9,7 @@ import { growthCsv } from './babyUtil'
 const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 const BTN = 'w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3'
 const BOX = 'rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-2'
-const TABS = [['health', 'Health'], ['growth', 'Growth'], ['visits', 'Visits'], ['firsts', 'Firsts'], ['summary', 'Doctor page']]
+const TABS = [['history', 'History'], ['health', 'Health'], ['growth', 'Growth'], ['visits', 'Visits'], ['firsts', 'Firsts'], ['summary', 'Doctor page']]
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const lbOz = oz => `${Math.floor(oz / 16)} lb ${Math.round((oz % 16) * 10) / 10} oz`
 
@@ -261,7 +262,7 @@ function FirstsTab({ h, reload }) {
 }
 
 export default function BabyHealth() {
-  const [tab, setTab] = useState('health')
+  const [tab, setTab] = useState('history')
   const [h, setH] = useState(null)
   const [g, setG] = useState(null)
   const [v, setV] = useState(null)
@@ -279,6 +280,7 @@ export default function BabyHealth() {
             className={`rounded-xl py-2 text-sm font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{label}</button>
         ))}
       </div>
+      {tab === 'history' && <BabyTimeline />}
       {tab === 'health' && <HealthTab h={h} reload={reload} />}
       {tab === 'growth' && <GrowthTab g={g} reload={reload} />}
       {tab === 'visits' && <VisitsTab h={h} v={v} reload={reload} />}

@@ -1664,3 +1664,6 @@ Every route has an MCP tool of the same meaning (`get_today`, `list_chain`, `che
 
 ### Baby feed timer (0.13.5)
 `GET /daily/baby/feed-timer`; `POST /daily/baby/feed-timer/start {type?, at?, timer_id?}`, `/switch {type, timer_id}`, `/stop {timer_id, outcome, oz?, milk?, left_oz?, note?}`, `/cancel {timer_id?}`. Entries take `outcome`, `sides`, `left_oz`; `GET /daily/baby/entries?unit=ml` gives ml labels.
+
+### Baby medical history (0.13.6)
+`GET /daily/baby/timeline?kinds=lab,screen&daily=true&include_hidden=true&limit=&before=` (newest first; `daily` adds feeds/diapers/sleep), `GET /daily/baby/export` (oldest first + profile + vaccines + growth, for the print page), `GET/PUT /daily/baby/birth` (one record, upsert; `GET` returns the prefill when none), `POST /daily/baby/health/{lab|screen|procedure|body-event|allergy}` (each takes optional `at`), `POST /daily/baby/documents` (multipart `file`, `title`, `doc_kind`, `attach_to`, `note`, `at`), `GET /daily/baby/documents/{id}`. Edit/hide/restore use the existing `/daily/baby/health/records/{id}` routes. MCP: `log_baby_lab`, `log_baby_screen`, `set_baby_birth_record`, `get_baby_birth_record`, `log_baby_procedure`, `log_baby_body_event`, `log_baby_allergy`, `get_baby_timeline`.

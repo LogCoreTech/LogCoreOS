@@ -3,7 +3,7 @@ and changed here: the daily chain, the focus, the seven areas, the 2-minute
 list and the settings. Reads are grantable with Today -> read; writes need
 Today -> write. Same shape as the Calendar module's agent_tools.py."""
 
-from module_packages.daily.backend import baby, baby_health, baby_profile, service
+from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, service
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD (default: today)"}
 _PROFILE = {
@@ -292,7 +292,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "get_baby_health_log",
-        "description": "Health records newest first, with ids. Optional type: temp, measure, jaundice, medicine, symptom, appointment, vaccine, milestone.",
+        "description": "Health records newest first, with ids. Optional type: temp, measure, jaundice, medicine, symptom, appointment, vaccine, milestone, lab, screen, birth, procedure, body_event, allergy, document.",
         "input_schema": _obj({"type": {"type": "string"}, "limit": {"type": "integer"}, "include_hidden": {"type": "boolean"}}),
     },
     {
@@ -311,12 +311,54 @@ TOOL_SCHEMAS = [
         "input_schema": _obj({"code": {"type": "string"}, "done_on": _DATE, "note": {"type": "string"}}, ["code"]),
     },
     {
+        "name": "log_baby_lab",
+        "description": "Log a lab result (blood test etc.): test (glucose, bilirubin, blood type, coombs, cbc, hematocrit, crp, blood culture, or any name), value (number or words like 'negative'), unit, range = the normal range AS PRINTED by the lab (e.g. '70-99'; only that range is ever shown), where/who, note, flagged. at = when drawn (past time ok). A result outside the printed range is marked 'ask her doctor'. Plain facts only.",
+        "input_schema": _obj({"test": {"type": "string"}, "value": {"type": "string"}, "unit": {"type": "string"}, "range": {"type": "string"}, "where": {"type": "string"}, "note": {"type": "string"}, "flagged": {"type": "boolean"}, "at": _AT}, ["test", "value"]),
+    },
+    {
+        "name": "log_baby_screen",
+        "description": "Log a newborn screen. kind = blood_spot (status sent, result or retest), hearing (left and right: pass or refer), cchd (heart pulse-ox: pass, fail or repeat), eye or hip (pass or refer). A refer / fail / repeat / retest is marked 'ask her doctor'.",
+        "input_schema": _obj({"kind": {"type": "string", "enum": list(baby_medical.SCREEN_KINDS)}, "result": {"type": "string"}, "status": {"type": "string"}, "left": {"type": "string"}, "right": {"type": "string"}, "where": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["kind"]),
+    },
+    {
+        "name": "set_baby_birth_record",
+        "description": "Make or change THE birth record (one per baby; only the fields given change). at = birth date/time (first call defaults to 2026-12-25 18:32 and 6 lb 6 oz = 102 oz = 2892 g if not given), gestational_weeks, gestational_days, delivery_type, apgar_1, apgar_5, weight_oz or weight_g, length_in or length_cm, head_in or head_cm, hospital, doctor, note. Also fills the baby profile (birth date and time, weight, length, head, APGAR, hospital, delivery type).",
+        "input_schema": _obj({"at": _AT, "gestational_weeks": {"type": "number"}, "gestational_days": {"type": "number"}, "delivery_type": {"type": "string"}, "apgar_1": {"type": "number"}, "apgar_5": {"type": "number"}, "weight_oz": {"type": "number"}, "weight_g": {"type": "number"}, "length_in": {"type": "number"}, "length_cm": {"type": "number"}, "head_in": {"type": "number"}, "head_cm": {"type": "number"}, "hospital": {"type": "string"}, "doctor": {"type": "string"}, "note": {"type": "string"}}),
+    },
+    {
+        "name": "get_baby_birth_record",
+        "description": "The birth record, or the prefill (born 2026-12-25 18:32, 6 lb 6 oz) when none is saved yet.",
+        "input_schema": _NONE,
+    },
+    {
+        "name": "log_baby_procedure",
+        "description": "Log something given or done at or near birth: name = vitamin_k, eye_ointment, hepb_birth (the Hepatitis B birth dose; it is linked to the vaccine schedule's hepb-1, not counted twice), oxygen, phototherapy_start, phototherapy_stop, nicu_in, nicu_out, or other (give label). Optional dose, note, at (past time ok).",
+        "input_schema": _obj({"name": {"type": "string", "enum": list(baby_medical.PROCEDURES)}, "label": {"type": "string"}, "dose": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["name"]),
+    },
+    {
+        "name": "log_baby_body_event",
+        "description": "Log a body first or paperwork step: kind = first_pee, first_meconium, cord_fell_off, discharge (left the hospital), birth_cert_filed, ssn_filed (admin note only) or other (give label). NEVER put a Social Security number in any field: such a number is refused.",
+        "input_schema": _obj({"kind": {"type": "string", "enum": list(baby_medical.BODY_EVENTS)}, "label": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["kind"]),
+    },
+    {
+        "name": "log_baby_allergy",
+        "description": "Log an allergy or reaction: what (food, medicine, soap...), reaction in plain words, severity mild/moderate/severe/unknown, note, at (the date it happened).",
+        "input_schema": _obj({"what": {"type": "string"}, "reaction": {"type": "string"}, "severity": {"type": "string", "enum": list(baby_medical.SEVERITIES)}, "note": {"type": "string"}, "at": _AT}, ["what"]),
+    },
+    {
+        "name": "get_baby_timeline",
+        "description": "Her whole medical history on ONE timeline, newest first from birth: temperatures, growth, jaundice, medicines, symptoms, visits, vaccines, firsts, labs, screens, the birth record, things given at birth, body events, allergies and documents. Feeds, diapers and sleep are left out unless daily=true. kinds narrows it (e.g. ['lab','screen']); before = ISO time for the next page. Rows carry ids for edit_baby_health_record / hide_baby_health_record. Later it also shows daily summaries from continuous metrics (heart rate, oxygen, breathing, temperature, activity).",
+        "input_schema": _obj({"kinds": {"type": "array", "items": {"type": "string"}}, "daily": {"type": "boolean"}, "include_hidden": {"type": "boolean"}, "limit": {"type": "integer"}, "before": {"type": "string"}}),
+    },
+    {
         "name": "add_baby_milestone",
         "description": "Record a milestone or first (first smile, rolled over) with its date and a note. Photos are added on the screen.",
         "input_schema": _obj({"title": {"type": "string"}, "on": _DATE, "note": {"type": "string"}}, ["title"]),
     },
 ]
 READ_TOOLS = [
+    "get_baby_timeline",
+    "get_baby_birth_record",
     "get_baby_health",
     "get_baby_growth",
     "get_baby_health_log",
@@ -389,6 +431,14 @@ def execute(name: str, inputs: dict, user: dict):
         "get_baby_vaccines": lambda: baby_health.vaccine_schedule(),
         "mark_baby_vaccine_done": lambda: baby_health.mark_vaccine(user, i.get("code"), i.get("done_on"), i.get("note") or ""),
         "add_baby_milestone": lambda: baby_health.add_milestone(user, i.get("title"), i.get("on"), i.get("note") or ""),
+        "log_baby_lab": lambda: baby_medical.log_lab(user, i.get("test"), i.get("value"), i.get("unit") or "", i.get("range") or "", i.get("where") or "", i.get("note") or "", flagged=i.get("flagged"), at=i.get("at")),
+        "log_baby_screen": lambda: baby_medical.log_screen(user, i.get("kind"), i.get("result") or "", i.get("left") or "", i.get("right") or "", i.get("where") or "", i.get("note") or "", i.get("status") or "", at=i.get("at")),
+        "set_baby_birth_record": lambda: baby_medical.set_birth(user, {k: v for k, v in i.items() if k != "at"}, at=i.get("at")),
+        "get_baby_birth_record": lambda: baby_medical.birth_state(),
+        "log_baby_procedure": lambda: baby_medical.log_procedure(user, i.get("name"), i.get("label") or "", i.get("dose") or "", i.get("note") or "", at=i.get("at")),
+        "log_baby_body_event": lambda: baby_medical.log_body_event(user, i.get("kind"), i.get("label") or "", i.get("note") or "", at=i.get("at")),
+        "log_baby_allergy": lambda: baby_medical.log_allergy(user, i.get("what"), i.get("reaction") or "", i.get("severity") or "unknown", i.get("note") or "", at=i.get("at")),
+        "get_baby_timeline": lambda: baby_medical.timeline(u, i.get("kinds"), bool(i.get("daily")), bool(i.get("include_hidden")), i.get("limit") or 200, i.get("before")),
         "get_today_settings": lambda: service.get_settings(u),
         "set_today_settings": lambda: service.set_settings(
             u,

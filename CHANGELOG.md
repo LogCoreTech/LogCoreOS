@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.6] — 2026-12-25
+
+### Added
+
+- Baby medical history (Today module 1.3.0): record types `lab`, `screen`, `birth`, `procedure`, `body_event`, `allergy`, `document` in the same `baby_health_v1` store; one timeline (`GET /daily/baby/timeline`, medical rows by default, feeds/diapers/sleep behind a chip); birth record upsert (mirrors to the baby profile); Hep B birth dose linked to the vaccine `hepb-1` (counted once); documents (PDF or photo, family box only); print/export page; MCP tools `log_baby_lab`, `log_baby_screen`, `set_baby_birth_record`, `get_baby_birth_record`, `log_baby_procedure`, `log_baby_body_event`, `log_baby_allergy`, `get_baby_timeline`. Social Security-looking numbers are refused. A documented, empty hook for future `daily_summary` rows (docs/BABY_TIMELINE.md).
+
 ## [0.13.5] — 2026-12-25
 
 ### Added

@@ -16,14 +16,14 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from module_packages.daily.backend import baby, baby_growth, baby_profile, baby_vaccines
+from module_packages.daily.backend import baby, baby_growth, baby_medical, baby_profile, baby_vaccines
 from services import contacts_service
 from services.file_service import user_path
 from services.store import user_kv
 from services.store.scoped import FAMILY_STORE
 
 KEY = "baby_health_v1"
-TYPES = ("temp", "measure", "jaundice", "medicine", "symptom", "appointment", "vaccine", "milestone")
+TYPES = ("temp", "measure", "jaundice", "medicine", "symptom", "appointment", "vaccine", "milestone") + baby_medical.NEW_TYPES
 FEVER_F = 100.4
 FEVER_RULE = (
     "Under 3 months old: a temperature of 100.4 F (38 C) or higher means call the doctor now. "
@@ -55,6 +55,9 @@ EDITABLE = {
     "appointment": ("at", "title", "provider", "questions", "said", "done"),
     "vaccine": ("done_on", "note"),
     "milestone": ("on", "title", "note"),
+    # lab, screen, procedure, body event, allergy, document (the birth record changes through
+    # baby_medical.set_birth, which also keeps the baby profile in step)
+    **{k: v for k, v in baby_medical.EDITABLE.items() if k != "birth"},
 }
 
 
@@ -292,6 +295,8 @@ def photo_file(record_id: str, index: int):
 
 
 def _decorate(r: dict, tzname: str | None = None) -> dict:
+    if r["type"] in ("lab", "screen"):
+        return baby_medical._decorate(r)
     if r["type"] == "temp":
         dt = datetime.fromisoformat(r["at"])
         if tzname:
@@ -337,7 +342,7 @@ def edit_record(user, record_id, **changes) -> dict:
         for r in cur["records"]:
             if r["id"] != record_id:
                 continue
-            ok = EDITABLE[r["type"]]
+            ok = EDITABLE.get(r["type"], ())
             new = dict(r)
             for k, v in changes.items():
                 if k not in ok or v is None:
@@ -352,11 +357,20 @@ def edit_record(user, record_id, **changes) -> dict:
                     v = _clean_questions(v)
                 elif k in ("weight_oz", "length_in", "head_in", "bilirubin"):
                     v = _num(v, k)
-                elif k == "done":
+                elif k in ("done", "flagged"):
                     v = bool(v)
                 else:
                     v = str(v).strip()
+                    if r["type"] in baby_medical.NEW_TYPES:
+                        baby_medical.no_ssn(v)
                 new[k] = v
+            if new["type"] == "lab" and ("value" in changes or "range" in changes):
+                try:
+                    new["value_num"] = float(str(new["value"]).replace(",", ""))
+                except ValueError:
+                    new["value_num"] = None
+                if changes.get("flagged") is None:
+                    new["flagged"] = bool(baby_medical._range_flag(new["value_num"], new.get("range", "")))
             if new["type"] == "appointment" and new.get("said"):
                 new["done"] = True
             r.clear()

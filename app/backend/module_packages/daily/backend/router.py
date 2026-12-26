@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from module_packages.daily.backend import baby, baby_health, baby_profile, service
+from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, service
 from routers.auth import require_module
 from services import family_scope
 
@@ -288,6 +288,8 @@ _LOGGERS = {
     "jaundice": baby_health.log_jaundice, "medicine": baby_health.log_medicine,
     "vitamin-d": baby_health.log_vitamin_d, "symptom": baby_health.log_symptom,
     "appointment": baby_health.add_appointment, "milestone": baby_health.add_milestone,
+    "lab": baby_medical.log_lab, "screen": baby_medical.log_screen, "procedure": baby_medical.log_procedure,
+    "body-event": baby_medical.log_body_event, "allergy": baby_medical.log_allergy,
 }
 
 
@@ -370,4 +372,51 @@ def baby_photo_get(record_id: str, index: int, user: dict = Depends(_not_guest))
     path, mime = baby_health.photo_file(record_id, index)
     if path is None:
         raise HTTPException(status_code=404, detail="No such photo")
+    return FileResponse(str(path), media_type=mime)
+
+
+# -- one medical timeline, the birth record, documents, the print page --------------
+
+
+@router.get("/baby/timeline")
+def baby_timeline(kinds: str | None = None, daily: bool = False, include_hidden: bool = False, limit: int = 500,
+                  before: str | None = None, user: dict = Depends(_not_guest)):
+    """Newest first from birth. `kinds` = comma list of row kinds; `daily` adds feeds, diapers and sleep."""
+    ks = [k for k in (kinds or "").split(",") if k.strip()]
+    return _run(baby_medical.timeline, user["name"], [k.strip() for k in ks] or None, daily, include_hidden,
+                max(1, min(limit, 5000)), before)
+
+
+@router.get("/baby/export")
+def baby_export(user: dict = Depends(_not_guest)):
+    """Everything medical, oldest first, plus the profile and vaccines: the data of the print page."""
+    return {**baby_medical.export_rows(user["name"]), "profile": baby_profile.get(),
+            "vaccines": baby_health.vaccine_schedule(), "growth": baby_health.growth()}
+
+
+@router.get("/baby/birth")
+def baby_birth_get(user: dict = Depends(_not_guest)):
+    return baby_medical.birth_state()
+
+
+@router.put("/baby/birth")
+def baby_birth_put(body: dict, user: dict = Depends(_require)):
+    allowed = set(baby_medical.EDITABLE["birth"]) | {"length_cm", "head_cm"}
+    _check_body(body, allowed)
+    return _run(baby_medical.set_birth, user, {k: v for k, v in body.items() if k != "at"}, body.get("at"))
+
+
+@router.post("/baby/documents")
+async def baby_document_add(file: UploadFile = File(...), title: str = Form(""), doc_kind: str = Form("other"),
+                            attach_to: str | None = Form(None), note: str = Form(""), at: str | None = Form(None),
+                            user: dict = Depends(_require)):
+    data = await file.read(baby_medical.DOC_MAX + 1)  # never read more than the cap
+    return _run(baby_medical.add_document, user, data, file.content_type or "", title, doc_kind, attach_to, note, at)
+
+
+@router.get("/baby/documents/{record_id}")
+def baby_document_get(record_id: str, user: dict = Depends(_not_guest)):
+    path, mime = baby_medical.document_file(record_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such document")
     return FileResponse(str(path), media_type=mime)

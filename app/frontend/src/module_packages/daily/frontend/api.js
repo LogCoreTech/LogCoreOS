@@ -30,6 +30,21 @@ export const daily = {
   healthAdd:  (kind, body)      => post(`/daily/baby/health/${kind}`, body),
   healthEdit: (id, body)        => patch(`/daily/baby/health/records/${encodeURIComponent(id)}`, body),
   healthHide: (id)              => post(`/daily/baby/health/records/${encodeURIComponent(id)}/hide`, {}),
+  healthRestore: id             => post(`/daily/baby/health/records/${encodeURIComponent(id)}/restore`, {}),
+  timeline:   (q = '')          => get(`/daily/baby/timeline${q ? '?' + q : ''}`),
+  exportData: ()                => get('/daily/baby/export'),
+  birth:      ()                => get('/daily/baby/birth'),
+  saveBirth:  (body)            => put('/daily/baby/birth', body),
+  docUrl:     id                => `${BASE}/daily/baby/documents/${encodeURIComponent(id)}`,
+  addDoc: async (file, fields) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    Object.entries(fields).forEach(([k, v]) => { if (v) fd.append(k, v) })
+    const res = await fetch(`${BASE}/daily/baby/documents`, { method: 'POST', credentials: 'include', body: fd })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.detail || 'Could not add the paper')
+    return data
+  },
   growth:     ()                => get('/daily/baby/growth'),
   vaccines:   ()                => get('/daily/baby/vaccines'),
   vaccineDone:(code, body)      => post(`/daily/baby/vaccines/${encodeURIComponent(code)}/done`, body),

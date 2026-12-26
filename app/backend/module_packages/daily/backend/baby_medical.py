@@ -1,0 +1,636 @@
+"""Her medical history from day one: labs, newborn screens, the birth record,
+things given at birth, body firsts, allergies and scanned papers, and the one
+timeline that shows all of it (plus the older health records).
+
+Same store as baby_health.py (`baby_health_v1`, a list of records with a
+`type`). Same rules: nothing is deleted ("remove" hides a record and it can be
+restored), every record says who logged it, guests can neither read nor write,
+and files stay on this box. Plain facts only: no diagnosis, no "is this
+normal". A lab may show the range the lab printed; a result outside that range
+(or a screen that says refer / fail / repeat) only says "ask her doctor".
+
+Never stored: anything that looks like a Social Security number. A body event
+for "SSN card filed" is an admin note only.
+
+Daily summaries from continuous metrics (heart rate, oxygen, breathing,
+temperature, activity) will join the timeline as `daily_summary` rows through
+`register_summary_source`; see docs/BABY_TIMELINE.md. No ingest code lives here."""
+
+import re
+import uuid
+from datetime import datetime, time, timedelta, timezone
+from typing import Any, Callable
+
+from module_packages.daily.backend import baby
+
+NEW_TYPES = ("lab", "screen", "birth", "procedure", "body_event", "allergy", "document")
+MEDICAL_TYPES = (
+    "temp", "measure", "jaundice", "medicine", "symptom", "appointment", "vaccine", "milestone",
+) + NEW_TYPES
+DAILY_KINDS = ("feed", "diaper", "sleep", "pump", "tummy", "note")
+
+# Owner's words, 2026-12-25: born 6:32 PM, 6 lb 6 oz (2892 g). Everything else stays blank.
+BIRTH_PREFILL = {"at": "2026-12-25T18:32", "weight_oz": 102, "weight_g": 2892}
+
+ASK_DOCTOR = "Ask her doctor."
+
+LAB_TESTS = {
+    "glucose": ("Glucose", "mg/dL"),
+    "bilirubin_serum": ("Bilirubin (blood)", "mg/dL"),
+    "bilirubin_skin": ("Bilirubin (skin meter)", "mg/dL"),
+    "blood_type": ("Blood type + Rh", ""),
+    "coombs": ("Coombs / DAT", ""),
+    "cbc": ("CBC", ""),
+    "hematocrit": ("Hematocrit", "%"),
+    "crp": ("CRP", "mg/L"),
+    "blood_culture": ("Blood culture", ""),
+    "other": ("Other test", ""),
+}
+_LAB_ALIASES = {"bilirubin": "bilirubin_serum", "bili": "bilirubin_serum", "blood sugar": "glucose",
+                "dat": "coombs", "coombs/dat": "coombs", "hct": "hematocrit", "blood type": "blood_type"}
+
+SCREEN_KINDS = {
+    "blood_spot": "Newborn blood spot screen",
+    "hearing": "Hearing screen",
+    "cchd": "Heart screen (pulse oximetry, CCHD)",
+    "eye": "Eye check",
+    "hip": "Hip check",
+}
+_SCREEN_RESULTS = {
+    "blood_spot": ("sent", "result", "retest"),
+    "cchd": ("pass", "fail", "repeat"),
+    "eye": ("pass", "refer"),
+    "hip": ("pass", "refer"),
+}
+_EAR = ("pass", "refer")
+
+PROCEDURES = {
+    "vitamin_k": "Vitamin K shot",
+    "eye_ointment": "Eye ointment",
+    "hepb_birth": "Hepatitis B vaccine (birth dose)",
+    "oxygen": "Oxygen",
+    "phototherapy_start": "Phototherapy (light) started",
+    "phototherapy_stop": "Phototherapy (light) stopped",
+    "nicu_in": "Into the NICU",
+    "nicu_out": "Out of the NICU",
+    "other": "Other",
+}
+HEPB_CODE = "hepb-1"
+
+BODY_EVENTS = {
+    "first_pee": "First pee",
+    "first_meconium": "First meconium stool",
+    "cord_fell_off": "Umbilical cord fell off",
+    "discharge": "Left the hospital",
+    "birth_cert_filed": "Birth certificate filed",
+    "ssn_filed": "Social Security card requested (admin note only)",
+    "other": "Other",
+}
+SEVERITIES = ("mild", "moderate", "severe", "unknown")
+
+DOC_KINDS = ("discharge_summary", "lab_printout", "screening_result", "birth_paper", "other")
+DOC_MAX = 15 * 1024 * 1024
+DOC_TYPES = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+             "image/heic": "heic", "image/heif": "heic"}
+DOC_MIME = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+            "heic": "image/heic"}
+
+EDITABLE = {
+    "lab": ("at", "value", "unit", "range", "where", "note", "flagged"),
+    "screen": ("at", "status", "result", "left", "right", "where", "note"),
+    "birth": ("at", "gestational_weeks", "gestational_days", "delivery_type", "apgar_1", "apgar_5",
+              "weight_oz", "weight_g", "length_in", "head_in", "hospital", "doctor", "note"),
+    "procedure": ("at", "dose", "label", "note"),
+    "body_event": ("at", "label", "note"),
+    "allergy": ("at", "what", "reaction", "severity", "note"),
+    "document": ("at", "title", "doc_kind", "note"),
+}
+
+_SSN = re.compile(r"(?<!\d)\d{3}[- ]?\d{2}[- ]?\d{4}(?!\d)")
+SSN_MESSAGE = ("That looks like a Social Security number. Don't store it here; "
+               "just note that the card was requested or filed.")
+
+
+def no_ssn(*texts) -> None:
+    for t in texts:
+        if t is not None and _SSN.search(str(t)):
+            raise ValueError(SSN_MESSAGE)
+
+
+def _s(v, limit: int = 2000) -> str:
+    return str(v or "").strip()[:limit]
+
+
+def _key(text: str) -> str:
+    return re.sub(r"[\s\-/]+", "_", (text or "").strip().lower()).strip("_")
+
+
+def _num(v, name: str, lo: float = 0, hi: float | None = None) -> float | None:
+    if v in (None, ""):
+        return None
+    n = float(v)
+    if n <= lo and lo == 0:
+        raise ValueError(f"{name} must be more than 0")
+    if n < lo or (hi is not None and n > hi):
+        raise ValueError(f"{name} looks wrong")
+    return n
+
+
+def _bh():
+    from module_packages.daily.backend import baby_health
+
+    return baby_health
+
+
+# -- labs ------------------------------------------------------------------------
+
+
+def _range_flag(value: float | None, rng: str) -> bool | None:
+    """True when the number is outside the range the lab printed ("70-99", "<5", ">=60").
+    None when there is no number or the range isn't one of those shapes: nothing is guessed."""
+    if value is None or not rng:
+        return None
+    t = rng.replace("–", "-").replace("—", "-").replace("to", "-").replace(" ", "")
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)", t)
+    if m:
+        return not (float(m.group(1)) <= value <= float(m.group(2)))
+    m = re.fullmatch(r"(<=|>=|<|>)(-?\d+(?:\.\d+)?)", t)
+    if m:
+        op, lim = m.group(1), float(m.group(2))
+        return not {"<": value < lim, "<=": value <= lim, ">": value > lim, ">=": value >= lim}[op]
+    return None
+
+
+def clean_lab(test, value, unit="", range="", where="", note="", flagged=None) -> dict:
+    raw = _s(test, 80)
+    if not raw:
+        raise ValueError("A lab needs a test name, like glucose")
+    k = _key(raw)
+    k = _LAB_ALIASES.get(raw.lower(), _LAB_ALIASES.get(k, k))
+    if k in LAB_TESTS:
+        label, dunit = LAB_TESTS[k]
+    else:
+        k, label, dunit = "other", raw, ""
+    val = _s(value, 200)
+    if not val:
+        raise ValueError("A lab needs a result (the value, or words like 'negative')")
+    try:
+        vnum: float | None = float(val.replace(",", ""))
+    except ValueError:
+        vnum = None
+    rng = _s(range, 80)
+    f = {"test": k, "label": label, "value": val, "value_num": vnum, "unit": _s(unit, 30) or dunit,
+         "range": rng, "where": _s(where, 200), "note": _s(note)}
+    no_ssn(*f.values())
+    auto = _range_flag(vnum, rng)
+    f["flagged"] = bool(flagged) if flagged not in (None, "") else bool(auto)
+    return f
+
+
+# -- screens ---------------------------------------------------------------------
+
+
+def clean_screen(kind, result="", left="", right="", where="", note="", status="") -> dict:
+    k = _key(kind)
+    k = {"blood_spot_screen": "blood_spot", "newborn_blood_spot": "blood_spot", "pulse_ox": "cchd",
+         "pulse_oximetry": "cchd", "heart": "cchd", "eyes": "eye", "hips": "hip"}.get(k, k)
+    if k not in SCREEN_KINDS:
+        raise ValueError("screen must be one of " + ", ".join(SCREEN_KINDS))
+    f: dict[str, Any] = {"kind": k, "label": SCREEN_KINDS[k], "where": _s(where, 200), "note": _s(note),
+                         "result": "", "left": "", "right": "", "status": ""}
+    if k == "hearing":
+        l_, r_ = _s(left, 10).lower(), _s(right, 10).lower()
+        if not l_ and not r_ and _s(result, 10).lower() in _EAR:  # one answer for both ears
+            l_ = r_ = _s(result, 10).lower()
+        for side, v in (("left", l_), ("right", r_)):
+            if v and v not in _EAR:
+                raise ValueError(f"hearing {side} ear must be pass or refer")
+        if not l_ and not r_:
+            raise ValueError("A hearing screen needs a result for at least one ear (pass or refer)")
+        f["left"], f["right"] = l_, r_
+        f["result"] = "refer" if "refer" in (l_, r_) else ("pass" if l_ == r_ == "pass" else "partial")
+        f["flagged"] = f["result"] == "refer"
+    elif k == "blood_spot":
+        st = _s(status or result, 20).lower()
+        if st not in _SCREEN_RESULTS[k]:
+            raise ValueError("blood spot status must be sent, result or retest")
+        f["status"] = f["result"] = st
+        f["flagged"] = st == "retest"
+    else:
+        res = _s(result, 20).lower()
+        if res not in _SCREEN_RESULTS[k]:
+            raise ValueError(f"{k} result must be " + ", ".join(_SCREEN_RESULTS[k]))
+        f["result"] = res
+        f["flagged"] = res in ("fail", "repeat", "refer")
+    no_ssn(f["where"], f["note"])
+    return f
+
+
+# -- other plain types -----------------------------------------------------------
+
+
+def clean_procedure(name, label="", dose="", note="") -> dict:
+    k = _key(name)
+    k = {"hep_b": "hepb_birth", "hepatitis_b": "hepb_birth", "hepb": "hepb_birth", "vit_k": "vitamin_k"}.get(k, k)
+    if k not in PROCEDURES:
+        raise ValueError("procedure must be one of " + ", ".join(PROCEDURES))
+    lab = _s(label, 120)
+    if k == "other" and not lab:
+        raise ValueError("An 'other' procedure needs a label")
+    f = {"name": k, "label": lab or PROCEDURES[k], "dose": _s(dose, 100), "note": _s(note)}
+    no_ssn(*f.values())
+    return f
+
+
+def clean_body_event(kind, label="", note="") -> dict:
+    k = _key(kind)
+    k = {"ssn": "ssn_filed", "ssn_card": "ssn_filed", "birth_certificate": "birth_cert_filed",
+         "meconium": "first_meconium", "cord": "cord_fell_off", "discharged": "discharge",
+         "went_home": "discharge"}.get(k, k)
+    if k not in BODY_EVENTS:
+        raise ValueError("body event must be one of " + ", ".join(BODY_EVENTS))
+    lab = _s(label, 120)
+    if k == "other" and not lab:
+        raise ValueError("An 'other' event needs a label")
+    f = {"event": k, "label": lab or BODY_EVENTS[k], "note": _s(note)}
+    no_ssn(*f.values())
+    return f
+
+
+def clean_allergy(what, reaction="", severity="unknown", note="") -> dict:
+    w = _s(what, 200)
+    if not w:
+        raise ValueError("An allergy needs what it is (a food, a medicine, a soap...)")
+    sev = _s(severity or "unknown", 20).lower()
+    if sev not in SEVERITIES:
+        raise ValueError("severity must be mild, moderate, severe or unknown")
+    f = {"what": w, "reaction": _s(reaction, 300), "severity": sev, "note": _s(note)}
+    no_ssn(*f.values())
+    return f
+
+
+def clean_birth(c: dict) -> dict:
+    """Only the keys given (so an upsert changes only those)."""
+    out: dict[str, Any] = {}
+    if c.get("gestational_weeks") not in (None, ""):
+        out["gestational_weeks"] = _num(c["gestational_weeks"], "gestational weeks", 20, 45)
+    if c.get("gestational_days") not in (None, ""):
+        out["gestational_days"] = _num(c["gestational_days"], "gestational days", -1, 6)
+    for k in ("apgar_1", "apgar_5"):
+        if c.get(k) not in (None, ""):
+            out[k] = _num(c[k], k, -1, 10)
+    # weight: grams or ounces; length and head: cm or inches. Both forms are kept.
+    wo, wg = c.get("weight_oz"), c.get("weight_g")
+    if wo not in (None, ""):
+        out["weight_oz"] = _num(wo, "weight", 0, 400)
+        out["weight_g"] = round(out["weight_oz"] * 28.3495)
+    if wg not in (None, ""):
+        out["weight_g"] = _num(wg, "weight", 0, 10000)
+        out["weight_oz"] = round(out["weight_g"] / 28.3495, 1)
+    for base, hi in (("length", 30), ("head", 20)):
+        i, cm = c.get(f"{base}_in"), c.get(f"{base}_cm")
+        if i not in (None, ""):
+            out[f"{base}_in"] = _num(i, base, 0, hi)
+        elif cm not in (None, ""):
+            out[f"{base}_in"] = round(_num(cm, base, 0, hi * 2.54) / 2.54, 2)
+    for k in ("delivery_type", "hospital", "doctor", "note"):
+        if c.get(k) is not None:
+            out[k] = _s(c[k], 2000)
+    no_ssn(*[v for v in out.values() if isinstance(v, str)])
+    return out
+
+
+# -- writing -----------------------------------------------------------------------
+
+
+def log_lab(user, test, value, unit="", range="", where="", note="", flagged=None, at=None, now=None) -> dict:
+    return _decorate(_bh()._add(user, "lab", clean_lab(test, value, unit, range, where, note, flagged), now, at))
+
+
+def log_screen(user, kind, result="", left="", right="", where="", note="", status="", at=None, now=None) -> dict:
+    return _decorate(_bh()._add(user, "screen", clean_screen(kind, result, left, right, where, note, status), now, at))
+
+
+def log_procedure(user, name, label="", dose="", note="", at=None, now=None) -> dict:
+    """Something given or done around birth. The Hep B birth dose is the same dose as the
+    vaccine schedule's hepb-1: it is linked, not counted twice."""
+    bh = _bh()
+    f = clean_procedure(name, label, dose, note)
+    rec_vaccine = None
+    if f["name"] == "hepb_birth":
+        f["vaccine_code"] = HEPB_CODE
+        existing = [r for r in bh._load() if r["type"] == "vaccine" and r["code"] == HEPB_CODE and not r.get("hidden")]
+        if existing:
+            rec_vaccine = existing[0]
+        else:
+            when = baby._parse(at, user["name"], "at") if at else bh._now(now)
+            day = when.astimezone(baby._tz(user["name"])).date().isoformat()
+            rec_vaccine = bh.mark_vaccine(user, HEPB_CODE, day, note="Given at birth", now=now)
+        f["vaccine_record_id"] = rec_vaccine["id"]
+    return _decorate(bh._add(user, "procedure", f, now, at))
+
+
+def log_body_event(user, kind, label="", note="", at=None, now=None) -> dict:
+    return _decorate(_bh()._add(user, "body_event", clean_body_event(kind, label, note), now, at))
+
+
+def log_allergy(user, what, reaction="", severity="unknown", note="", at=None, now=None) -> dict:
+    return _decorate(_bh()._add(user, "allergy", clean_allergy(what, reaction, severity, note), now, at))
+
+
+def get_birth() -> dict | None:
+    for r in _bh()._load():
+        if r["type"] == "birth" and not r.get("hidden"):
+            return r
+    return None
+
+
+def birth_state() -> dict:
+    """The birth record if there is one, else the prefill the form starts from."""
+    r = get_birth()
+    return {"record": r, "prefill": None if r else dict(BIRTH_PREFILL)}
+
+
+def set_birth(user, changes: dict, at=None, now=None) -> dict:
+    """One birth record per baby: the first call makes it, later calls change only the
+    fields given. The shared fields are copied to the baby profile (birth date and time,
+    weight, length, head, APGAR, hospital, delivery type) so ages, growth and the
+    fever rule use them."""
+    from module_packages.daily.backend import baby_profile
+
+    bh = _bh()
+    baby._can_write(user)
+    fields = clean_birth(changes or {})
+    t = bh._now(now)
+    box: dict[str, Any] = {}
+
+    def mutate(cur):
+        cur = cur or {"records": []}
+        found = next((r for r in cur["records"] if r["type"] == "birth" and not r.get("hidden")), None)
+        if found:
+            found.update(fields)
+            if at:
+                found["at"] = bh._iso(baby._parse(at, user["name"], "at"))
+            found["updated_by"] = user["name"]
+            box["r"] = dict(found)
+        else:
+            when = baby._parse(at or BIRTH_PREFILL["at"], user["name"], "at")
+            base: dict[str, Any] = {k: None for k in EDITABLE["birth"] if k != "at"}
+            base.update({"weight_oz": BIRTH_PREFILL["weight_oz"], "weight_g": BIRTH_PREFILL["weight_g"]}
+                        if "weight_oz" not in fields and "weight_g" not in fields else {})
+            rec = {"id": uuid.uuid4().hex[:10], "type": "birth", "by": user["name"], "created_at": bh._iso(t),
+                   "hidden": False, **base, **fields, "at": bh._iso(when)}
+            cur["records"].append(rec)
+            box["r"] = dict(rec)
+        return cur
+
+    bh.user_kv.update(bh.FAMILY_STORE, bh.KEY, mutate, {"records": []})
+    r = box["r"]
+    local = datetime.fromisoformat(r["at"]).astimezone(baby._tz(user["name"]))
+    prof: dict[str, Any] = {"birth_date": local.date().isoformat(),
+                            "birth_time": local.strftime("%I:%M %p").lstrip("0")}
+    for src, dst in (("weight_oz", "birth_weight_oz"), ("length_in", "length_in"), ("head_in", "head_circumference_in"),
+                     ("apgar_1", "apgar_1"), ("apgar_5", "apgar_5"), ("hospital", "hospital"),
+                     ("delivery_type", "delivery_type")):
+        if r.get(src) not in (None, ""):
+            prof[dst] = r[src]
+    baby_profile.update(user, prof)
+    return _decorate(r)
+
+
+# -- documents (a photo or PDF of a paper) -----------------------------------------
+
+
+def doc_kind(data: bytes) -> str | None:
+    if data[:5] == b"%PDF-":
+        return "pdf"
+    return _bh().photo_kind(data)
+
+
+def doc_dir():
+    from services.file_service import user_path
+    from services import contacts_service
+
+    return user_path(contacts_service.pool_for()) / "Baby" / "documents"
+
+
+def add_document(user, data: bytes, content_type: str, title="", kind="other", attach_to=None,
+                 note="", at=None, now=None) -> dict:
+    bh = _bh()
+    baby._can_write(user)
+    ext = DOC_TYPES.get(content_type or "")
+    if not ext:
+        raise ValueError("Only a PDF, or a JPEG, PNG, WebP or HEIC photo")
+    if len(data) > DOC_MAX:
+        raise ValueError("A document must be under 15 MB")
+    if doc_kind(data) != ext:
+        raise ValueError("That file isn't really a " + ext.upper())
+    k = _key(kind) or "other"
+    if k not in DOC_KINDS:
+        raise ValueError("document kind must be one of " + ", ".join(DOC_KINDS))
+    ttl = _s(title, 200) or k.replace("_", " ").capitalize()
+    no_ssn(ttl, note)
+    target = _s(attach_to, 40) or None
+    if target and not any(r["id"] == target for r in bh._load()):
+        raise ValueError("No such record to attach it to")
+    rid = uuid.uuid4().hex[:10]
+    rec = bh._add(user, "document", {"title": ttl, "doc_kind": k, "attach_to": target, "note": _s(note),
+                                     "file": f"{rid}.{ext}", "ext": ext, "size": len(data)}, now, at)
+    d = doc_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / rec["file"]).write_bytes(data)
+    return rec
+
+
+def document_file(record_id: str):
+    for r in _bh()._load():
+        if r["id"] == record_id and r["type"] == "document":
+            if r.get("hidden"):
+                return None, None
+            p = doc_dir() / r["file"]
+            if p.exists():
+                return p, DOC_MIME.get(r["ext"], "application/octet-stream")
+    return None, None
+
+
+# -- reading ---------------------------------------------------------------------------
+
+
+def _decorate(r: dict) -> dict:
+    """Plain facts for a record: the 'ask her doctor' line on a flagged result."""
+    if r.get("type") in ("lab", "screen") and r.get("flagged"):
+        why = "Outside the range printed on the result." if r["type"] == "lab" and r.get("range") else "Flagged result."
+        return {**r, "ask_doctor": f"{why} {ASK_DOCTOR}"}
+    return r
+
+
+# Continuous-metric summaries (heart rate, oxygen, breathing, temperature, activity) plug in
+# here later. A source is a function() -> list of rows, each shaped like a timeline row with
+# kind "daily_summary" (see docs/BABY_TIMELINE.md). None is registered today.
+SUMMARY_SOURCES: list[Callable[[], list[dict]]] = []
+
+
+def register_summary_source(fn: Callable[[], list[dict]]) -> None:
+    if fn not in SUMMARY_SOURCES:
+        SUMMARY_SOURCES.append(fn)
+
+
+def _fmt_g(r: dict) -> str:
+    oz = r.get("weight_oz")
+    if not oz:
+        return ""
+    lb, o = divmod(round(float(oz)), 16)
+    return f"{int(lb)} lb {int(o)} oz" + (f" ({int(r['weight_g'])} g)" if r.get("weight_g") else "")
+
+
+def _noon(day: str, tz) -> str:
+    d = datetime.fromisoformat(day).date()
+    return datetime.combine(d, time(12, 0), tzinfo=tz).astimezone(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _row(r: dict, tz) -> dict:
+    """One timeline row from a health record."""
+    ty = r["type"]
+    ts = r.get("at") or ""
+    title, value, detail, flag = ty.replace("_", " ").capitalize(), "", "", bool(r.get("flagged"))
+    if ty == "temp":
+        title, value = "Temperature", f"{r['f']} F ({r['c']} C)"
+        detail = r.get("method", "")
+    elif ty == "measure":
+        ts = _noon(r["on"], tz)
+        bits = []
+        if r.get("weight_oz"):
+            lb, o = divmod(round(r["weight_oz"]), 16)
+            bits.append(f"{int(lb)} lb {int(o)} oz")
+        if r.get("length_in"):
+            bits.append(f'{r["length_in"]} in long')
+        if r.get("head_in"):
+            bits.append(f'head {r["head_in"]} in')
+        title, value = "Growth check", ", ".join(bits)
+    elif ty == "jaundice":
+        title = "Jaundice"
+        value = f'bilirubin {r["bilirubin"]}' if r.get("bilirubin") is not None else ""
+        detail = r.get("where", "")
+    elif ty == "medicine":
+        title, value = r["name"], r.get("dose", "")
+    elif ty == "symptom":
+        title, value = "Symptom", r["symptom"]
+    elif ty == "appointment":
+        title, value = r.get("title", "Visit"), r.get("provider", "")
+        detail = r.get("said", "")
+    elif ty == "vaccine":
+        ts = _noon(r["done_on"], tz)
+        title, value = "Vaccine", r["code"].upper()
+    elif ty == "milestone":
+        ts = _noon(r["on"], tz)
+        title, value = "First / milestone", r["title"]
+    elif ty == "lab":
+        title = r["label"]
+        value = " ".join(x for x in (r["value"], r.get("unit", "")) if x)
+        detail = ("range " + r["range"]) if r.get("range") else ""
+        detail = " · ".join(x for x in (detail, r.get("where", "")) if x)
+    elif ty == "screen":
+        title = r["label"]
+        if r["kind"] == "hearing":
+            value = f'left {r.get("left") or "?"}, right {r.get("right") or "?"}'
+        else:
+            value = r.get("result", "")
+        detail = r.get("where", "")
+    elif ty == "birth":
+        title = "Born"
+        value = ", ".join(x for x in (_fmt_g(r), f'{r["length_in"]} in' if r.get("length_in") else "") if x)
+        detail = " · ".join(x for x in (
+            f'{int(r["gestational_weeks"])} wk' if r.get("gestational_weeks") else "",
+            f'APGAR {int(r["apgar_1"])}/{int(r["apgar_5"])}' if r.get("apgar_1") is not None and r.get("apgar_5") is not None else "",
+            r.get("delivery_type") or "", r.get("hospital") or "") if x)
+    elif ty == "procedure":
+        title, value = r["label"], r.get("dose", "")
+    elif ty == "body_event":
+        title = r["label"]
+    elif ty == "allergy":
+        title, value = "Allergy / reaction", r["what"]
+        detail = " · ".join(x for x in (r.get("reaction", ""), r.get("severity", "") if r.get("severity") != "unknown" else "") if x)
+    elif ty == "document":
+        title, value = r["title"], r["ext"].upper()
+    if r.get("note"):
+        detail = " · ".join(x for x in (detail, r["note"]) if x)
+    row = {"id": r["id"], "kind": ty, "source": "health", "ts": ts, "title": title, "value": value,
+           "detail": detail, "flag": flag, "by": r.get("by", ""), "hidden": bool(r.get("hidden")), "editable": True}
+    if flag:
+        row["ask_doctor"] = _decorate(r).get("ask_doctor", ASK_DOCTOR)
+    if ty == "temp":
+        facts = _bh()._temp_facts(r["f"], datetime.fromisoformat(ts).astimezone(tz).date().isoformat())
+        if facts.get("call_doctor_now"):
+            row["flag"], row["ask_doctor"] = True, "Under 3 months: 100.4 F (38 C) or higher means call the doctor now."
+    return row
+
+
+def _log_row(e: dict) -> dict:
+    k = e["kind"]
+    title = {"feed": "Feed", "diaper": "Diaper", "sleep": "Sleep", "pump": "Pumping", "tummy": "Tummy time",
+             "note": "Note"}.get(k, k)
+    value = ""
+    if k == "diaper":
+        value = e.get("diaper", "")
+    elif k == "feed":
+        value = " ".join(x for x in (e.get("side", ""), f'{e["minutes"]:g} min' if e.get("minutes") else "",
+                                     f'{e["oz"]:g} oz' if e.get("oz") else "") if x)
+    elif k == "sleep":
+        value = "until " + e["end_at"][11:16] + " UTC" if e.get("end_at") else "asleep"
+    elif k in ("pump", "tummy"):
+        value = " ".join(x for x in (f'{e["oz"]:g} oz' if e.get("oz") else "", f'{e["minutes"]:g} min' if e.get("minutes") else "") if x)
+    return {"id": e["id"], "kind": k, "source": "log", "ts": e["at"], "title": title, "value": value,
+            "detail": e.get("note", ""), "flag": False, "by": e.get("by", ""), "hidden": bool(e.get("hidden")),
+            "editable": False}
+
+
+def timeline(user: str | None = None, kinds: list[str] | None = None, daily: bool = False,
+             include_hidden: bool = False, limit: int = 500, before: str | None = None) -> dict:
+    """ONE list, newest first, from birth: every medical record type plus (when `daily`) the
+    feeds, diapers and sleep log. `kinds` narrows to those row kinds. A Hep B birth dose shows
+    once (the procedure row; its linked vaccine record is folded in). A document attached to a
+    record is shown as a paperclip on that row, not as its own row."""
+    bh = _bh()
+    tz = baby._tz(user) if user else timezone.utc
+    wanted = set(kinds or [])
+    bad = wanted - set(MEDICAL_TYPES) - set(DAILY_KINDS) - {"daily_summary"}
+    if bad:
+        raise ValueError("unknown kind(s): " + ", ".join(sorted(bad)))
+    recs = [r for r in bh._load() if include_hidden or not r.get("hidden")]
+    linked = {r["vaccine_record_id"] for r in recs if r["type"] == "procedure" and r.get("vaccine_record_id")}
+    docs: dict[str, list[dict]] = {}
+    for r in recs:
+        if r["type"] == "document" and r.get("attach_to"):
+            docs.setdefault(r["attach_to"], []).append({"id": r["id"], "title": r["title"], "ext": r["ext"]})
+    rows = []
+    for r in recs:
+        if r["id"] in linked or (r["type"] == "document" and r.get("attach_to")):
+            continue
+        if r["type"] not in MEDICAL_TYPES or (wanted and r["type"] not in wanted):
+            continue
+        row = _row(r, tz)
+        if docs.get(r["id"]):
+            row["attachments"] = docs[r["id"]]
+        rows.append(row)
+    if daily or (wanted & set(DAILY_KINDS)):
+        for e in baby._load():
+            if (include_hidden or not e.get("hidden")) and (not wanted or e["kind"] in wanted):
+                rows.append(_log_row(e))
+    if not wanted or "daily_summary" in wanted:
+        for src in SUMMARY_SOURCES:
+            rows.extend(r for r in src() if r.get("kind") == "daily_summary")
+    if before:
+        rows = [r for r in rows if r["ts"] < before]
+    rows.sort(key=lambda r: r["ts"], reverse=True)
+    total = len(rows)
+    return {"rows": rows[:limit], "total": total, "daily_included": bool(daily or (wanted & set(DAILY_KINDS))),
+            "kinds": sorted(set(MEDICAL_TYPES) | ({"daily_summary"} if SUMMARY_SOURCES else set()))}
+
+
+def export_rows(user: str | None = None) -> dict:
+    """Everything medical, oldest first, for the printable page: the timeline plus the birth
+    record, allergies and the vaccine list in one read."""
+    tl = timeline(user, limit=100000)
+    return {"rows": list(reversed(tl["rows"])), "birth": get_birth(),
+            "allergies": [r for r in _bh()._load() if r["type"] == "allergy" and not r.get("hidden")],
+            "profile_note": "Plain facts as entered by the family. This is not medical advice."}
