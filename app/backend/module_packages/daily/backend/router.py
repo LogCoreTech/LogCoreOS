@@ -396,7 +396,7 @@ def baby_export(user: dict = Depends(_not_guest)):
 
 @router.get("/baby/birth")
 def baby_birth_get(user: dict = Depends(_not_guest)):
-    return baby_medical.birth_state()
+    return baby_medical.birth_state(user["name"])
 
 
 @router.put("/baby/birth")
@@ -409,7 +409,7 @@ def baby_birth_put(body: dict, user: dict = Depends(_not_guest)):
 @router.post("/baby/documents")
 async def baby_document_add(file: UploadFile = File(...), title: str = Form(""), doc_kind: str = Form("other"),
                             attach_to: str | None = Form(None), note: str = Form(""), at: str | None = Form(None),
-                            user: dict = Depends(_require)):
+                            user: dict = Depends(_not_guest)):
     data = await file.read(baby_medical.DOC_MAX + 1)  # never read more than the cap
     return _run(baby_medical.add_document, user, data, file.content_type or "", title, doc_kind, attach_to, note, at)
 

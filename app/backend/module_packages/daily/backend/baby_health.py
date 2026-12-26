@@ -364,13 +364,13 @@ def edit_record(user, record_id, **changes) -> dict:
                     if r["type"] in baby_medical.NEW_TYPES:
                         baby_medical.no_ssn(v)
                 new[k] = v
-            if new["type"] == "lab" and ("value" in changes or "range" in changes):
-                try:
-                    new["value_num"] = float(str(new["value"]).replace(",", ""))
-                except ValueError:
-                    new["value_num"] = None
-                if changes.get("flagged") is None:
-                    new["flagged"] = bool(baby_medical._range_flag(new["value_num"], new.get("range", "")))
+            if new["type"] in baby_medical.NEW_TYPES:
+                new = baby_medical.revalidate_edit(new, changes)
+            if new["type"] == "procedure" and changes.get("at") and new.get("vaccine_record_id"):
+                day = datetime.fromisoformat(new["at"]).astimezone(baby._tz(user["name"])).date().isoformat()
+                for v in cur["records"]:
+                    if v["id"] == new["vaccine_record_id"]:
+                        v["done_on"] = day
             if new["type"] == "appointment" and new.get("said"):
                 new["done"] = True
             r.clear()

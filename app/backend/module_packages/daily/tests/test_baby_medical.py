@@ -104,8 +104,10 @@ def test_screens(anna):
 
 
 def test_birth_prefill_then_upsert_and_profile_sync(anna):
-    st = baby_medical.birth_state()
-    assert st["record"] is None and st["prefill"] == {"at": "2026-12-25T18:32", "weight_oz": 102, "weight_g": 2892}
+    assert baby_medical.birth_state()["prefill"] is None  # nothing in code: the profile is the only source
+    baby_profile.update(anna, {"birth_date": "2026-12-25", "birth_time": "6:32 PM", "birth_weight_oz": 102})
+    st = baby_medical.birth_state("Anna")
+    assert st["record"] is None and st["prefill"] == {"at": "2026-12-25T18:32", "weight_oz": 102.0, "weight_g": 2892}
     r = baby_medical.set_birth(anna, {"hospital": "Mercy", "apgar_1": 8, "apgar_5": 9, "gestational_weeks": 39,
                                       "delivery_type": "vaginal"}, now=NOW)
     assert r["at"] == "2026-12-26T00:32:00+00:00"  # 6:32 PM Chicago
@@ -345,6 +347,8 @@ def test_tools_registered_and_run(anna):
     assert lab["test"] == "glucose"
     assert execute("log_baby_lab", {"test": "glucose"}, anna)["error"]
     assert execute("log_baby_screen", {"kind": "hearing", "left": "pass", "right": "pass"}, anna)["result"] == "pass"
+    assert execute("get_baby_birth_record", {}, anna)["prefill"] is None
+    baby_profile.update(anna, {"birth_date": "2026-12-25", "birth_time": "6:32 PM", "birth_weight_oz": 102})
     assert execute("get_baby_birth_record", {}, anna)["prefill"]["weight_g"] == 2892
     b = execute("set_baby_birth_record", {"hospital": "Mercy"}, anna)
     assert b["type"] == "birth" and b["at"] == "2026-12-26T00:32:00+00:00"
@@ -394,3 +398,115 @@ def test_demo_seed_makes_a_mixed_timeline(anna):
     assert tl["total"] >= 14 and any(r["flag"] for r in tl["rows"])
     assert baby_medical.timeline("Anna", daily=True)["total"] == tl["total"] + 2
     assert sum(1 for r in tl["rows"] if r["kind"] == "vaccine") == 0  # Hep B shown once, as given-at-birth
+
+
+# -- review fixes (round 3, session 838) ------------------------------------------------
+
+
+def _edit(anna, rid, **kw):
+    return baby_health.edit_record(anna, rid, **kw)
+
+
+def test_lab_edit_note_or_time_keeps_flag_and_value(anna):
+    r = baby_medical.log_lab(anna, "blood type", "A positive", where="Mercy", now=NOW)
+    t = baby_medical.timeline("Anna")["rows"][0]
+    assert t["edit_value"] == "A positive"  # the sheet prefills the whole value
+    e = _edit(anna, r["id"], note="checked", at="2026-12-25T20:00")
+    assert e["value"] == "A positive" and e["note"] == "checked"
+    g = baby_medical.log_lab(anna, "glucose", "30", range="45-99", now=NOW)
+    assert g["flagged"] is True
+    e = _edit(anna, g["id"], note="retest soon")
+    assert e["flagged"] is True and e["value_num"] == 30.0  # not recomputed by a note edit
+    e = _edit(anna, g["id"], value="60")
+    assert e["flagged"] is False and e["value_num"] == 60.0
+    with pytest.raises(ValueError):
+        _edit(anna, g["id"], value="  ")
+
+
+def test_lab_auto_flag_wins_over_explicit_false(anna):
+    assert baby_medical.log_lab(anna, "glucose", "30", range="45-99", flagged=False, now=NOW)["flagged"] is True
+    assert baby_medical.log_lab(anna, "glucose", "60", range="45-99", flagged=True, now=NOW)["flagged"] is True
+    g = baby_medical.log_lab(anna, "glucose", "30", range="45-99", now=NOW)
+    assert _edit(anna, g["id"], flagged=False)["flagged"] is True
+
+
+def test_screen_edit_validates_and_recomputes_flag(anna):
+    c = baby_medical.log_screen(anna, "cchd", "pass", now=NOW)
+    assert _edit(anna, c["id"], result="repeat")["flagged"] is True
+    assert _edit(anna, c["id"], result="pass")["flagged"] is False
+    with pytest.raises(ValueError):
+        _edit(anna, c["id"], result="maybe")
+    h = baby_medical.log_screen(anna, "hearing", left="pass", right="pass", now=NOW)
+    e = _edit(anna, h["id"], right="refer")
+    assert e["result"] == "refer" and e["flagged"] is True and e["left"] == "pass"
+    e = _edit(anna, h["id"], right="pass")
+    assert e["result"] == "pass" and e["flagged"] is False
+    with pytest.raises(ValueError):
+        _edit(anna, h["id"], left="great")
+    b = baby_medical.log_screen(anna, "blood_spot", status="sent", now=NOW)
+    e = _edit(anna, b["id"], result="retest")
+    assert e["status"] == "retest" and e["flagged"] is True
+    with pytest.raises(ValueError):
+        _edit(anna, c["id"], note="123-45-6789")
+
+
+def test_allergy_and_document_edits_run_the_add_checks(anna):
+    a = baby_medical.log_allergy(anna, "soap", severity="mild", now=NOW)
+    with pytest.raises(ValueError):
+        _edit(anna, a["id"], severity="awful")
+    with pytest.raises(ValueError):
+        _edit(anna, a["id"], what="   ")
+    assert _edit(anna, a["id"], severity="Severe")["severity"] == "severe"
+    d = baby_medical.add_document(anna, PDF, "application/pdf", title="Discharge", now=NOW)
+    with pytest.raises(ValueError):
+        _edit(anna, d["id"], title="  ")
+    with pytest.raises(ValueError):
+        _edit(anna, d["id"], doc_kind="selfie")
+    assert _edit(anna, d["id"], doc_kind="Birth paper")["doc_kind"] == "birth_paper"
+
+
+def test_no_family_constants_in_library_code():
+    import inspect
+
+    src = inspect.getsource(baby_medical)
+    assert "2892" not in src and "18:32" not in src and not hasattr(baby_medical, "BIRTH_PREFILL")
+    for t in TOOL_SCHEMAS:
+        assert "2892" not in t["description"] and "18:32" not in t["description"]
+
+
+def test_birth_without_profile_or_at_is_refused(anna):
+    with pytest.raises(ValueError):
+        baby_medical.set_birth(anna, {"hospital": "Mercy"}, now=NOW)
+
+
+def test_vaccines_filter_keeps_hepb_birth_row_once_and_edit_moves_vaccine(anna):
+    p = baby_medical.log_procedure(anna, "hepb_birth", at="2026-12-25T19:10", now=NOW)
+    rows = baby_medical.timeline("Anna", kinds=["vaccine"])["rows"]
+    assert [r["id"] for r in rows] == [p["id"]]
+    assert len(baby_medical.timeline("Anna")["rows"]) == 1
+    _edit(anna, p["id"], at="2026-12-24T23:30")  # 11:30 PM Chicago on the 24th
+    v = next(r for r in baby_health._load() if r["id"] == p["vaccine_record_id"])
+    assert v["done_on"] == "2026-12-24"
+
+
+def test_document_attach_to_document_refused_and_failed_write_leaves_no_record(anna, monkeypatch):
+    d = baby_medical.add_document(anna, PDF, "application/pdf", now=NOW)
+    with pytest.raises(ValueError):
+        baby_medical.add_document(anna, PDF, "application/pdf", attach_to=d["id"], now=NOW)
+    before = len([r for r in baby_health._load() if r["type"] == "document"])
+    monkeypatch.setattr(baby_medical, "doc_dir", lambda: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        baby_medical.add_document(anna, PDF, "application/pdf", now=NOW)
+    assert len([r for r in baby_health._load() if r["type"] == "document"]) == before
+
+
+def test_timeline_before_compares_as_time_and_mcp_limit_is_clamped(anna):
+    baby_medical.log_lab(anna, "glucose", "88", at="2026-12-25T21:30", now=NOW)
+    baby_medical.log_lab(anna, "glucose", "90", at="2026-12-25T22:30", now=NOW)
+    # same moment written with a different offset: text order would get this wrong
+    assert len(baby_medical.timeline("Anna", before="2026-12-25T23:00-06:00")["rows"]) == 2  # = 05:00Z
+    assert len(baby_medical.timeline("Anna", before="2026-12-25T22:00-06:00")["rows"]) == 1  # = 04:00Z
+    assert len(baby_medical.timeline("Anna", before="2026-12-25T21:00-06:00")["rows"]) == 0  # = 03:00Z
+    assert len(execute("get_baby_timeline", {"limit": 0}, anna)["rows"]) == 2
+    props = next(t for t in TOOL_SCHEMAS if t["name"] == "get_baby_timeline")["input_schema"]["properties"]["limit"]
+    assert props["minimum"] == 1 and props["maximum"] == 200

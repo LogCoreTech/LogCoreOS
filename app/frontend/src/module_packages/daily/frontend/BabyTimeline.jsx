@@ -145,7 +145,7 @@ function BirthForm({ onDone, onCancel }) {
 
 function RowSheet({ row, onDone, onCancel }) {
   const [note, setNote] = useState('')
-  const [value, setValue] = useState(row.kind === 'lab' ? row.value.split(' ')[0] : '')
+  const [value, setValue] = useState(row.kind === 'lab' ? (row.edit_value ?? '') : '')
   const [at, setAt] = useState('')
   const [msg, setMsg] = useState('')
   const canTime = row.editable && !['measure', 'vaccine', 'milestone'].includes(row.kind)
@@ -153,7 +153,7 @@ function RowSheet({ row, onDone, onCancel }) {
   const save = run(() => {
     const b = {}
     if (note) b.note = note
-    if (row.kind === 'lab' && value) b.value = value
+    if (row.kind === 'lab' && value.trim() && value !== (row.edit_value ?? '')) b.value = value  // only what changed
     if (at) b.at = at
     return daily.healthEdit(row.id, b)
   })
@@ -186,23 +186,26 @@ export default function BabyTimeline() {
   const [withDaily, setWithDaily] = useState(false)
   const [sheet, setSheet] = useState(null) // {t:'add',kind} | {t:'row',row} | {t:'birth'} | {t:'export'}
   const [err, setErr] = useState('')
+  const [showHidden, setShowHidden] = useState(false)
   const load = useCallback(async () => {
     try {
       const q = new URLSearchParams()
       if (kind) q.set('kinds', kind + (withDaily ? ',feed,diaper,sleep' : ''))
       else if (withDaily) q.set('daily', 'true')
-      q.set('include_hidden', 'true')
+      if (showHidden) q.set('include_hidden', 'true')
       setData(await daily.timeline(q.toString()))
     } catch (e) { setErr(e.message) }
-  }, [kind, withDaily])
+  }, [kind, withDaily, showHidden])
   useEffect(() => { load() }, [load])
   const done = () => { setSheet(null); load() }
+  const restore = async r => { try { await (r.source === 'log' ? daily.babyRestore(r.id) : daily.healthRestore(r.id)); load() } catch (e) { setErr(e.message) } }
   if (sheet?.t === 'export') return <BabyExport onClose={() => setSheet(null)} />
   if (!data) return <p className="mt-3 text-charcoal-500">{err || 'Loading…'}</p>
   return (
     <div className="space-y-3" data-testid="baby-timeline">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter">
         {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full px-3 py-1.5 text-sm font-semibold ${kind === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>)}
+        <button type="button" data-testid="chip-hidden" aria-pressed={showHidden} onClick={() => setShowHidden(v => !v)} className={`rounded-full px-2.5 py-1 text-xs ${showHidden ? 'bg-orange-500 text-on-accent' : 'border border-dashed border-charcoal-400 text-charcoal-500'}`}>Show hidden</button>
         <button type="button" data-testid="chip-daily" aria-pressed={withDaily} onClick={() => setWithDaily(v => !v)} className={`rounded-full px-3 py-1.5 text-sm font-semibold ${withDaily ? 'bg-orange-500 text-on-accent' : 'border border-dashed border-charcoal-400'}`}>+ Feeds, diapers, sleep</button>
       </div>
       <div className="grid grid-cols-3 gap-1.5">
@@ -224,6 +227,7 @@ export default function BabyTimeline() {
                 {r.flag && r.ask_doctor && <><br /><span className="text-red-500 font-semibold">{r.ask_doctor}</span></>}
               </span>
             </button>
+            {r.hidden && <button type="button" data-testid="restore-row" className="ml-8 mb-2 text-sm font-semibold underline" onClick={() => restore(r)}>Restore</button>}
           </li>
         ))}
       </ul>

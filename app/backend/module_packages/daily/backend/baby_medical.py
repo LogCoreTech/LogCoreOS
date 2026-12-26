@@ -29,9 +29,6 @@ MEDICAL_TYPES = (
 ) + NEW_TYPES
 DAILY_KINDS = ("feed", "diaper", "sleep", "pump", "tummy", "note")
 
-# Owner's words, 2026-12-25: born 6:32 PM, 6 lb 6 oz (2892 g). Everything else stays blank.
-BIRTH_PREFILL = {"at": "2026-12-25T18:32", "weight_oz": 102, "weight_g": 2892}
-
 ASK_DOCTOR = "Ask her doctor."
 
 LAB_TESTS = {
@@ -161,6 +158,12 @@ def _range_flag(value: float | None, rng: str) -> bool | None:
     return None
 
 
+def _truthy(v) -> bool:
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "1", "yes", "y")
+    return bool(v)
+
+
 def clean_lab(test, value, unit="", range="", where="", note="", flagged=None) -> dict:
     raw = _s(test, 80)
     if not raw:
@@ -183,7 +186,7 @@ def clean_lab(test, value, unit="", range="", where="", note="", flagged=None) -
          "range": rng, "where": _s(where, 200), "note": _s(note)}
     no_ssn(*f.values())
     auto = _range_flag(vnum, rng)
-    f["flagged"] = bool(flagged) if flagged not in (None, "") else bool(auto)
+    f["flagged"] = bool(auto) or _truthy(flagged)  # an out-of-range number is always flagged; only True can be forced
     return f
 
 
@@ -300,6 +303,58 @@ def clean_birth(c: dict) -> dict:
     return out
 
 
+# -- editing: the same checks as adding ---------------------------------------------
+
+
+def revalidate_edit(new: dict, changes: dict) -> dict:
+    """`new` = the record with the edit already applied; `changes` = what the person sent.
+    Runs the add path's checks on the touched fields and recomputes what depends on them.
+    Raises ValueError like the add path. Returns the record to store."""
+    ty = new["type"]
+    sent = {k for k, v in changes.items() if v is not None}
+    if ty == "lab":
+        if "value" in sent:
+            val = _s(new.get("value"), 200)
+            if not val:
+                raise ValueError("A lab needs a result (the value, or words like 'negative')")
+            new["value"] = val
+        if "range" in sent:
+            new["range"] = _s(new.get("range"), 80)
+        if sent & {"value", "range", "flagged"}:  # a note or time edit never changes the flag
+            try:
+                new["value_num"] = float(str(new["value"]).replace(",", ""))
+            except ValueError:
+                new["value_num"] = None
+            new["flagged"] = bool(_range_flag(new["value_num"], new.get("range", ""))) or _truthy(changes.get("flagged"))
+        no_ssn(new.get("value"), new.get("unit"), new.get("range"), new.get("where"), new.get("note"))
+    elif ty == "screen":
+        if sent & {"status", "result", "left", "right", "where", "note"}:
+            st = changes.get("status") or changes.get("result") or new.get("status") or ""
+            c = clean_screen(new["kind"], new.get("result", ""), new.get("left", ""), new.get("right", ""),
+                             new.get("where", ""), new.get("note", ""), st if new["kind"] == "blood_spot" else "")
+            new.update(c)
+    elif ty == "allergy":
+        new.update(clean_allergy(new.get("what"), new.get("reaction", ""), new.get("severity") or "unknown", new.get("note", "")))
+    elif ty == "document":
+        ttl = _s(new.get("title"), 200)
+        if not ttl:
+            raise ValueError("A paper needs a title")
+        k = _key(new.get("doc_kind") or "other") or "other"
+        if k not in DOC_KINDS:
+            raise ValueError("document kind must be one of " + ", ".join(DOC_KINDS))
+        no_ssn(ttl, new.get("note"))
+        new["title"], new["doc_kind"] = ttl, k
+    elif ty == "procedure":
+        if new.get("name") == "other" and not _s(new.get("label")):
+            raise ValueError("An 'other' procedure needs a label")
+        no_ssn(new.get("label"), new.get("dose"), new.get("note"))
+    elif ty == "body_event":
+        if new.get("event") == "other" and not _s(new.get("label")):
+            raise ValueError("An 'other' event needs a label")
+        no_ssn(new.get("label"), new.get("note"))
+    return new
+
+
 # -- writing -----------------------------------------------------------------------
 
 
@@ -345,10 +400,30 @@ def get_birth() -> dict | None:
     return None
 
 
-def birth_state() -> dict:
-    """The birth record if there is one, else the prefill the form starts from."""
+def profile_birth_prefill(user: str | None = None) -> dict | None:
+    """What the baby profile already holds about the birth (date + time as a local
+    'YYYY-MM-DDTHH:MM', weight). None when the profile has no birth date."""
+    from module_packages.daily.backend import baby_profile
+
+    p = baby_profile.get()
+    day = (p.get("birth_date") or "").strip()
+    if not day:
+        return None
+    out: dict[str, Any] = {}
+    clock = baby._parse_clock(p.get("birth_time") or "")
+    out["at"] = f"{day}T{clock.strftime('%H:%M')}" if clock else f"{day}T00:00"
+    oz = p.get("birth_weight_oz")
+    if oz not in (None, ""):
+        out["weight_oz"] = float(oz)
+        out["weight_g"] = round(float(oz) * 28.3495)
+    return out
+
+
+def birth_state(user: str | None = None) -> dict:
+    """The birth record if there is one, else the prefill the form starts from (the baby
+    profile's own birth date, time and weight, if it has them)."""
     r = get_birth()
-    return {"record": r, "prefill": None if r else dict(BIRTH_PREFILL)}
+    return {"record": r, "prefill": None if r else profile_birth_prefill(user)}
 
 
 def set_birth(user, changes: dict, at=None, now=None) -> dict:
@@ -374,10 +449,13 @@ def set_birth(user, changes: dict, at=None, now=None) -> dict:
             found["updated_by"] = user["name"]
             box["r"] = dict(found)
         else:
-            when = baby._parse(at or BIRTH_PREFILL["at"], user["name"], "at")
+            pre = profile_birth_prefill(user["name"]) or {}
+            if not (at or pre.get("at")):
+                raise ValueError("The birth record needs the birth date and time (or set them in the baby profile first)")
+            when = baby._parse(at or pre["at"], user["name"], "at")
             base: dict[str, Any] = {k: None for k in EDITABLE["birth"] if k != "at"}
-            base.update({"weight_oz": BIRTH_PREFILL["weight_oz"], "weight_g": BIRTH_PREFILL["weight_g"]}
-                        if "weight_oz" not in fields and "weight_g" not in fields else {})
+            if "weight_oz" not in fields and "weight_g" not in fields and pre.get("weight_oz"):
+                base.update({"weight_oz": pre["weight_oz"], "weight_g": pre["weight_g"]})
             rec = {"id": uuid.uuid4().hex[:10], "type": "birth", "by": user["name"], "created_at": bh._iso(t),
                    "hidden": False, **base, **fields, "at": bh._iso(when)}
             cur["records"].append(rec)
@@ -433,13 +511,21 @@ def add_document(user, data: bytes, content_type: str, title="", kind="other", a
     target = _s(attach_to, 40) or None
     if target and not any(r["id"] == target for r in bh._load()):
         raise ValueError("No such record to attach it to")
+    if target:
+        t_rec = next(r for r in bh._load() if r["id"] == target)
+        if t_rec["type"] == "document":
+            raise ValueError("A paper can't be attached to another paper; attach it to the record itself")
     rid = uuid.uuid4().hex[:10]
-    rec = bh._add(user, "document", {"title": ttl, "doc_kind": k, "attach_to": target, "note": _s(note),
-                                     "file": f"{rid}.{ext}", "ext": ext, "size": len(data)}, now, at)
+    name = f"{rid}.{ext}"
     d = doc_dir()
     d.mkdir(parents=True, exist_ok=True)
-    (d / rec["file"]).write_bytes(data)
-    return rec
+    (d / name).write_bytes(data)  # the file first: no record ever points at a missing file
+    try:
+        return bh._add(user, "document", {"title": ttl, "doc_kind": k, "attach_to": target, "note": _s(note),
+                                          "file": name, "ext": ext, "size": len(data)}, now, at)
+    except Exception:
+        (d / name).unlink(missing_ok=True)
+        raise
 
 
 def document_file(record_id: str):
@@ -493,6 +579,7 @@ def _row(r: dict, tz) -> dict:
     ty = r["type"]
     ts = r.get("at") or ""
     title, value, detail, flag = ty.replace("_", " ").capitalize(), "", "", bool(r.get("flagged"))
+    extra: dict[str, Any] = {}
     if ty == "temp":
         title, value = "Temperature", f"{r['f']} F ({r['c']} C)"
         detail = r.get("method", "")
@@ -527,6 +614,7 @@ def _row(r: dict, tz) -> dict:
     elif ty == "lab":
         title = r["label"]
         value = " ".join(x for x in (r["value"], r.get("unit", "")) if x)
+        extra["edit_value"] = r["value"]
         detail = ("range " + r["range"]) if r.get("range") else ""
         detail = " · ".join(x for x in (detail, r.get("where", "")) if x)
     elif ty == "screen":
@@ -555,7 +643,7 @@ def _row(r: dict, tz) -> dict:
     if r.get("note"):
         detail = " · ".join(x for x in (detail, r["note"]) if x)
     row = {"id": r["id"], "kind": ty, "source": "health", "ts": ts, "title": title, "value": value,
-           "detail": detail, "flag": flag, "by": r.get("by", ""), "hidden": bool(r.get("hidden")), "editable": True}
+           "detail": detail, "flag": flag, "by": r.get("by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
     if flag:
         row["ask_doctor"] = _decorate(r).get("ask_doctor", ASK_DOCTOR)
     if ty == "temp":
@@ -584,6 +672,14 @@ def _log_row(e: dict) -> dict:
             "editable": False}
 
 
+def _ts(text: str) -> datetime:
+    try:
+        d = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
 def timeline(user: str | None = None, kinds: list[str] | None = None, daily: bool = False,
              include_hidden: bool = False, limit: int = 500, before: str | None = None) -> dict:
     """ONE list, newest first, from birth: every medical record type plus (when `daily`) the
@@ -598,6 +694,8 @@ def timeline(user: str | None = None, kinds: list[str] | None = None, daily: boo
         raise ValueError("unknown kind(s): " + ", ".join(sorted(bad)))
     recs = [r for r in bh._load() if include_hidden or not r.get("hidden")]
     linked = {r["vaccine_record_id"] for r in recs if r["type"] == "procedure" and r.get("vaccine_record_id")}
+    # A filter on Vaccines keeps the Hep B birth-dose row (the procedure row that stands for the linked vaccine).
+    stands_for_vaccine = {r["id"] for r in recs if r["type"] == "procedure" and r.get("vaccine_record_id")}
     docs: dict[str, list[dict]] = {}
     for r in recs:
         if r["type"] == "document" and r.get("attach_to"):
@@ -606,7 +704,9 @@ def timeline(user: str | None = None, kinds: list[str] | None = None, daily: boo
     for r in recs:
         if r["id"] in linked or (r["type"] == "document" and r.get("attach_to")):
             continue
-        if r["type"] not in MEDICAL_TYPES or (wanted and r["type"] not in wanted):
+        if r["type"] not in MEDICAL_TYPES:
+            continue
+        if wanted and r["type"] not in wanted and not ("vaccine" in wanted and r["id"] in stands_for_vaccine):
             continue
         row = _row(r, tz)
         if docs.get(r["id"]):
@@ -620,8 +720,9 @@ def timeline(user: str | None = None, kinds: list[str] | None = None, daily: boo
         for src in SUMMARY_SOURCES:
             rows.extend(r for r in src() if r.get("kind") == "daily_summary")
     if before:
-        rows = [r for r in rows if r["ts"] < before]
-    rows.sort(key=lambda r: r["ts"], reverse=True)
+        cut = baby._parse(before, user or "", "before")
+        rows = [r for r in rows if _ts(r["ts"]) < cut]
+    rows.sort(key=lambda r: _ts(r["ts"]), reverse=True)
     total = len(rows)
     return {"rows": rows[:limit], "total": total, "daily_included": bool(daily or (wanted & set(DAILY_KINDS))),
             "kinds": sorted(set(MEDICAL_TYPES) | ({"daily_summary"} if SUMMARY_SOURCES else set()))}
