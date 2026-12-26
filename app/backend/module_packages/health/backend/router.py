@@ -74,4 +74,7 @@ def revoke(token_id: str, member: str | None = None, user: dict = Depends(_requi
 
 @router.get("/summary")
 def summary(member: str | None = None, days: int = 7, user: dict = Depends(_require)):
-    return store.summary(_target(user, member), days=max(1, min(days, 60)))
+    who = _target(user, member)
+    if not store.can_read(user, who):
+        raise HTTPException(status_code=403, detail=f"{who}'s health record is private.")
+    return store.summary(who, days=max(1, min(days, 60)))

@@ -33,7 +33,10 @@ export default function BabyProfile() {
   const totalOz = Number(p.birth_weight_oz) || 0
   const wLb = totalOz ? Math.floor(totalOz / 16) : ''
   const wOz = totalOz ? Math.round(totalOz % 16 * 10) / 10 : ''
-  const setWeight = (lb, oz) => { const l = Number(lb) || 0, o = Number(oz) || 0; setP({ ...p, birth_weight_oz: l || o ? Math.round((l * 16 + o) * 10) / 10 : '' }) }
+  // what he is typing stays as typed (so "6." and "6.5" work); the box shows the total again on blur
+  const [raw, setRaw] = useState(null)
+  const shLb = raw ? raw.lb : wLb, shOz = raw ? raw.oz : wOz
+  const setWeight = (lb, oz) => { setRaw({ lb, oz }); const l = Number(lb) || 0, o = Number(oz) || 0; setP({ ...p, birth_weight_oz: l || o ? Math.round((l * 16 + o) * 10) / 10 : '' }) }
 
   return (
     <div data-testid="baby-profile" className="mt-3 rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-3">
@@ -48,8 +51,8 @@ export default function BabyProfile() {
       ))}
       <div className="text-sm text-charcoal-500" data-testid="birth-weight">Birth weight
         <div className="mt-1 grid grid-cols-2 gap-2">
-          <label className="min-w-0">lb<input data-testid="weight-lb" className={IN} inputMode="numeric" value={wLb} onChange={e => setWeight(e.target.value, wOz)} /></label>
-          <label className="min-w-0">oz<input data-testid="weight-oz" className={IN} inputMode="decimal" value={wOz} onChange={e => setWeight(wLb, e.target.value)} /></label>
+          <label className="min-w-0">lb<input data-testid="weight-lb" className={IN} inputMode="numeric" value={shLb} onChange={e => setWeight(e.target.value, shOz)} onBlur={() => setRaw(null)} /></label>
+          <label className="min-w-0">oz<input data-testid="weight-oz" className={IN} inputMode="decimal" value={shOz} onChange={e => setWeight(shLb, e.target.value)} onBlur={() => setRaw(null)} /></label>
         </div>
       </div>
       <button type="button" onClick={save} className="w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3">Save profile</button>

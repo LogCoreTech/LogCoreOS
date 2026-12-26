@@ -12,6 +12,7 @@ Sources, kept apart and merged only when read:
 A manual entry ALWAYS wins: a device span that overlaps a manual entry is not counted (it stays stored).
 Nothing is deleted: hiding is a flag and can be undone."""
 
+import re
 import hashlib
 import secrets
 import uuid
@@ -62,7 +63,8 @@ def _tz(viewer_name):
 
 def _doc(subject):
     d = user_kv.get(_owner(subject), KEY, None) or {}
-    return {"entries": list(d.get("entries", [])), "sessions": list(d.get("sessions", [])), "devices": list(d.get("devices", []))}
+    return {"entries": list(d.get("entries", [])), "sessions": list(d.get("sessions", [])), "devices": list(d.get("devices", [])),
+            "hidden_watch": list(d.get("hidden_watch", []))}
 
 
 def _need_read(viewer, subject):
@@ -282,6 +284,8 @@ def _find(subject, sid):
             if e["id"] == sid and e["kind"] == "sleep":
                 return "baby"
     d = _doc(subject)
+    if subject != member_health.BABY and re.fullmatch(r"w\d{8}T\d{4}", str(sid)):
+        return "watch"  # Watch rows are computed from readings: hiding is a flag kept beside them
     if any(x["id"] == sid for x in d["entries"]):
         return "entry"
     if any(x["id"] == sid for x in d["sessions"]):
@@ -295,6 +299,17 @@ def set_hidden(viewer, subject, sid, hidden=True):
     where = _find(subject, sid)
     if where == "baby":
         return baby.set_hidden(viewer, sid, hidden)
+    if where == "watch":
+        def flag(cur):
+            cur = dict(cur or {})
+            ids = [i for i in cur.get("hidden_watch", []) if i != sid]
+            if hidden:
+                ids.append(sid)
+            cur["hidden_watch"] = ids
+            return cur
+
+        user_kv.update(_owner(subject), KEY, flag, {})
+        return {"id": sid, "hidden": bool(hidden)}
     field = "entries" if where == "entry" else "sessions"
 
     def mutate(cur):
@@ -380,8 +395,12 @@ def _watch_rows(subject, lo, hi):
         else:
             cur = [s, e]
             out.append(cur)
-    return [{"id": "w" + _iso(s)[:16].replace(":", "").replace("-", ""), "start": _iso(s), "end": _iso(e), "hidden": False,
-             "note": "", "device": "Watch"} for s, e in out]
+    off = set(_doc(subject)["hidden_watch"])
+    rows_out = []
+    for s, e in out:
+        wid = "w" + _iso(s)[:16].replace(":", "").replace("-", "")
+        rows_out.append({"id": wid, "start": _iso(s), "end": _iso(e), "hidden": wid in off, "note": "", "device": "Watch"})
+    return rows_out
 
 
 def _subtract(span, cuts):

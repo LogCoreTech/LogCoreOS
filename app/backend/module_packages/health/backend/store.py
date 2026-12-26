@@ -297,6 +297,15 @@ def _asleep_minutes(rows: list[dict]) -> float:
     return total / 60
 
 
+def can_read(viewer: dict, member: str) -> bool:
+    """Reading ANOTHER member's numbers (sleep included) follows their "Share with spouse" switch,
+    the same rule as their health history; being an admin is not enough."""
+    if member == viewer["name"]:
+        return True
+    from module_packages.daily.backend import member_health
+    return member_health.can_read(viewer, member)
+
+
 def summary(member: str, now: datetime | None = None, days: int = 7) -> dict:
     """What the Character Panel rings and the MCP tool show. A key is present only
     when there is data behind it."""

@@ -28,4 +28,6 @@ def execute(name: str, inputs: dict, user: dict):
     member = i.get("member") or user["name"]
     if member != user["name"] and user.get("role") != "admin":
         return {"error": "Only a parent can read another member's health data."}
+    if not store.can_read(user, member):
+        return {"error": f"{member}'s health record is private."}
     return store.summary(member, days=max(1, min(int(i.get("days") or 7), 60)))

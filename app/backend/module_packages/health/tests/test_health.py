@@ -197,3 +197,16 @@ def test_manifest_loads():
     from module_packages.health.manifest import MODULE
 
     assert MODULE.id == "health" and MODULE.read_only_agent_tools == MODULE.owned_agent_tools == ["get_health_summary"]
+
+
+def test_admin_reads_another_members_numbers_only_when_shared(anna, ben):
+    from module_packages.daily.backend import member_health
+
+    store.ingest("Ben", [{"type": "sleep", "value": 0, "unit": "min", "stage": "asleep", "start": "2026-12-25T01:00:00-06:00",
+                          "end": "2026-12-25T07:00:00-06:00", "source": "Apple Watch"}])
+    c = _app(anna)
+    assert c.get("/api/v1/health/summary?member=Ben").status_code == 403
+    assert "error" in agent_tools.execute("get_health_summary", {"member": "Ben"}, anna)
+    member_health.set_share(ben, True)
+    assert c.get("/api/v1/health/summary?member=Ben").status_code == 200
+    assert "error" not in agent_tools.execute("get_health_summary", {"member": "Ben"}, anna)

@@ -159,3 +159,19 @@ def test_mcp_get_sleep_respects_privacy(anna, jaylin):
     assert execute("get_sleep", {"member": "Anna"}, jaylin).get("error")
     member_health.set_share(anna, True)
     assert "days" in execute("get_sleep", {"member": "Anna"}, jaylin)
+
+
+def test_watch_sleep_rows_can_be_hidden_and_restored(anna):
+    from module_packages.health.backend import store as hstore
+
+    hstore.ingest("Anna", [{"type": "sleep", "value": 0, "unit": "min", "stage": "asleep", "start": "2026-12-25T23:00:00-06:00",
+                            "end": "2026-12-26T06:00:00-06:00", "source": "Apple Watch"}])
+    lo, hi = z(25, 0), z(27, 0)
+    rows = sleep_log.sessions("Anna", lo, hi, NOW)
+    w = [r for r in rows if r["id"].startswith("w")]
+    assert len(w) == 1 and not w[0]["hidden"]
+    sleep_log.set_hidden(anna, "Anna", w[0]["id"], True)
+    assert [r for r in sleep_log.sessions("Anna", lo, hi, NOW) if r["id"] == w[0]["id"]][0]["hidden"]
+    sleep_log.set_hidden(anna, "Anna", w[0]["id"], False)
+    assert not [r for r in sleep_log.sessions("Anna", lo, hi, NOW) if r["id"] == w[0]["id"]][0]["hidden"]
+    assert len(hstore.readings_between("Anna", lo, hi)) == 1  # nothing deleted
