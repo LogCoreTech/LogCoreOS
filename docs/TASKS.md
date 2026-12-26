@@ -500,3 +500,5 @@ Two brainstorming passes: a 2026-08-02 conversational session, and a 2026-08-03 
 ```
 
 When a task is finished, delete it rather than checking it off — the outcome belongs in `CHANGELOG.md` (user-facing changes) and the day's Daily Note (implementation detail). For long-form history, see git log.
+
+- [ ] Sleep (loop-r5, 0.13.8): pick a monitor brand + bridge to our ingest JSON; make the Today card's "Asleep now" count monitor-only sleep; check the 7-tab baby bar on a real phone.
