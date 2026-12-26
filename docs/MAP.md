@@ -342,3 +342,4 @@ Any time a new file or folder is added to this repo, add it here with a one-line
 - member_health.py (0.13.7): per-member health store + privacy switch; MemberHistory.jsx is its History tab; tests in daily/tests/test_member_health.py.
 
 - `app/backend/module_packages/health/`: Apple Watch readings (ingest tokens, dedupe, raw kept, summary, read-only MCP tool); setup in `docs/HEALTH_APPLE_WATCH.md`; token card `app/frontend/src/components/character/HealthTokens.jsx`.
+- member_health.py `_need_add` / `stamp_for` (2026-12-26): a parent may ADD to the other parent's history, stamped `added_by` ("Added by X", "(via Altair)" when `_api_key` is on the user); baby_health._add stamps key adds too. Tests: daily/tests/test_member_health.py.
