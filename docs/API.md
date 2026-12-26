@@ -1661,3 +1661,6 @@ Returns `{ "status": "ok" }`. No auth required. Used by Docker healthcheck.
 | `GET/PUT /daily/settings` `{baby_due, clear_baby_due, chain_items, areas}` | settings |
 
 Every route has an MCP tool of the same meaning (`get_today`, `list_chain`, `check_off_chain`, …).
+
+### Baby feed timer (0.13.5)
+`GET /daily/baby/feed-timer`; `POST /daily/baby/feed-timer/start {type?, at?, timer_id?}`, `/switch {type, timer_id}`, `/stop {timer_id, outcome, oz?, milk?, left_oz?, note?}`, `/cancel {timer_id?}`. Entries take `outcome`, `sides`, `left_oz`; `GET /daily/baby/entries?unit=ml` gives ml labels.
