@@ -31,6 +31,35 @@ DAILY_KINDS = ("feed", "diaper", "sleep", "pump", "tummy", "note")
 
 ASK_DOCTOR = "Ask her doctor."
 
+# Fixed choices (owner 2026-12-25 10:00 PM): pickers on screen, and the server refuses anything else.
+# Same list as Contacts (services/contacts_service.BLOOD_TYPES); a test keeps them equal.
+BLOOD_TYPES = ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "Unknown")
+COOMBS_RESULTS = ("Positive", "Negative", "Pending")
+DELIVERY_TYPES = ("Vaginal", "Vaginal (induced)", "Assisted (vacuum/forceps)", "C-section (planned)",
+                  "C-section (unplanned)", "Other")
+TEMP_METHODS = ("rectal", "armpit", "ear", "forehead", "mouth")
+LAB_CHOICES = {"blood_type": BLOOD_TYPES, "coombs": COOMBS_RESULTS}
+
+
+def pick(value, choices, name: str, allow_blank: bool = False) -> str:
+    """The canonical choice for what was typed or tapped (case and spacing ignored), or a ValueError
+    naming the allowed set. Shared by the add path, the edit path and the MCP tools."""
+    raw = str(value if value is not None else "").strip()
+    if not raw:
+        if allow_blank:
+            return ""
+        raise ValueError(f"{name} must be one of: " + ", ".join(choices))
+    flat = re.sub(r"[\s_]+", " ", raw.lower())
+    if choices is BLOOD_TYPES or choices == BLOOD_TYPES:
+        flat = flat.replace(" positive", "+").replace(" pos", "+").replace(" negative", "-").replace(" neg", "-")
+        flat = flat.replace(" ", "")
+        if flat in ("notknownyet", "unknown", "notknown"):
+            flat = "unknown"
+    for c in choices:
+        if re.sub(r"[\s_]+", " ", c.lower()) == flat or c.lower().replace(" ", "") == flat.replace(" ", ""):
+            return c
+    raise ValueError(f"{name} must be one of: " + ", ".join(choices))
+
 LAB_TESTS = {
     "glucose": ("Glucose", "mg/dL"),
     "bilirubin_serum": ("Bilirubin (blood)", "mg/dL"),
@@ -177,6 +206,9 @@ def clean_lab(test, value, unit="", range="", where="", note="", flagged=None) -
     val = _s(value, 200)
     if not val:
         raise ValueError("A lab needs a result (the value, or words like 'negative')")
+    if k in LAB_CHOICES:  # a fixed-choice result: a picker on screen, anything else refused
+        val = pick(val, LAB_CHOICES[k], label + " result")
+        unit = ""
     try:
         vnum: float | None = float(val.replace(",", ""))
     except ValueError:
@@ -296,7 +328,9 @@ def clean_birth(c: dict) -> dict:
             out[f"{base}_in"] = _num(i, base, 0, hi)
         elif cm not in (None, ""):
             out[f"{base}_in"] = round(_num(cm, base, 0, hi * 2.54) / 2.54, 2)
-    for k in ("delivery_type", "hospital", "doctor", "note"):
+    if c.get("delivery_type") is not None:
+        out["delivery_type"] = pick(c["delivery_type"], DELIVERY_TYPES, "delivery", allow_blank=True)
+    for k in ("hospital", "doctor", "note"):
         if c.get(k) is not None:
             out[k] = _s(c[k], 2000)
     no_ssn(*[v for v in out.values() if isinstance(v, str)])
@@ -317,6 +351,8 @@ def revalidate_edit(new: dict, changes: dict) -> dict:
             val = _s(new.get("value"), 200)
             if not val:
                 raise ValueError("A lab needs a result (the value, or words like 'negative')")
+            if new.get("test") in LAB_CHOICES:
+                val = pick(val, LAB_CHOICES[new["test"]], new.get("label", "result") + " result")
             new["value"] = val
         if "range" in sent:
             new["range"] = _s(new.get("range"), 80)

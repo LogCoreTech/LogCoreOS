@@ -132,7 +132,8 @@ def log_temp(user, value, unit="F", at=None, note="", method="", now=None) -> di
     if not 85 <= f <= 115:
         raise ValueError("That temperature looks wrong; check the number and unit (F or C)")
     rec = _add(user, "temp", {"f": round(f, 1), "c": round((f - 32) * 5 / 9, 1),
-                              "note": (note or "").strip(), "method": (method or "").strip()}, now, at)
+                              "note": (note or "").strip(),
+                              "method": baby_medical.pick(method, baby_medical.TEMP_METHODS, "method", allow_blank=True)}, now, at)
     return _decorate(rec, user["name"])
 
 
@@ -359,6 +360,8 @@ def edit_record(user, record_id, **changes) -> dict:
                     v = _num(v, k)
                 elif k in ("done", "flagged"):
                     v = bool(v)
+                elif k == "method":
+                    v = baby_medical.pick(v, baby_medical.TEMP_METHODS, "method", allow_blank=True)
                 else:
                     v = str(v).strip()
                     if r["type"] in baby_medical.NEW_TYPES:

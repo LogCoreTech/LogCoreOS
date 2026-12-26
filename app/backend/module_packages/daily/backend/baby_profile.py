@@ -8,6 +8,7 @@ Plain facts only. Nothing is deleted."""
 
 from typing import Any
 
+from module_packages.daily.backend import baby_medical
 from services import contacts_service, family_scope, profiles_service
 from services.store import user_kv
 from services.store.scoped import FAMILY_STORE
@@ -59,8 +60,10 @@ def _clean(changes: dict) -> dict:
         if not k:
             raise ValueError("sex must be boy or girl (it picks the WHO growth chart)")
         out["sex"] = "boy" if k == "boys" else "girl"
-    if out.get("blood_type") and out["blood_type"] not in contacts_service.BLOOD_TYPES:
-        raise ValueError("Unknown blood type")
+    if out.get("blood_type"):
+        out["blood_type"] = baby_medical.pick(out["blood_type"], baby_medical.BLOOD_TYPES, "blood type")
+    if out.get("delivery_type"):
+        out["delivery_type"] = baby_medical.pick(out["delivery_type"], baby_medical.DELIVERY_TYPES, "delivery")
     return out
 
 

@@ -10,7 +10,7 @@ _PROFILE = {
     "name": {"type": "string"}, "sex": {"type": "string", "description": "boy or girl (picks the WHO growth chart)"}, "birth_date": {"type": "string", "description": "YYYY-MM-DD"},
     "birth_time": {"type": "string", "description": "e.g. 3:42 AM"}, "place": {"type": "string"},
     "hospital": {"type": "string"}, "pediatrician": {"type": "string"},
-    "delivery_type": {"type": "string"}, "blood_type": {"type": "string", "description": "A+, O-, ..."},
+    "delivery_type": {"type": "string", "enum": list(baby_medical.DELIVERY_TYPES)}, "blood_type": {"type": "string", "enum": list(baby_medical.BLOOD_TYPES)},
     "birth_weight_oz": {"type": "number", "description": "ounces (7 lb 4 oz = 116)"},
     "length_in": {"type": "number"}, "head_circumference_in": {"type": "number"},
     "apgar_1": {"type": "number"}, "apgar_5": {"type": "number"}, "notes": {"type": "string"},
@@ -238,7 +238,7 @@ TOOL_SCHEMAS = [
     {
         "name": "log_temperature",
         "description": "Log the baby's temperature (unit F or C). Returns the plain AAP fact: under 3 months, 100.4 F / 38 C or higher = call the doctor now (call_doctor_now is true then). No advice beyond that.",
-        "input_schema": _obj({"value": {"type": "number"}, "unit": {"type": "string", "enum": ["F", "C"]}, "method": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["value"]),
+        "input_schema": _obj({"value": {"type": "number"}, "unit": {"type": "string", "enum": ["F", "C"]}, "method": {"type": "string", "enum": list(baby_medical.TEMP_METHODS)}, "note": {"type": "string"}, "at": _AT}, ["value"]),
     },
     {
         "name": "log_baby_weight",
@@ -313,7 +313,7 @@ TOOL_SCHEMAS = [
     {
         "name": "log_baby_lab",
         "description": "Log a lab result (blood test etc.): test (glucose, bilirubin, blood type, coombs, cbc, hematocrit, crp, blood culture, or any name), value (number or words like 'negative'), unit, range = the normal range AS PRINTED by the lab (e.g. '70-99'; only that range is ever shown), where/who, note, flagged. at = when drawn (past time ok). A result outside the printed range is marked 'ask her doctor'. Plain facts only.",
-        "input_schema": _obj({"test": {"type": "string"}, "value": {"type": "string"}, "unit": {"type": "string"}, "range": {"type": "string"}, "where": {"type": "string"}, "note": {"type": "string"}, "flagged": {"type": "boolean"}, "at": _AT}, ["test", "value"]),
+        "input_schema": _obj({"test": {"type": "string"}, "value": {"type": "string", "description": "A number, or words. test=blood_type: ONLY one of " + ", ".join(baby_medical.BLOOD_TYPES) + ". test=coombs: ONLY Positive, Negative or Pending. Anything else is refused."}, "unit": {"type": "string"}, "range": {"type": "string"}, "where": {"type": "string"}, "note": {"type": "string"}, "flagged": {"type": "boolean"}, "at": _AT}, ["test", "value"]),
     },
     {
         "name": "log_baby_screen",
@@ -323,7 +323,7 @@ TOOL_SCHEMAS = [
     {
         "name": "set_baby_birth_record",
         "description": "Make or change THE birth record (one per baby; only the fields given change). at = birth date/time (first call: if not given, uses the birth date, time and weight already in the baby profile), gestational_weeks, gestational_days, delivery_type, apgar_1, apgar_5, weight_oz or weight_g, length_in or length_cm, head_in or head_cm, hospital, doctor, note. Also fills the baby profile (birth date and time, weight, length, head, APGAR, hospital, delivery type).",
-        "input_schema": _obj({"at": _AT, "gestational_weeks": {"type": "number"}, "gestational_days": {"type": "number"}, "delivery_type": {"type": "string"}, "apgar_1": {"type": "number"}, "apgar_5": {"type": "number"}, "weight_oz": {"type": "number"}, "weight_g": {"type": "number"}, "length_in": {"type": "number"}, "length_cm": {"type": "number"}, "head_in": {"type": "number"}, "head_cm": {"type": "number"}, "hospital": {"type": "string"}, "doctor": {"type": "string"}, "note": {"type": "string"}}),
+        "input_schema": _obj({"at": _AT, "gestational_weeks": {"type": "number"}, "gestational_days": {"type": "number"}, "delivery_type": {"type": "string", "enum": list(baby_medical.DELIVERY_TYPES)}, "apgar_1": {"type": "number"}, "apgar_5": {"type": "number"}, "weight_oz": {"type": "number"}, "weight_g": {"type": "number"}, "length_in": {"type": "number"}, "length_cm": {"type": "number"}, "head_in": {"type": "number"}, "head_cm": {"type": "number"}, "hospital": {"type": "string"}, "doctor": {"type": "string"}, "note": {"type": "string"}}),
     },
     {
         "name": "get_baby_birth_record",
