@@ -339,3 +339,5 @@ Any time a new file or folder is added to this repo, add it here with a one-line
 - `app/frontend/src/module_packages/daily/` — manifest, `frontend/TodayHome.jsx` (the home at `/`), `frontend/api.js`. Phone tabs: `components/frame/TabBar.jsx`; old overview kept at `/overview`.
 - `docs/BABY_TIMELINE.md` — baby medical timeline: row shape, plain-facts rule, SSN wall, how daily summaries from continuous metrics will join (hook only), demo seed.
 - member_health.py (0.13.7): per-member health store + privacy switch; MemberHistory.jsx is its History tab; tests in daily/tests/test_member_health.py.
+
+- `app/backend/module_packages/health/`: Apple Watch readings (ingest tokens, dedupe, raw kept, summary, read-only MCP tool); setup in `docs/HEALTH_APPLE_WATCH.md`; token card `app/frontend/src/components/character/HealthTokens.jsx`.

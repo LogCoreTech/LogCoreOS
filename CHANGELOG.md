@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## Unreleased (health-ingest)
+
+- **Health from an Apple Watch (no cloud).** New `health` module: per-member ingest tokens (hashed, revocable), a token-protected ingest endpoint for heart rate, sleep and steps (resting HR and SpO2 too), dedupe on member+type+start+end, every reading and raw payload kept. The Character Panel's Sleep, Steps and Heart rate rings now come from these readings (habit-streak rings only when there are none). Read-only AI/MCP tool `get_health_summary`. Setup: `docs/HEALTH_APPLE_WATCH.md`.
+
 ## [Unreleased]
 
 ## [0.13.7] — 2026-12-25

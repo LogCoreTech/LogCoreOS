@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import GrowthChart from './GrowthChart'
+import HealthTokens from './HealthTokens'
 import { useContactPhotoUrl } from '../../module_packages/contacts/frontend/ContactAvatar'
 
 const MemberHistory = lazy(() => import('../../module_packages/daily/frontend/MemberHistory'))
@@ -234,6 +235,7 @@ export default function CharacterPanel({ p, onDetails }) {
               {p.history.map((h, i) => <div key={i} className="py-0.5">{h.icon} {h.text} <span className="text-charcoal-500">· {h.when}</span></div>)}
             </Card>
           )}
+          <HealthTokens />
         </>
       )}
       <button type="button" data-testid="all-details" onClick={onDetails}

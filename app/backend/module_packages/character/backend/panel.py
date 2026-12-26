@@ -397,16 +397,40 @@ def health_sections(contact: dict) -> list[dict]:
     return out
 
 
-def adult_rings(habits: list[dict], goals: list[dict], lv: dict | None) -> list[dict]:
-    """Rings from data that exists: the two best habit streaks (a workout habit first),
-    average goal progress, days to the next level. Sleep and steps rings wait for a
-    source of that data; nothing is invented."""
+def health_rings(h: dict | None) -> list[dict]:
+    """Sleep, steps and heart-rate rings from the readings the watch sent (health
+    module). Only the ones that have data: nothing is invented."""
+    if not h or not h.get("has_data"):
+        return []
     rings = []
-    ranked = sorted(habits, key=lambda h: (not any(w in h["label"].lower() for w in ("workout", "exercise", "gym", "run")), -h["streak"]))
-    for h in ranked[:2]:
-        n = h["streak"]
-        rings.append({"key": f"habit-{h['id']}", "value": f"{n}🔥" if n else "0", "label": h["label"], "sub": "day streak",
-                      "frac": min(1.0, n / len(h["dots"])) if h["dots"] else 0})
+    if h.get("sleep_minutes_last_night"):
+        m = h["sleep_minutes_last_night"]
+        rings.append({"key": "sleep", "value": f"{m / 60:.1f}h", "label": "Sleep", "sub": "last night, goal 8 h", "frac": min(1.0, m / 480),
+                      "source": "health"})
+    if h.get("steps_today") is not None:
+        n = h["steps_today"]
+        rings.append({"key": "steps", "value": f"{n:,}", "label": "Steps", "sub": "today, goal 10,000", "frac": min(1.0, n / 10000), "tone": "green",
+                      "source": "health"})
+    bpm, sub = (h["resting_hr"], "resting bpm") if h.get("resting_hr") else (
+        (h["heart_rate_avg_today"], "avg bpm today") if h.get("heart_rate_avg_today") else (None, None))
+    if bpm is None and h.get("heart_rate_latest"):
+        bpm, sub = h["heart_rate_latest"]["value"], "latest bpm"
+    if bpm is not None:
+        rings.append({"key": "heart", "value": str(bpm), "label": "Heart rate", "sub": sub, "frac": min(1.0, bpm / 120), "source": "health"})
+    return rings
+
+
+def adult_rings(habits: list[dict], goals: list[dict], lv: dict | None, health: dict | None = None) -> list[dict]:
+    """Rings from data that exists. Watch readings (sleep, steps, heart rate) come
+    first; the habit-streak rings are only the fallback when there are no readings.
+    Then average goal progress and days to the next level, four rings at most."""
+    rings = health_rings(health)
+    if not rings:
+        ranked = sorted(habits, key=lambda h: (not any(w in h["label"].lower() for w in ("workout", "exercise", "gym", "run")), -h["streak"]))
+        for h in ranked[:2]:
+            n = h["streak"]
+            rings.append({"key": f"habit-{h['id']}", "value": f"{n}🔥" if n else "0", "label": h["label"], "sub": "day streak",
+                          "frac": min(1.0, n / len(h["dots"])) if h["dots"] else 0})
     if goals:
         avg = round(sum(g["pct"] for g in goals) / len(goals))
         rings.append({"key": "goals", "value": f"{avg}%", "label": "Goals", "sub": "average progress", "frac": avg / 100})
@@ -414,7 +438,16 @@ def adult_rings(habits: list[dict], goals: list[dict], lv: dict | None) -> list[
         left = lv["xp_max"] - lv["xp"]
         rings.append({"key": "level", "value": str(left), "label": "Days", "sub": "to next birthday" if "birthday" in lv["next"] else "to next month",
                       "frac": lv["xp"] / lv["xp_max"], "tone": "green"})
-    return rings
+    return rings[:4]
+
+
+def _health_summary(user_name: str, now: datetime) -> dict | None:
+    try:
+        from module_packages.health.backend import store
+
+        return store.summary(user_name, now=now, days=1)
+    except Exception:  # health module missing or off: the panel still works
+        return None
 
 
 # -- the whole panel -----------------------------------------------------------------
@@ -466,6 +499,6 @@ def build(user: dict, now: datetime | None = None) -> dict:
         hist = history_sections(user, tz, today)
         health = health_sections(contact)
         out.update({"habits": habits, "goals": goals, "history": hist, "health": health,
-                    "rings": adult_rings(habits, goals, lv)})
+                    "rings": adult_rings(habits, goals, lv, _health_summary(user["name"], t))})
         out["sections"] = [k for k, v in (("habits", habits), ("health", health), ("goals", goals), ("history", hist)) if v]
     return out
