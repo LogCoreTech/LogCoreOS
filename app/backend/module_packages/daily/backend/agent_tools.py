@@ -187,7 +187,7 @@ TOOL_SCHEMAS = [
     {
         "name": "log_feed",
         "description": "Log a baby feed. side L or R (breast, with minutes, or sides {L:8,R:5}) or bottle (with oz and milk breastmilk = pumped, or formula). outcome: breast well/little/none, bottle finished/left_some/refused (none or refused = an ATTEMPT: kept in the log but not counted as a feed). A breast feed with oz = then a bottle, same entry. left_oz = bottle left over.",
-        "input_schema": _obj({"side": {"type": "string", "enum": ["L", "R", "bottle"]}, "minutes": {"type": "number"}, "sides": {"type": "object"}, "outcome": {"type": "string", "enum": ["well", "little", "none", "finished", "left_some", "refused"]}, "left_oz": {"type": "number"}, "oz": {"type": "number"}, "ml": {"type": "number", "description": "millilitres, kept exactly (instead of oz)"}, "left_ml": {"type": "number"}, "milk": {"type": "string", "enum": ["breastmilk", "formula"]}, "at": {"type":"string","description":"When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}, "note": {"type": "string"}}, ["side"]),
+        "input_schema": _obj({"side": {"type": "string", "enum": ["L", "R", "bottle"]}, "minutes": {"type": "number"}, "sides": {"type": "object"}, "outcome": {"type": "string", "enum": ["well", "little", "none", "finished", "left_some", "refused"]}, "left_oz": {"type": "number"}, "oz": {"type": "number"}, "ml": {"type": "number", "description": "millilitres, kept exactly (instead of oz)"}, "left_ml": {"type": "number"}, "milk": {"type": "string", "enum": ["breastmilk", "formula"]}, "at": {"type":"string","description":"When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}, "note": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string", "enum": ["sleepy", "took_poorly", "spit_up", "good_feed"]}}}, ["side"]),
     },
     {
         "name": "log_pump",
@@ -222,7 +222,7 @@ TOOL_SCHEMAS = [
     {
         "name": "edit_baby_entry",
         "description": "Fix a baby log entry by id: at, end_at, side, minutes, oz, milk, diaper or note.",
-        "input_schema": _obj({"id": {"type": "string"}, "at": {"type": "string"}, "end_at": {"type": "string"}, "side": {"type": "string"}, "minutes": {"type": "number"}, "oz": {"type": "number"}, "ml": {"type": "number"}, "left_ml": {"type": "number"}, "milk": {"type": "string"}, "diaper": {"type": "string"}, "note": {"type": "string"}}, ["id"]),
+        "input_schema": _obj({"id": {"type": "string"}, "at": {"type": "string"}, "end_at": {"type": "string"}, "side": {"type": "string"}, "minutes": {"type": "number"}, "oz": {"type": "number"}, "ml": {"type": "number"}, "left_ml": {"type": "number"}, "milk": {"type": "string"}, "diaper": {"type": "string"}, "note": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}}, ["id"]),
     },
     {
         "name": "get_baby_profile",
@@ -485,7 +485,7 @@ def execute(name: str, inputs: dict, user: dict):
         ),
         "baby_summary": lambda: baby.summary(u),
         "hide_baby_entry": lambda: baby.set_hidden(user, i.get("id"), not i.get("restore")),
-        "log_feed": lambda: baby.add_entry(user, "feed", at=i.get("at"), side=i.get("side"), minutes=i.get("minutes"), oz=i.get("oz"), milk=i.get("milk"), note=i.get("note") or "", outcome=i.get("outcome"), sides=i.get("sides"), left_oz=i.get("left_oz"), ml=i.get("ml"), left_ml=i.get("left_ml")),
+        "log_feed": lambda: baby.add_entry(user, "feed", at=i.get("at"), side=i.get("side"), minutes=i.get("minutes"), oz=i.get("oz"), milk=i.get("milk"), note=i.get("note") or "", outcome=i.get("outcome"), sides=i.get("sides"), left_oz=i.get("left_oz"), ml=i.get("ml"), left_ml=i.get("left_ml"), tags=i.get("tags")),
         "log_pump": lambda: baby.add_entry(user, "pump", at=i.get("at"), side=i.get("side") or "both", oz=i.get("oz"), ml=i.get("ml"), minutes=i.get("minutes")),
         "log_diaper": lambda: baby.add_entry(user, "diaper", at=i.get("at"), diaper=i.get("diaper"), note=i.get("note") or ""),
         "log_sleep": lambda: baby.add_entry(user, "sleep", at=i["at"], end_at=i.get("end_at")) if i.get("at") else baby.sleep_toggle(user),

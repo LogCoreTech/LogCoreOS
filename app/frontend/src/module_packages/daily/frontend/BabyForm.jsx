@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { daily } from './api'
 import { saveEntry } from './babyQueue'
 import { shownAmount, amountBody } from './feedUnit'
+import { FeedNotes } from './feedNotes'
 
 // Log (or fix) one baby entry with details. Big inputs: made for 3 AM.
 const KINDS = [['feed', 'Feed'], ['pump', 'Pump'], ['diaper', 'Diaper'], ['sleep', 'Sleep'], ['tummy', 'Tummy time']]
@@ -17,7 +18,7 @@ function toLocalInput(iso) {
 export default function BabyForm({ entry, onDone, unit = 'oz' }) {
   const [f, setF] = useState(() => ({
     kind: entry?.kind || 'feed', side: entry?.side || 'L', minutes: entry?.minutes ?? '', oz: entry?.oz != null ? shownAmount(entry, unit) : '',
-    milk: entry?.milk || '', diaper: entry?.diaper || 'wet', note: entry?.note || '',
+    milk: entry?.milk || '', diaper: entry?.diaper || 'wet', note: entry?.note || '', tags: entry?.tags || [],
     at: toLocalInput(entry?.at), end_at: toLocalInput(entry?.end_at),
   }))
   const [err, setErr] = useState('')
@@ -27,7 +28,9 @@ export default function BabyForm({ entry, onDone, unit = 'oz' }) {
   const save = async () => {
     const body = { kind: f.kind, note: f.note }
     if (f.at) body.at = f.at
-    if (f.kind === 'feed' || f.kind === 'pump') { body.side = f.side; if (num(f.oz) !== undefined && String(f.oz) !== String(entry?.oz != null ? shownAmount(entry, unit) : '')) Object.assign(body, amountBody(num(f.oz), unit)); body.minutes = num(f.minutes) }
+    if (f.kind === 'feed' || f.kind === 'pump') { body.side = f.side; if (num(f.oz) !== undefined && String(f.oz) !== String(entry?.oz != null ? shownAmount(entry, unit) : '')) Object.assign(body, amountBody(num(f.oz), unit)); const endMoved = f.kind === 'feed' && entry?.end_at && f.end_at && f.end_at !== toLocalInput(entry.end_at)
+      if (!(endMoved && String(f.minutes) === String(entry?.minutes ?? ''))) body.minutes = num(f.minutes)  // a moved end time sets the minutes itself
+      if (f.kind === 'feed') { body.tags = f.tags; if (endMoved) body.end_at = f.end_at } }
     if (f.kind === 'feed' && f.side === 'bottle' && f.milk) body.milk = f.milk
     if (f.kind === 'tummy') body.minutes = num(f.minutes)
     if (f.kind === 'diaper') body.diaper = f.diaper
@@ -87,9 +90,16 @@ export default function BabyForm({ entry, onDone, unit = 'oz' }) {
           <input type="datetime-local" className={IN} value={f.end_at} onChange={e => set('end_at', e.target.value)} />
         </label>
       )}
-      <label className="block text-sm text-charcoal-500">{f.kind === 'diaper' ? 'Color / note' : 'Note'}
-        <input className={IN} value={f.note} onChange={e => set('note', e.target.value)} />
-      </label>
+      {f.kind === 'feed' && entry?.end_at && (
+        <label className="block text-sm text-charcoal-500">Ended{entry.auto_stopped ? ' (it stopped by itself: set the real end)' : ''}
+          <input type="datetime-local" data-testid="feed-end" className={IN} value={f.end_at} onChange={e => set('end_at', e.target.value)} />
+        </label>
+      )}
+      {f.kind === 'feed' && <FeedNotes note={f.note} tags={f.tags} onNote={v => set('note', v)} onTags={v => set('tags', v)} />}
+      {f.kind !== 'feed' && (
+        <label className="block text-sm text-charcoal-500">{f.kind === 'diaper' ? 'Color / note' : 'Note'}
+          <input className={IN} value={f.note} onChange={e => set('note', e.target.value)} />
+        </label>)}
       {err && <p className="text-sm text-red-500">{err}</p>}
       <button type="button" onClick={save} className="sticky bottom-2 w-full min-h-[48px] rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3 shadow-lg">{entry ? 'Save changes' : 'Log it'}</button>
     </div>

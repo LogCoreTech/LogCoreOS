@@ -32,7 +32,9 @@ DIAPERS = ("wet", "dirty", "both")
 GAP_FEEDS = 8  # the last N feeds feed the "next feed around" average
 BREAST_OUTCOMES = ("well", "little", "none")  # fed well / fed a little / didn't latch
 BOTTLE_OUTCOMES = ("finished", "left_some", "refused")
-LONG_FEED_MINUTES = 60  # the card asks "Still feeding?" after this; it never ends the feed by itself
+LONG_FEED_MINUTES = 60  # the card asks "Still feeding?" after this
+DEFAULT_TIMER_LIMIT = 45  # a feed timer left running stops itself after this many minutes (baby profile `feed_timer_limit`)
+TAGS = ("sleepy", "took_poorly", "spit_up", "good_feed")  # one-tap notes on a feed
 ML_PER_OZ = 29.5735
 
 
@@ -121,6 +123,30 @@ def _amount_fields(oz_key: str, oz, ml) -> dict:
         out[oz_key] = n
         out.setdefault("unit", "oz")
     return out
+
+
+def clean_tags(v: Any) -> list[str]:
+    """One-tap feed tags: only the known ones, in a fixed order, no repeats."""
+    if v is None or v == "":
+        return []
+    if isinstance(v, str):
+        v = [v]
+    want = {str(x).strip().lower().replace(" ", "_") for x in v}
+    bad = want - set(TAGS)
+    if bad:
+        raise ValueError("tags can be: " + ", ".join(TAGS))
+    return [x for x in TAGS if x in want]
+
+
+def timer_limit() -> int:
+    """Minutes after which a running feed timer stops itself (the baby profile, default 45)."""
+    from module_packages.daily.backend import baby_profile  # late: baby_profile -> baby_medical -> baby
+
+    try:
+        n = int(float(baby_profile.get().get("feed_timer_limit") or DEFAULT_TIMER_LIMIT))
+    except (TypeError, ValueError):
+        n = DEFAULT_TIMER_LIMIT
+    return n if n >= 5 else DEFAULT_TIMER_LIMIT
 
 
 def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=None, left_oz=None, ml=None, left_ml=None) -> dict:
@@ -277,6 +303,7 @@ def add_entry(
     left_oz: float | None = None,
     ml: float | None = None,
     left_ml: float | None = None,
+    tags: list[str] | None = None,
 ) -> dict:
     _can_write(user)
     name = user["name"]
@@ -297,6 +324,8 @@ def add_entry(
         e["source"] = source
     if kind == "feed":
         e.update(_feed_fields(side, minutes, oz, milk, outcome, sides, left_oz, ml, left_ml))
+        if tags:
+            e["tags"] = clean_tags(tags)
     elif kind == "pump":
         s = {"left": "L", "l": "L", "right": "R", "r": "R", "both": "both", "b": "both"}.get(
             (side or "both").strip().lower(), ""
@@ -461,6 +490,18 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                     y[k] = v.lower()
                 elif k == "note":
                     y[k] = str(v).strip()
+                elif k == "tags":
+                    if y["kind"] != "feed":
+                        raise ValueError("Only a feed has tags")
+                    y["tags"] = clean_tags(v)
+            if "end_at" in changes and changes["end_at"] is not None:
+                y.pop("auto_stopped", None)  # the end time was corrected by hand: no longer a guess
+                if y["kind"] == "feed" and y.get("source") == "timer" and "segments" not in y and y.get("end_at") and changes.get("minutes") is None:
+                    # a one-side timer feed: its minutes follow the corrected end time
+                    mins = round(max(0.0, (datetime.fromisoformat(y["end_at"]) - datetime.fromisoformat(y["at"])).total_seconds() / 60), 1)
+                    y["minutes"] = mins
+                    if y.get("sides") and len(y["sides"]) == 1:
+                        y["sides"] = {next(iter(y["sides"])): mins}
             if y["kind"] == "feed" and y.get("side") in ("L", "R", "bottle") and any(k in changes and changes[k] is not None for k in ("minutes", "oz", "left_oz", "ml", "left_ml", "side")):
                 # derived parts (sides split, outcome, attempt, then_bottle) are rebuilt from the edited numbers
                 if changes.get("minutes") is not None:
@@ -516,6 +557,7 @@ def list_entries(
     now: datetime | None = None,
     unit: str | None = None,
 ) -> dict:
+    settle_timer(_utc(now))
     rows = [e for e in _load() if include_hidden or not e.get("hidden")]
     if date:
         rows = [e for e in rows if _local(user, e["at"]).date().isoformat() == date]
@@ -618,6 +660,7 @@ def newborn_block(rows: list[dict], t: datetime, tz: ZoneInfo, prof: dict) -> di
 
 def summary(user: str, now: datetime | None = None) -> dict:
     t = _utc(now)
+    settle_timer(t)
     tz = _tz(user)
     local_now = t.astimezone(tz)
     day_start = datetime.combine(local_now.date(), time(0, 0), tzinfo=tz).astimezone(timezone.utc)
@@ -797,7 +840,7 @@ def _segment_minutes(timer: dict, end: datetime, final: bool = False) -> dict[st
     out: dict[str, float] = {}
     for i, sg in enumerate(segs):
         a = datetime.fromisoformat(sg["at"])
-        b = datetime.fromisoformat(segs[i + 1]["at"]) if i + 1 < len(segs) else end
+        b = min(datetime.fromisoformat(segs[i + 1]["at"]), end) if i + 1 < len(segs) else end
         out[sg["type"]] = out.get(sg["type"], 0.0) + max(0.0, (b - a).total_seconds() / 60)
     if final:
         return {k: max(1.0, round(v, 1)) for k, v in out.items()}
@@ -824,7 +867,8 @@ def timer_view(timer: dict | None, t: datetime, user: str = "") -> dict | None:
         "segments": timer["segments"],
         "minutes_by_type": _segment_minutes(timer, t),
         "elapsed_minutes": round(elapsed, 1),
-        "long_running": elapsed >= LONG_FEED_MINUTES,  # the card asks "Still feeding?"; nothing ends by itself
+        "long_running": elapsed >= LONG_FEED_MINUTES,  # the card asks "Still feeding?"
+        "limit_minutes": timer_limit(),  # past this the server stops it by itself (settle_timer)
     }
 
 
@@ -843,6 +887,7 @@ def _type(v: Any) -> str:
 
 def feed_timer_get(user: dict, now: datetime | None = None) -> dict:
     t = _utc(now)
+    settle_timer(t)
     cur = user_kv.get(FAMILY_STORE, KEY, {"entries": []})
     return {"timer": timer_view(cur.get("timer"), t), "suggest": _suggest_type(cur.get("entries", []))}
 
@@ -852,6 +897,7 @@ def feed_timer_start(user: dict, type: str | None = None, at: str | None = None,
     returned as it is: state 'running'. `at` = the real tap time of a queued/late start."""
     _can_write(user)
     t = _utc(now)
+    settle_timer(t)  # a forgotten timer is closed first, so a new feed can start
     when = min(_parse(at, user["name"], "at"), t) if at else t
     box: dict[str, Any] = {}
 
@@ -884,6 +930,7 @@ def feed_timer_switch(user: dict, type: str, timer_id: str | None = None, now: d
     """Left / Right / Bottle on the running timer. Switching keeps every side's minutes."""
     _can_write(user)
     t = _utc(now)
+    settle_timer(t)
     kind = _type(type)
     box: dict[str, Any] = {}
 
@@ -905,6 +952,79 @@ def feed_timer_switch(user: dict, type: str, timer_id: str | None = None, now: d
     return feed_timer_get(user, t)
 
 
+def _timer_entry(tm: dict, end: datetime, by: str, t: datetime, fields_in: dict, note: str = "", tags=None, auto: bool = False) -> dict:
+    """Build the entry for a timer closed at `end`. Past the limit the end is capped at start+limit
+    and the entry is marked auto_stopped (it can be corrected by editing the end time)."""
+    started = datetime.fromisoformat(tm["started_at"])
+    cap = started + timedelta(minutes=timer_limit())
+    if end > cap:
+        end, auto = cap, True
+    segs = [sg for sg in tm["segments"] if datetime.fromisoformat(sg["at"]) < end] or tm["segments"][:1]
+    tm = {**tm, "segments": segs}
+    mins = _segment_minutes(tm, end, final=True)
+    if _last_is_blip(tm["segments"], end):
+        tm["segments"] = tm["segments"][:-1]  # the final mis-tap is not in the record either
+    breast = {k: v for k, v in mins.items() if k in ("L", "R")}
+    bottle_min = mins.get("bottle")
+    f = fields_in
+    if breast:
+        fields = _feed_fields(next(iter(breast)), None, f.get("oz"), f.get("milk"), f.get("outcome"), breast, f.get("left_oz"), f.get("ml"), f.get("left_ml"))
+        if bottle_min and not fields.get("oz") and f.get("outcome") != "none":
+            fields["then_bottle"] = True
+    else:
+        fields = _feed_fields("bottle", bottle_min, f.get("oz"), f.get("milk"), f.get("outcome"), None, f.get("left_oz"), f.get("ml"), f.get("left_ml"))
+    e = {
+        "id": tm["id"], "kind": "feed", "at": tm["started_at"], "end_at": _iso(end), "by": tm["by"],
+        "stopped_by": "auto" if auto and by == "auto" else by, "note": (note or "").strip(), "created_at": _iso(t), "hidden": False,
+        "source": "timer", **fields,
+    }
+    if auto:
+        e["auto_stopped"] = True
+    if tags:
+        e["tags"] = clean_tags(tags)
+    if len(set(sg["type"] for sg in tm["segments"])) > 1:
+        e["segments"] = tm["segments"]  # the full left/right/bottle sequence, for the record
+    return e
+
+
+def _fill_auto(x: dict, oz, milk, outcome, left_oz, ml, left_ml, note, tags) -> None:
+    """The timer stopped itself while the finish sheet was open: the sheet's answers go onto that entry."""
+    if any(v not in (None, "") for v in (oz, ml, milk, outcome, left_oz, left_ml)):
+        side = x["side"]
+        fx = _feed_fields(side, x.get("minutes"), oz if oz is not None or ml is not None else x.get("oz"), milk or x.get("milk"), outcome or x.get("outcome"), x.get("sides"), left_oz, ml, left_ml)
+        for k in ("attempt", "then_bottle"):
+            x.pop(k, None)
+        x.update(fx)
+    if note:
+        x["note"] = str(note).strip()
+    if tags:
+        x["tags"] = clean_tags(tags)
+
+
+def settle_timer(t: datetime) -> bool:
+    """A feed timer older than the limit stops by itself and is saved with its end capped at
+    start+limit, marked auto_stopped. Runs whenever the baby log is read or written, on the
+    server, so it works even when the app was closed. Returns True when it closed one."""
+    tm = _timer_raw()
+    if not tm or t < datetime.fromisoformat(tm["started_at"]) + timedelta(minutes=timer_limit()):
+        return False
+    box: dict[str, Any] = {"done": False}
+
+    def mutate(cur):
+        cur = cur or {"entries": []}
+        tm2 = cur.get("timer")
+        if not tm2 or t < datetime.fromisoformat(tm2["started_at"]) + timedelta(minutes=timer_limit()):
+            return cur
+        end = datetime.fromisoformat(tm2["started_at"]) + timedelta(minutes=timer_limit())
+        cur["entries"].append(_timer_entry(tm2, end, "auto", t, {}, auto=True))
+        cur["timer"] = None
+        box["done"] = True
+        return cur
+
+    user_kv.update(FAMILY_STORE, KEY, mutate, {"entries": []})
+    return box["done"]
+
+
 def feed_timer_stop(
     user: dict,
     outcome: str | None = None,
@@ -917,6 +1037,7 @@ def feed_timer_stop(
     now: datetime | None = None,
     ml: float | None = None,
     left_ml: float | None = None,
+    tags: list[str] | None = None,
 ) -> dict:
     """Stop and finish in ONE atomic call: writes the entry (sides with their minutes, outcome,
     optional bottle part) and closes the timer. A second stop (double tap, other phone) returns
@@ -931,6 +1052,8 @@ def feed_timer_stop(
         if not tm or (timer_id and tm["id"] != timer_id):
             for x in cur["entries"]:
                 if timer_id and x["id"] == timer_id:
+                    if x.get("auto_stopped") and any(v not in (None, "", []) for v in (oz, ml, milk, outcome, left_oz, left_ml, note, tags)):
+                        _fill_auto(x, oz, milk, outcome, left_oz, ml, left_ml, note, tags)  # the finish sheet was open when it timed out
                     box["entry"], box["state"] = x, "already_stopped"
                     return cur
             raise ValueError("No feed is running (it may have been stopped on the other phone).")
@@ -941,24 +1064,7 @@ def feed_timer_stop(
                 end = max(min(sa, t), datetime.fromisoformat(tm["segments"][-1]["at"]))
             except Exception:
                 end = t
-        mins = _segment_minutes(tm, end, final=True)
-        if _last_is_blip(tm["segments"], end):
-            tm["segments"] = tm["segments"][:-1]  # the final mis-tap is not in the record either
-        breast = {k: v for k, v in mins.items() if k in ("L", "R")}
-        bottle_min = mins.get("bottle")
-        if breast:
-            fields = _feed_fields(next(iter(breast)), None, oz, milk, outcome, breast, left_oz, ml, left_ml)
-            if bottle_min and not fields.get("oz") and outcome != "none":
-                fields["then_bottle"] = True
-        else:
-            fields = _feed_fields("bottle", bottle_min, oz, milk, outcome, None, left_oz, ml, left_ml)
-        e = {
-            "id": tm["id"], "kind": "feed", "at": tm["started_at"], "end_at": _iso(end), "by": tm["by"],
-            "stopped_by": user["name"], "note": (note or "").strip(), "created_at": _iso(t), "hidden": False,
-            "source": "timer", **fields,
-        }
-        if len(set(sg["type"] for sg in tm["segments"])) > 1:
-            e["segments"] = tm["segments"]  # the full left/right/bottle sequence, for the record
+        e = _timer_entry(tm, end, user["name"], t, fields_in=dict(oz=oz, milk=milk, outcome=outcome, left_oz=left_oz, ml=ml, left_ml=left_ml), note=note, tags=tags)
         cur["entries"].append(e)
         cur["timer"] = None
         box["entry"], box["state"] = e, "stopped"

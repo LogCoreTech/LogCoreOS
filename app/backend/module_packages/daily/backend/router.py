@@ -154,6 +154,7 @@ class BabyBody(BaseModel):
     left_oz: float | None = None
     ml: float | None = None
     left_ml: float | None = None
+    tags: list[str] | None = None
     # Client-made id so a retried save (bad Wi-Fi) can never log twice.
     entry_id: str | None = Field(default=None, pattern=r"^[a-z0-9]{6,32}$")
 
@@ -171,6 +172,7 @@ class BabyEdit(BaseModel):
     left_ml: float | None = None
     diaper: str | None = None
     note: str | None = None
+    tags: list[str] | None = None
 
 
 @router.get("/baby")
@@ -209,6 +211,7 @@ class TimerStop(BaseModel):
     ml: float | None = None
     left_ml: float | None = None
     note: str = ""
+    tags: list[str] | None = None
     timer_id: str | None = None
     stopped_at: str | None = None  # the real Stop tap (the Save tap comes later)
 

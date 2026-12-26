@@ -343,3 +343,4 @@ Any time a new file or folder is added to this repo, add it here with a one-line
 
 - `app/backend/module_packages/health/`: Apple Watch readings (ingest tokens, dedupe, raw kept, summary, read-only MCP tool); setup in `docs/HEALTH_APPLE_WATCH.md`; token card `app/frontend/src/components/character/HealthTokens.jsx`.
 - `app/backend/module_packages/daily/backend/baby_member.py`: makes the baby a no-login household member (idempotent, backs up first; run command in CHANGELOG 0.13.9). `app/frontend/src/module_packages/daily/frontend/feedUnit.js`: ml/oz display + body helpers (family unit lives on the baby profile as `feed_unit`).
+- `app/frontend/src/module_packages/daily/frontend/feedNotes.jsx`: feed note + one-tap tags (`FeedNotes`) and the history-row extras (`FeedExtras`). Auto-stop of a forgotten feed timer: `baby.settle_timer` (server, runs on every baby read/write), limit `feed_timer_limit` on the baby profile (default 45).

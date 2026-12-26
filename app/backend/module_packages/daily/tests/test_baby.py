@@ -567,12 +567,16 @@ def test_timer_bottle_finish_sheet_left_some_and_refused(users):
     assert r["attempt"] and baby.summary("Anna", NOW + timedelta(minutes=40))["feeds_today"] == 1
 
 
-def test_timer_long_running_flag_never_ends_it_and_cancel_keeps_data(users):
+def test_timer_long_running_flag_and_cancel_keeps_data(users):
+    """With the auto-stop limit raised (it is 45 min by default, see test_feed_friction) a timer is only flagged long, never ended by the clock."""
+    from module_packages.daily.backend import baby_profile
+
     anna, _ = users
+    baby_profile.update(anna, {"feed_timer_limit": 240})
     baby.feed_timer_start(anna, "R", now=NOW, timer_id="tm0006")
     assert not baby.feed_timer_get(anna, NOW + timedelta(minutes=30))["timer"]["long_running"]
     late = baby.feed_timer_get(anna, NOW + timedelta(hours=3))["timer"]
-    assert late["long_running"] and baby.list_entries("Anna")["total"] == 0  # nothing guessed or saved
+    assert late["long_running"] and baby.list_entries("Anna", now=NOW + timedelta(hours=3))["total"] == 0  # nothing guessed or saved
     baby.feed_timer_cancel(anna, timer_id="tm0006", now=NOW + timedelta(hours=3))
     from services.store import user_kv
     from services.store.scoped import FAMILY_STORE

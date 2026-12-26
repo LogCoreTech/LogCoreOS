@@ -4,6 +4,7 @@ import BabyProfile from './BabyProfile'
 import BabyForm from './BabyForm'
 import BabyHealth from './BabyHealth'
 import FeedFlow from './FeedFlow'
+import { FeedExtras } from './feedNotes'
 import { dayLabel, fmtMin, nightActive } from './babyUtil'
 import { flushQueue, pendingEntries, saveEntry, saveSleepToggle, takeDuplicate } from './babyQueue'
 
@@ -234,7 +235,7 @@ export default function BabyCard() {
                 <b>{dayLabel(e.local_time)}</b>{' '}
                 {e.kind === 'pump' && `Pump ${e.side === 'both' ? 'both' : e.side}${e.oz ? ` ${e.amount_text || `${e.oz} oz`}` : ''}`}
                 {e.kind === 'tummy' && `Tummy time ${e.minutes} min`}
-                {e.kind === 'feed' && <span className={e.attempt ? 'italic' : ''} data-testid={e.attempt ? 'attempt-row' : undefined}>{e.label || `Feed ${SIDE[e.side] || e.side}`}{e.attempt && <span className="text-charcoal-500"> (not counted as a feed)</span>}</span>}
+                {e.kind === 'feed' && <span className={e.attempt ? 'italic' : ''} data-testid={e.attempt ? 'attempt-row' : undefined}>{e.label || `Feed ${SIDE[e.side] || e.side}`}{e.attempt && <span className="text-charcoal-500"> (not counted as a feed)</span>}<FeedExtras e={e} /></span>}
                 {e.kind === 'diaper' && `Diaper ${e.diaper === 'both' ? 'wet + dirty' : e.diaper}${e.note ? ` (${e.note})` : ''}`}
                 {e.kind === 'sleep' && (e.end_at ? `Slept ${fmtMin(e.duration_minutes)}` : 'Sleeping')}
                 {e.kind === 'note' && e.note}
