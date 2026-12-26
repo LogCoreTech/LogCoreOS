@@ -651,6 +651,7 @@ def _row(r: dict, tz) -> dict:
         title = r["label"]
         value = " ".join(x for x in (r["value"], r.get("unit", "")) if x)
         extra["edit_value"] = r["value"]
+        extra["test"] = r["test"]
         detail = ("range " + r["range"]) if r.get("range") else ""
         detail = " · ".join(x for x in (detail, r.get("where", "")) if x)
     elif ty == "screen":

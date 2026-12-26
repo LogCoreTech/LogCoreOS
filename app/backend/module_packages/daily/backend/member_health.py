@@ -396,7 +396,7 @@ def set_blood_type(viewer: dict, member: str | None = None, blood_type: str = ""
         baby_profile.update(viewer, {"blood_type": bt})
     else:
         c = contacts_service.get_self_contact(owner, create_if_missing=True)
-        contacts_service.update_contact(owner, c["id"], {"blood_type": bt})
+        contacts_service.update_contact(contacts_service.POOL_HOUSEHOLD, c["id"], {"blood_type": bt}, viewer=owner)
     return {"member": owner, "blood_type": bt}
 
 

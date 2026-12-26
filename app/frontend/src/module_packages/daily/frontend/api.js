@@ -45,6 +45,26 @@ export const daily = {
     if (!res.ok) throw new Error(data.detail || 'Could not add the paper')
     return data
   },
+  memberList: ()                => get('/daily/member'),
+  memberTimeline: (m, q = '')   => get(`/daily/member/${encodeURIComponent(m)}/timeline${q ? '?' + q : ''}`),
+  memberExport: m               => get(`/daily/member/${encodeURIComponent(m)}/export`),
+  memberAdd:  (m, kind, body)   => post(`/daily/member/${encodeURIComponent(m)}/health/${kind}`, body),
+  memberEdit: (m, id, body)     => patch(`/daily/member/${encodeURIComponent(m)}/records/${encodeURIComponent(id)}`, body),
+  memberHide: (m, id)           => post(`/daily/member/${encodeURIComponent(m)}/records/${encodeURIComponent(id)}/hide`, {}),
+  memberRestore: (m, id)        => post(`/daily/member/${encodeURIComponent(m)}/records/${encodeURIComponent(id)}/restore`, {}),
+  memberShare: share_with_spouse => put('/daily/member/share', { share_with_spouse }),
+  memberBlood: m                => get(`/daily/member/${encodeURIComponent(m)}/blood-type`),
+  memberSetBlood: (m, blood_type) => put(`/daily/member/${encodeURIComponent(m)}/blood-type`, { blood_type }),
+  memberDocUrl: (m, id)         => `${BASE}/daily/member/${encodeURIComponent(m)}/documents/${encodeURIComponent(id)}`,
+  memberAddDoc: async (m, file, fields) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    Object.entries(fields).forEach(([k, v]) => { if (v) fd.append(k, v) })
+    const res = await fetch(`${BASE}/daily/member/${encodeURIComponent(m)}/documents`, { method: 'POST', credentials: 'include', body: fd })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.detail || 'Could not add the paper')
+    return data
+  },
   growth:     ()                => get('/daily/baby/growth'),
   vaccines:   ()                => get('/daily/baby/vaccines'),
   vaccineDone:(code, body)      => post(`/daily/baby/vaccines/${encodeURIComponent(code)}/done`, body),

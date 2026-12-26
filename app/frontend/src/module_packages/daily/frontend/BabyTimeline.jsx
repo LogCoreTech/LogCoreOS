@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { daily } from './api'
 import BabyExport from './BabyExport'
+import { BLOOD_PICK, DELIVERY_PICK } from './BabyProfile'
 
 // Her whole medical history on one timeline, newest first from birth. Feeds, diapers and
 // sleep are left out until their chip is on. Plain facts only: a flagged result says
@@ -22,6 +23,9 @@ const SCREENS = [['blood_spot', 'Newborn blood spot'], ['hearing', 'Hearing'], [
 const PROCS = [['vitamin_k', 'Vitamin K'], ['eye_ointment', 'Eye ointment'], ['hepb_birth', 'Hep B birth dose'], ['oxygen', 'Oxygen'], ['phototherapy_start', 'Phototherapy start'], ['phototherapy_stop', 'Phototherapy stop'], ['nicu_in', 'NICU in'], ['nicu_out', 'NICU out'], ['other', 'Other']]
 const EVENTS = [['first_pee', 'First pee'], ['first_meconium', 'First meconium'], ['cord_fell_off', 'Cord fell off'], ['discharge', 'Left the hospital'], ['birth_cert_filed', 'Birth certificate filed'], ['ssn_filed', 'SSN card requested (note only, never the number)'], ['other', 'Other']]
 const DOCS = [['discharge_summary', 'Discharge summary'], ['lab_printout', 'Lab printout'], ['screening_result', 'Screening result'], ['birth_paper', 'Birth paper'], ['other', 'Other']]
+const BLOOD_RESULT = BLOOD_PICK.filter(([v]) => v)
+const COOMBS_RESULT = [['Positive', 'Positive'], ['Negative', 'Negative'], ['Pending', 'Pending']]
+const PICK_RESULT = { blood_type: BLOOD_RESULT, coombs: COOMBS_RESULT }  // the same sets the server enforces
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const Field = ({ label, children }) => <label className="block min-w-0 text-sm text-charcoal-500">{label}{children}</label>
 const Pick = ({ value, onChange, list }) => <select className={IN} value={value} onChange={e => onChange(e.target.value)}>{list.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -37,7 +41,7 @@ function AddSheet({ kind, onDone, onCancel }) {
     try {
       setMsg('')
       const w = when(f.at)
-      if (kind === 'lab') await daily.healthAdd('lab', { test: f.test || 'glucose', value: f.value || '', unit: f.unit || '', range: f.range || '', where: f.where || '', note: f.note || '', ...w })
+      if (kind === 'lab') await daily.healthAdd('lab', { test: f.test || 'glucose', value: PICK_RESULT[f.test] ? (f.value || PICK_RESULT[f.test][0][0]) : (f.value || ''), unit: PICK_RESULT[f.test] ? '' : (f.unit || ''), range: f.range || '', where: f.where || '', note: f.note || '', ...w })
       if (kind === 'screen') await daily.healthAdd('screen', { kind: f.kind || 'blood_spot', result: f.result || '', status: f.result || '', left: f.left || '', right: f.right || '', where: f.where || '', note: f.note || '', ...w })
       if (kind === 'procedure') await daily.healthAdd('procedure', { name: f.name || 'vitamin_k', label: f.label || '', dose: f.dose || '', note: f.note || '', ...w })
       if (kind === 'body_event') await daily.healthAdd('body-event', { kind: f.kind || 'first_pee', label: f.label || '', note: f.note || '', ...w })
@@ -54,13 +58,17 @@ function AddSheet({ kind, onDone, onCancel }) {
     <div className={BOX} data-testid={`add-${kind}`}>
       <div className="font-bold">{ADDS.find(a => a[0] === kind)[1]}</div>
       {kind === 'lab' && (<>
-        <Field label="Test"><Pick value={f.test || 'glucose'} onChange={v => set('test', v)} list={LABS} /></Field>
+        <Field label="Test"><Pick value={f.test || 'glucose'} onChange={v => setF({ ...f, test: v, value: '', unit: '', range: '' })} list={LABS} /></Field>
         {f.test === 'other' && <input className={IN} placeholder="Test name" onChange={e => set('test', e.target.value || 'other')} />}
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Result"><input className={IN} placeholder="88 or negative" value={f.value || ''} onChange={e => set('value', e.target.value)} /></Field>
-          <Field label="Unit"><input className={IN} placeholder="mg/dL" value={f.unit || ''} onChange={e => set('unit', e.target.value)} /></Field>
-        </div>
-        <Field label="Range printed on the result (optional)"><input className={IN} placeholder="e.g. 45-99" value={f.range || ''} onChange={e => set('range', e.target.value)} /></Field>
+        {PICK_RESULT[f.test]
+          ? <Field label="Result"><Pick value={f.value || PICK_RESULT[f.test][0][0]} onChange={v => set('value', v)} list={PICK_RESULT[f.test]} /></Field>
+          : (<>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Result"><input className={IN} placeholder="88 or negative" value={f.value || ''} onChange={e => set('value', e.target.value)} /></Field>
+              <Field label="Unit"><input className={IN} placeholder="mg/dL" value={f.unit || ''} onChange={e => set('unit', e.target.value)} /></Field>
+            </div>
+            <Field label="Range printed on the result (optional)"><input className={IN} placeholder="e.g. 45-99" value={f.range || ''} onChange={e => set('range', e.target.value)} /></Field>
+          </>)}
         <Field label="Where / who"><input className={IN} value={f.where || ''} onChange={e => set('where', e.target.value)} /></Field>
       </>)}
       {kind === 'screen' && (<>
@@ -107,7 +115,11 @@ function BirthForm({ onDone, onCancel }) {
     daily.birth().then(s => {
       const r = s.record, p = s.prefill
       setSt(s)
-      setF(r ? { ...r, at: localInput(r.at) } : { at: p.at, weight_oz: p.weight_oz, weight_g: p.weight_g })
+      const o = r ? { ...r, at: localInput(r.at) } : { at: p.at, weight_oz: p.weight_oz, weight_g: p.weight_g }
+      const tot = o.weight_oz != null ? Number(o.weight_oz) : (o.weight_g ? o.weight_g / 28.3495 : null)  // stored as before; shown as lb + oz
+      if (tot) { o.wl = Math.floor(Math.round(tot * 10) / 10 / 16); o.wo = Math.round((tot - o.wl * 16) * 10) / 10 }
+      if (o.delivery_type && !DELIVERY_PICK.some(d => d[0] === o.delivery_type)) o.delivery_type = ''  // an old typed value: pick again
+      setF(o)
     }).catch(e => setMsg(e.message))
   }, [])
   const set = (k, v) => setF(o => ({ ...o, [k]: v }))
@@ -116,8 +128,10 @@ function BirthForm({ onDone, onCancel }) {
   const save = async () => {
     try {
       const b = { at: f.at }
-      ;['gestational_weeks', 'gestational_days', 'apgar_1', 'apgar_5', 'weight_g', 'length_in', 'head_in'].forEach(k => { if (f[k] !== '' && f[k] != null) b[k] = Number(f[k]) })
-      ;['delivery_type', 'hospital', 'doctor', 'note'].forEach(k => { if (f[k] != null) b[k] = f[k] })
+      ;['gestational_weeks', 'gestational_days', 'apgar_1', 'apgar_5', 'length_in', 'head_in'].forEach(k => { if (f[k] !== '' && f[k] != null) b[k] = Number(f[k]) })
+      if ((f.wl !== '' && f.wl != null) || (f.wo !== '' && f.wo != null)) b.weight_oz = Number(f.wl || 0) * 16 + Number(f.wo || 0)  // lb + oz in, ounces out
+      ;['hospital', 'doctor', 'note'].forEach(k => { if (f[k] != null) b[k] = f[k] })
+      if (f.delivery_type != null) b.delivery_type = f.delivery_type
       await daily.saveBirth(b)
       onDone()
     } catch (e) { setMsg(e.message || 'Could not save') }
@@ -130,13 +144,14 @@ function BirthForm({ onDone, onCancel }) {
       <div className="grid grid-cols-2 gap-2">
         <Field label="Weeks">{num('gestational_weeks')}</Field><Field label="Days">{num('gestational_days')}</Field>
         <Field label="APGAR 1 min">{num('apgar_1')}</Field><Field label="APGAR 5 min">{num('apgar_5')}</Field>
-        <Field label="Weight (g)">{num('weight_g')}</Field><Field label="Length (in)">{num('length_in')}</Field>
-        <Field label="Head (in)">{num('head_in')}</Field><Field label="Delivery">{txt('delivery_type')}</Field>
+        <Field label="Weight (lb)">{num('wl')}</Field><Field label="Weight (oz)">{num('wo')}</Field>
+        <Field label="Length (in)">{num('length_in')}</Field><Field label="Head (in)">{num('head_in')}</Field>
       </div>
+      <Field label="Delivery"><select className={IN} data-testid="pick-delivery" value={f.delivery_type || ''} onChange={e => set('delivery_type', e.target.value)}>{DELIVERY_PICK.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
       <Field label="Hospital">{txt('hospital')}</Field>
       <Field label="Doctor">{txt('doctor')}</Field>
       <Field label="Note">{txt('note')}</Field>
-      {f.weight_g ? <p className="text-xs text-charcoal-500">{Math.floor(f.weight_g / 28.3495 / 16)} lb {Math.round((f.weight_g / 28.3495) % 16)} oz</p> : null}
+      {(f.wl !== '' && f.wl != null) || (f.wo !== '' && f.wo != null) ? <p className="text-xs text-charcoal-500">= {Math.round((Number(f.wl || 0) * 16 + Number(f.wo || 0)) * 28.3495)} g</p> : null}
       {msg && <p className="text-sm text-red-500">{msg}</p>}
       <div className="grid grid-cols-2 gap-2"><button type="button" className={GHOST} onClick={onCancel}>Cancel</button><button type="button" className={BTN} onClick={save}>Save</button></div>
     </div>
@@ -166,7 +181,9 @@ function RowSheet({ row, onDone, onCancel }) {
       {(row.attachments || []).map(a => <a key={a.id} className="block text-sm underline" href={daily.docUrl(a.id)} target="_blank" rel="noreferrer">📎 {a.title}</a>)}
       {row.kind === 'document' && <a className="block text-sm underline" href={daily.docUrl(row.id)} target="_blank" rel="noreferrer">Open the paper</a>}
       {row.editable && (<>
-        {row.kind === 'lab' && <Field label="Result"><input className={IN} value={value} onChange={e => setValue(e.target.value)} /></Field>}
+        {row.kind === 'lab' && (PICK_RESULT[row.test]
+          ? <Field label="Result"><Pick value={value || PICK_RESULT[row.test][0][0]} onChange={setValue} list={PICK_RESULT[row.test]} /></Field>
+          : <Field label="Result"><input className={IN} value={value} onChange={e => setValue(e.target.value)} /></Field>)}
         <Field label="Note"><input className={IN} value={note} placeholder="Replaces the note" onChange={e => setNote(e.target.value)} /></Field>
         {canTime && <Field label="Fix the time"><input type="datetime-local" className={IN} value={at} onChange={e => setAt(e.target.value)} /></Field>}
         <button type="button" className={BTN} onClick={save}>Save changes</button>
