@@ -1,5 +1,8 @@
+import { lazy, Suspense, useState } from 'react'
 import GrowthChart from './GrowthChart'
 import { useContactPhotoUrl } from '../../module_packages/contacts/frontend/ContactAvatar'
+
+const MemberHistory = lazy(() => import('../../module_packages/daily/frontend/MemberHistory'))
 
 // The Character Panel, "mix" look (owner pick, 2026-12-25): a gradient hero and
 // 2x2 rings on top, bar/stat cards below. Sections come from /character/me and
@@ -176,12 +179,32 @@ function BabyBody({ b }) {
   )
 }
 
+// Overview | History tabs for a grown-up's page (the baby's history lives on the Today screen).
+function Tabs({ tab, setTab }) {
+  return (
+    <div className="grid grid-cols-2 gap-1.5 mb-3" role="tablist" aria-label="Page section">
+      {[['overview', 'Overview'], ['history', 'History']].map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`tab-${k}`} onClick={() => setTab(k)}
+          className={`min-h-[44px] rounded-xl font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
 export default function CharacterPanel({ p, onDetails }) {
+  const [tab, setTab] = useState('overview')
+  const adult = p.mode !== 'baby'
   return (
     <div data-testid="character-panel" data-mode={p.mode} className="max-w-2xl mx-auto w-full">
       <Hero p={p} />
+      {adult && <Tabs tab={tab} setTab={setTab} />}
+      {adult && tab === 'history' && (
+        <Suspense fallback={<p className="text-charcoal-500">Loading…</p>}>
+          <MemberHistory member="me" name={p.name || 'My'} />
+        </Suspense>
+      )}
       {p.mode === 'baby' && p.baby && <BabyBody b={p.baby} />}
-      {p.mode !== 'baby' && (
+      {adult && tab === 'overview' && (
         <>
           <Rings rings={p.rings} />
           {p.habits?.length > 0 && <Habits habits={p.habits} />}

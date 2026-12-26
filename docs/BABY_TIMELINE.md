@@ -19,3 +19,6 @@ Heart rate, oxygen, breathing, temperature and activity are continuous metrics (
 
 ## Demo data (for screenshots)
 `app/backend/module_packages/daily/tests/baby_demo_seed.py` has `seed(user)`: ~16 mixed rows (birth record, vitamin K, eye ointment, Hep B, glucose 88 mg/dL at 9:30 PM, a flagged glucose with a printed range, bilirubin, first pee and meconium, hearing, heart screen, blood spot sent, an allergy, a temperature, a weight, a feed, a diaper, a paper). It is for a throwaway test brain only: never call it on the family's real data. `test_demo_seed_makes_a_mixed_timeline` runs it.
+
+## Everyone's history (0.13.7)
+`member_health.py` makes the same idea per member. The baby's store is untouched; a grown-up's records are `member_health_v1` in their own store, private by default, with a per-person `share_with_spouse` switch (read-only for the other parent; default = `DEFAULT_SHARE_WITH_SPOUSE`). Blood type is the person's Contacts field, not a record. Fixed choices go through `baby_medical.pick()` on add AND edit. Tests: `daily/tests/test_member_health.py`.

@@ -8,6 +8,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.7] — 2026-12-25
+
+### Added
+
+- **Health history for every grown-up (build loop round 4).** Anthony, Jaylin and any member get the same kind of timeline the baby has, on their own page (Character Panel > History tab) with Print / export for their doctor. Adult records: blood pressure + pulse (one-off readings, not wearable data), labs (A1C, lipids, CBC, CMP, thyroid, vitamin D, iron, PSA, other), conditions, surgeries, medicines (start/stop, why), allergies, adult vaccines, visits, family history, papers, and postpartum items (6-week checkup, BP checks, mood screening score as a plain number with the clinic's own words, bleeding and stitches notes, feeding/pump notes that can link to the baby's feed log). No diagnosis text anywhere; the postpartum screen shows only "If something feels wrong, call her doctor." until a sourced warning-signs page exists in the library.
+- **Where it lives.** The baby's records stay exactly where they were (`baby_health_v1`, both parents read and write). A grown-up's records are one list in their own store (`member_health_v1`). No migration, nothing moved or rewritten.
+- **Privacy as a setting.** A grown-up's record is private to them by default; each person has a "Share with spouse" switch that lets the other parent READ it (never write it). Only the owner flips their own switch. No admin override. Refused the same way on the screen, the API (403) and the MCP tools. The default is one value, `member_health.DEFAULT_SHARE_WITH_SPOUSE`.
+- **Blood type** for a grown-up is the profile's own field in Contacts (one copy), picked on the History tab.
+- API: `/daily/member`, `/daily/member/share`, `/daily/member/{name|me|baby}/timeline|export|blood-type|health/{kind}|records/{id}|documents`. MCP: `get_member_timeline`, `log_member_health`, `edit_member_health_record`, `hide_member_health_record`, `get_member_blood_type`, `set_member_blood_type`, `set_health_sharing` (each takes a member by name and a past `at`). The baby tools are unchanged.
+
+### Changed
+
+- **Fixed choices are pickers and the server refuses anything else** (owner, 10:00 PM): blood type (profile and lab result; "Unknown" shows as "Not known yet"), Coombs (Positive / Negative / Pending), delivery (Vaginal, Vaginal (induced), Assisted (vacuum/forceps), C-section (planned), C-section (unplanned), Other), temperature method, baby sex, and every new adult picker. Add and edit share one check (`baby_medical.pick`), and the MCP tools carry the same enums. An old typed delivery value reads as before but must be picked again to save.
+- Birth record weight is entered as lb + oz (stored as before: ounces and grams).
+
 ## [0.13.6] — 2026-12-25
 
 ### Added
