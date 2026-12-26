@@ -6,7 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## Unreleased (branch hidden-purge-30d)
+## 0.13.10 (release, branches hidden-purge-30d + medicine plans)
+
+- **Baby medicine dose plans (owner, 2026-12-26: vitamin K / Natal K schedule).** A plan is a name plus dated doses (`baby_meds.py`, own key `baby_med_plans_v1`). A job every 15 minutes pushes each due dose once to every non-guest parent from the plan hour (default 9:00) until 9 PM. Logging the medicine (`log_medicine`, same name, within 3 days) ticks the nearest planned dose; hiding that entry frees the dose, restoring ticks it again. The Baby card shows a "next:" line (orange when due, red when missed) and Health > Health has a Medicine schedule box with done / due / missed / later per dose. Routes `/api/v1/daily/baby/medicine-plans` (+ hide, restore), MCP tools `add_baby_medicine_plan`, `get_baby_medicine_plan`, `hide_baby_medicine_plan`. Loader data `daily/data/natal_k_plan.json`. 9 new tests.
+
+## Hidden entries purge (merged from branch hidden-purge-30d)
 
 - **Hidden entries are deleted after 30 days (owner, 2026-12-26: "hidden ones are on purpose... have it delete after 30 days").** Hiding a baby log entry, a baby or personal health record or a sleep row now stamps `hidden_at`; a daily job (02:30) deletes rows hidden over 30 days ago (a purged milestone's photos go too). Restoring clears the clock. Rows hidden before this change start their 30 days the first night the job runs. Every Hide button and the MCP hide tools say so.
 - **An unset feed unit now means ml, not oz.** A 7 ml bottle was saved as 6.75 oz because the amount box opened in oz. Families that already picked oz keep it.

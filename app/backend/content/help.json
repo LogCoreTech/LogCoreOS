@@ -158,7 +158,7 @@
     },
     {
       "q": "What does the baby health log keep, and who can see it?",
-      "a": "On the Today Baby card, open Health: temperature (100.4 F or higher under 3 months means call the doctor now, even before a birth date is set), weight and length with WHO growth percentiles (set boy or girl in the baby profile), jaundice and symptoms, medicine and vitamin D with the next time due, appointments with questions to ask, the CDC vaccine schedule counted from the birth date, and milestones with photos. Photos stay on your own box. Nothing is deleted (Hide and Restore); guests can't see any of it."
+      "a": "On the Today Baby card, open Health: temperature (100.4 F or higher under 3 months means call the doctor now, even before a birth date is set), weight and length with WHO growth percentiles (set boy or girl in the baby profile), jaundice and symptoms, medicine and vitamin D with the next time due, a medicine schedule (planned doses that remind you and tick themselves when you log the medicine), appointments with questions to ask, the CDC vaccine schedule counted from the birth date, and milestones with photos. Photos stay on your own box. A hidden entry can be restored for 30 days, then it is deleted for good; guests can't see any of it."
     },
     {
       "q": "How do I get the AI to actually do things for me?",
@@ -214,6 +214,18 @@
     "note": "Found a bug, want a feature, or have a complaint? Email us and we'll take a look. For bug reports, include what you did, what you expected, and what happened (a screenshot helps a lot)."
   },
   "whats_new": [
+    {
+      "version": "0.13.10",
+      "date": "2026-12-26",
+      "highlights": [
+        "Baby medicine schedule: a planned list of doses (for example Natal K drops on set days) with a reminder to both parents when one is due. Logging the medicine ticks the dose; the Baby card and the Health screen show the next one, and a missed dose turns red.",
+        "Hidden entries are now deleted 30 days after you hide them (baby log, baby and grown-up health records, sleep rows). Restore any time inside the 30 days.",
+        "A bottle now starts in ml unless your family picked oz, so 7 ml is saved as 7 ml.",
+        "Night feeds: a forgotten feed timer stops itself after 45 minutes, and amounts go in 1 ml steps with quick chips and one-tap tags.",
+        "Elora has her own household account (no password, can't sign in), and Anthony and Jaylin's health history shows who added each entry.",
+        "Your AI can add, read and hide medicine plans."
+      ]
+    },
     {
       "version": "0.13.6",
       "date": "2026-12-25",
