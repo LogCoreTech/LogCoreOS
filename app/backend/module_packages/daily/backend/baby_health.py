@@ -334,6 +334,11 @@ def set_hidden(user, record_id, hidden=True) -> dict:
     user_kv.update(FAMILY_STORE, KEY, mutate, {"records": []})
     if "r" not in box:
         raise ValueError("No such record")
+    if box["r"]["type"] == "medicine":  # a hidden dose frees its planned dose; a restored one ticks again
+        if hidden:
+            baby_meds.untick(record_id)
+        else:
+            baby_meds.tick(user["name"], box["r"])
     return box["r"]
 
 
