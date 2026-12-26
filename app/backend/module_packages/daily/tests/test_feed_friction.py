@@ -80,6 +80,16 @@ def test_finish_sheet_answers_land_on_an_entry_that_stopped_itself(anna):
     assert baby.list_entries("Anna", now=mins(47))["total"] == 1  # never a second entry
 
 
+def test_note_and_tags_alone_land_on_an_entry_that_stopped_itself(anna):
+    t = baby.feed_timer_start(anna, "bottle", now=NOW)["timer"]
+    baby.feed_timer_get(anna, now=mins(46))
+    out = baby.feed_timer_stop(anna, note="sleepy", tags=["sleepy"], timer_id=t["id"], now=mins(47))  # no outcome picked
+    assert out["state"] == "already_stopped"
+    e = baby.list_entries("Anna", now=mins(47))["entries"][0]
+    assert e["note"] == "sleepy" and e["tags"] == ["sleepy"] and e["auto_stopped"] and not e.get("outcome")
+    assert baby.list_entries("Anna", now=mins(47))["total"] == 1
+
+
 def test_normal_stop_is_unchanged_and_not_marked(anna):
     t = baby.feed_timer_start(anna, "L", now=NOW)["timer"]
     e = baby.feed_timer_stop(anna, outcome="well", timer_id=t["id"], now=mins(12))["entry"]

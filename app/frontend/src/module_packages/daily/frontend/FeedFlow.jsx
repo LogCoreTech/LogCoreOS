@@ -136,6 +136,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const [eMin, setEMin] = useState(10)
   const tm = s.feed_timer
   const limit = tm?.limit_minutes || 45
+  const cancelling = useRef(false) // this phone threw the feed away: nothing was saved, so no 'stopped by itself'
   const lastTm = useRef(null) // the timer this phone last saw running (its id, if it stops by itself)
   const [autoMsg, setAutoMsg] = useState('')
   const set = p => setF(x => ({ ...x, ...p }))
@@ -151,11 +152,17 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
     const lt = lastTm.current
     if (!lt) return
     lastTm.current = null
-    const auto = Date.now() + skew - lt.started >= lt.limit * 60000 - 20000
+    const auto = !cancelling.current && Date.now() + skew - lt.started >= lt.limit * 60000 - 20000
+    cancelling.current = false
     if (auto) setAutoMsg(`The feed stopped by itself after ${lt.limit} min and was saved. Fix the end time in Recent entries if it ended sooner.`)
     if (sheet === 'finish') {
       setSheet(null)
-      if (auto && f.outcome && !busy) run(async () => { await daily.timerStop({ timer_id: lt.id, ...body(f, lt.breast, lt.bottle, unit) }); await onSaved('saved') })
+      // with no outcome picked yet, the typed note and tags still go onto the auto-stopped entry (server _fill_auto)
+      const hasText = (f.note || '').trim() || (f.tags || []).length
+      if (auto && !busy && (f.outcome || hasText)) {
+        const b = f.outcome ? body(f, lt.breast, lt.bottle, unit) : { note: (f.note || '').trim(), tags: f.tags || [] }
+        run(async () => { await daily.timerStop({ timer_id: lt.id, ...b }); await onSaved('saved') })
+      }
     }
   }, [tm]) // eslint-disable-line react-hooks/exhaustive-deps
   // the limit passed on this phone: ask the server now (it closes the feed) instead of waiting for the next refresh
@@ -171,7 +178,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   }
   const start = () => run(async () => { setAutoMsg(''); await daily.timerStart({ timer_id: newEntryId() }); await load() })
   const switchTo = type => run(async () => { await daily.timerSwitch({ type, timer_id: tm.id }); await load() })
-  const cancel = () => run(async () => { await daily.timerCancel({ timer_id: tm.id }); setCancelAsk(false); await load() })
+  const cancel = () => run(async () => { cancelling.current = true; try { await daily.timerCancel({ timer_id: tm.id }) } catch (e) { cancelling.current = false; throw e } setCancelAsk(false); await load() })
 
   // the finish sheet mirrors the server: a last side held under 20 s (with one before it) was a mis-tap
   const segsAll = tm ? tm.segments : []
@@ -195,7 +202,8 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
     live[sg.type] = (live[sg.type] || 0) + Math.max(0, b - a)
   })
   const longMin = Math.floor(elapsed / 60000)
-  const still = tm && longMin >= 60 && (keepGoing === 0 || longMin >= keepGoing + 60) && !sheet
+  const askAt = Math.max(10, limit - 10) // 'Still feeding?' shows 10 min before the auto-stop (never before minute 10)
+  const still = tm && longMin >= askAt && (keepGoing === 0 || longMin >= keepGoing + 10) && !sheet
 
   const startEarlier = () => { setF(blank()); setAgo(10); setESide(s.last_feed?.next_side || 'L'); setEMin(10); setSheet('earlier') }
   const saveEarlier = () => run(async () => {
@@ -230,7 +238,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
         </div>
         <Fields breast={breast} bottle={bottle} f={f} set={set} unit={unit} cls={cls} />
         <div className="flex justify-end">{unitToggle}</div>
-        <div className="grid grid-cols-3 gap-2 mt-2">
+        <div className="grid grid-cols-3 gap-2 mt-2 sticky bottom-0 z-10 -mx-3 px-3 pt-2 pb-2 rounded-b-xl bg-white dark:bg-charcoal-900" data-testid="finish-actions">
           <button type="button" onClick={() => setSheet(null)} className={`${BT} ${sec} text-sm`}>Back</button>
           <button type="button" data-testid="finish-save" disabled={busy || !ready(f, breast, bottle)} onClick={stop} className={`${BT} col-span-2 ${pri}`}>Save</button>
         </div>

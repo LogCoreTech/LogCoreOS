@@ -99,7 +99,12 @@ function Devices({ member, v, reload, setMsg }) {
   const [open, setOpen] = useState(false)
   const [f, setF] = useState({ name: '', role: 'night' })
   const [made, setMade] = useState(null)
-  const make = async () => { try { setMsg(''); setMade(await daily.sleepDeviceNew(member, f)); await reload() } catch (e) { setMsg(e.message || 'Could not make a token') } }
+  const [making, setMaking] = useState(false)
+  const make = async () => {
+    if (making) return
+    setMaking(true)
+    try { setMsg(''); setMade(await daily.sleepDeviceNew(member, f)); await reload() } catch (e) { setMsg(e.message || 'Could not make a token') } finally { setMaking(false) }
+  }
   const revoke = id => async () => { try { await daily.sleepDeviceRevoke(member, id); await reload() } catch (e) { setMsg(e.message) } }
   const ROLE = { night: 'night monitor', day: 'day monitor', both: 'day + night' }
   return (
@@ -122,7 +127,7 @@ function Devices({ member, v, reload, setMsg }) {
             <select className={IN} value={f.role} onChange={e => setF({ ...f, role: e.target.value })}>
               <option value="night">Night</option><option value="day">Day</option><option value="both">Day and night</option>
             </select></label>
-          <button type="button" className={BTN} onClick={make}>Make its token</button>
+          <button type="button" className={`${BTN} disabled:opacity-50`} data-testid="make-token" disabled={making} onClick={make}>{making ? 'Making…' : 'Make its token'}</button>
         </div>
       )}
       {made && (
