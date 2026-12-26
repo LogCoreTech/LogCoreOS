@@ -16,7 +16,9 @@ export async function saveEntry(body) {
   const item = { ...body, entry_id: body.entry_id || newEntryId() }
   if (!item.at) item.at = new Date().toISOString() // the time of the tap, not of the retry
   try {
-    await daily.babyAdd(item)
+    const r = await daily.babyAdd(item)
+    // the other parent logged the same thing a moment ago: kept, but the card offers Undo
+    dup = r && r.possible_duplicate ? { ...r.possible_duplicate, mine: r.id } : null
     return 'saved'
   } catch (e) {
     if (!isRetryable(e)) throw e
@@ -24,6 +26,10 @@ export async function saveEntry(body) {
     return 'queued'
   }
 }
+
+let dup = null
+// The likely-duplicate note from the last save, handed over once.
+export function takeDuplicate() { const d = dup; dup = null; return d }
 
 // The Sleep / Wake button, saved the same way: the tap time and an id travel
 // with it, so sending it later (or twice) still gives one correct toggle.

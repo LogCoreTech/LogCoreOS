@@ -8,6 +8,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.4] — 2026-12-25
+
+### Added
+
+- **Newborn block on the Baby card (build loop round 1).** For the first 14 days: day of life, the last 24 hours (not since midnight) of wet, dirty and feeds against what is usual that day (wet 1,2,3,4,5 then 6+; stools 1,2,3 then 3+; feeds 8+), visit nudges (pediatrician day 3-5, birth weight by 10-14 days) and a "not medical advice" line. `GET /daily/baby` has a new `newborn` object.
+- **Two-parent safety.** The card refreshes every 15 s and on focus. A feed, diaper or pump identical to one the other parent logged within 2 minutes is returned with `possible_duplicate` (kept, never dropped); the card says so and offers Hide mine.
+
+### Fixed
+
+- The "waiting to send" line printed a literal `${acc}` class, so it had no colour.
+
 ## [0.13.3] — 2026-12-25
 
 ### Added

@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.4",
+      "date": "2026-12-25",
+      "highlights": [
+        "New baby, first two weeks: the Baby card shows the day of life and the last 24 hours of wet diapers, dirty diapers and feeds next to what is usual for that day, with the visit reminders. A general guide, not medical advice.",
+        "Two phones, one log: the card now looks again every 15 seconds and when you open the app, and if the other parent logged the same thing a moment ago it tells you and offers Hide mine. Nothing is dropped.",
+        "Fixed: the colour of the waiting-to-send line."
+      ]
+    },
+    {
       "version": "0.13.3",
       "date": "2026-12-25",
       "highlights": [

@@ -133,3 +133,18 @@ console.log(JSON.stringify([a, b, nightActive('on'), nightActive('off'), csv]))
 """
     out = subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [True, False, True, False, "on,age_days,weight_kg,weight_kg_pct,length_cm,length_cm_pct,head_cm,head_cm_pct\n2026-12-25,0,3.4,50,,,,\n"]
+
+
+def test_round1_two_phones_refresh_fast_and_offer_hide_mine():
+    src = card()
+    assert "setInterval(load, 15000)" in src and "visibilitychange" in src  # the other parent's tap shows up quickly
+    assert "takeDuplicate" in src and 'data-testid="baby-twin"' in src and "Hide mine" in src
+    q = (D / "babyQueue.js").read_text()
+    assert "possible_duplicate" in q and "export function takeDuplicate" in q
+
+
+def test_round1_newborn_block_shows_day_of_life_and_24h_counts():
+    src = card()
+    assert 'data-testid="newborn-block"' in src and "Day {s.newborn.day} of life" in src
+    assert "s.newborn.note" in src  # the "not medical advice" line is always shown with it
+    assert "'${acc}'" not in src  # the waiting-to-send colour bug

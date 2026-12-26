@@ -86,6 +86,27 @@ def _can_write(user: dict) -> None:
 # -- writing ---------------------------------------------------------------------
 
 
+DUP_SECONDS = 120  # the other parent's identical tap this close is almost surely the same event
+DUP_KINDS = ("feed", "diaper", "pump")
+
+
+def _likely_duplicate(rows: list[dict], e: dict) -> dict | None:
+    """An identical feed/diaper/pump logged by someone ELSE within two minutes (two phones, or an
+    app tap plus a Shortcut). Returns who and how long before, else None. Nothing is dropped."""
+    if e["kind"] not in DUP_KINDS:
+        return None
+    when = datetime.fromisoformat(e["at"])
+    for x in reversed(rows):
+        if x.get("hidden") or x["kind"] != e["kind"] or x.get("by") == e["by"]:
+            continue
+        if x.get("side") != e.get("side") or x.get("diaper") != e.get("diaper"):
+            continue
+        gap = abs((when - datetime.fromisoformat(x["at"])).total_seconds())
+        if gap <= DUP_SECONDS:
+            return {"id": x["id"], "by": x["by"], "seconds": round(gap)}
+    return None
+
+
 def add_entry(
     user: dict,
     kind: str,
@@ -168,6 +189,9 @@ def add_entry(
         cur = cur or {"entries": []}
         if entry_id and any(x["id"] == entry_id for x in cur["entries"]):
             return cur  # idempotent (the importer)
+        dup = _likely_duplicate(cur["entries"], e)
+        if dup:
+            e["possible_duplicate"] = dup  # kept, never dropped: the app offers Undo
         cur["entries"].append(e)
         return cur
 
@@ -354,6 +378,70 @@ def _baby_age_days(local_today) -> int | None:
         return None
 
 
+# What pediatric guidance (AAP/HealthyChildren as repeated by practices and apps) calls usual per 24 hours
+# in the first days. A guide for a worried parent, never a diagnosis.
+NEWBORN_DAYS = 14
+EXPECT_WET = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5}  # day 6 on: 6 or more
+EXPECT_STOOL = {1: 1, 2: 2, 3: 3}  # day 4 on: 3 or more
+EXPECT_FEEDS = 8  # 8-12 in 24 hours
+
+
+def _birth_moment(prof: dict, tz: ZoneInfo) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(prof["birth_date"]).date()
+    except Exception:
+        return None
+    t = None
+    try:
+        t = _parse_clock(prof.get("birth_time") or "")
+    except Exception:
+        t = None
+    return datetime.combine(d, t or time(0, 0), tzinfo=tz).astimezone(timezone.utc)
+
+
+def newborn_block(rows: list[dict], t: datetime, tz: ZoneInfo, prof: dict) -> dict | None:
+    """First two weeks: the baby's day of life, the last 24 hours (not since midnight, which resets at
+    3 AM) against what is usual for that day, and the visit nudges. None after day 14 or without a birth date."""
+    born = _birth_moment(prof, tz)
+    if born is None or t < born:
+        return None
+    age_h = (t - born).total_seconds() / 3600
+    day = int(age_h // 24) + 1
+    if day > NEWBORN_DAYS:
+        return None
+    since = max(born, t - timedelta(hours=24))
+    wet = dirty = feeds = 0
+    for e in rows:
+        w = datetime.fromisoformat(e["at"])
+        if not (since <= w <= t):
+            continue
+        if e["kind"] == "feed":
+            feeds += 1
+        elif e["kind"] == "diaper":
+            wet += e["diaper"] in ("wet", "both")
+            dirty += e["diaper"] in ("dirty", "both")
+    want_wet = EXPECT_WET.get(day, 6)
+    want_dirty = EXPECT_STOOL.get(day, 3)
+
+    def row(label, have, want, plus=True):
+        return {"label": label, "have": have, "want": want, "plus": plus, "ok": have >= want}
+
+    tips = []
+    if 2 <= day <= 5:
+        tips.append("The first pediatrician visit is usually on day 3 to 5: ask about jaundice and a weight check.")
+    if 4 <= day <= NEWBORN_DAYS:
+        tips.append("Most babies are back to birth weight by 10 to 14 days; the pediatrician checks it.")
+    return {
+        "day": day,
+        "hours_old": round(age_h),
+        "since": _iso(since),
+        "partial": age_h < 24,
+        "rows": [row("Wet", wet, want_wet), row("Dirty", dirty, want_dirty), row("Feeds", feeds, EXPECT_FEEDS)],
+        "tips": tips,
+        "note": "A general guide, not medical advice. Call the pediatrician if you are worried or counts stay low.",
+    }
+
+
 def summary(user: str, now: datetime | None = None) -> dict:
     t = _utc(now)
     tz = _tz(user)
@@ -469,8 +557,15 @@ def summary(user: str, now: datetime | None = None) -> dict:
             if d["diaper"] in ("dirty", "both"):
                 diaper_counts["dirty"] += 1
 
+    try:
+        from module_packages.daily.backend import baby_profile
+
+        newborn = newborn_block(rows, t, tz, baby_profile.get())
+    except Exception:
+        newborn = None
     return {
         "now": _iso(t),
+        "newborn": newborn,
         "last_feed": last_feed,
         "next_feed": next_feed,
         "last_diaper": last_diaper,

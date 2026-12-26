@@ -406,3 +406,56 @@ def test_sleep_toggle_with_id_is_safe_to_send_twice_and_keeps_the_tap_time(users
     assert stop["state"] == "stopped" and stop2["state"] == "stopped"
     e = baby.list_entries("Anna")["entries"][0]
     assert e["duration_minutes"] == 25 and e["end_at"] is not None
+
+
+def test_newborn_block_rolling_24h_and_day_of_life(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    # born 12-24 6:32 PM Chicago; NOW is 12-25 9:00 AM Chicago = 14.5 hours old
+    baby_profile.update(anna, {"birth_date": "2026-12-24", "birth_time": "6:32 PM"})
+    assert baby.summary("Anna", NOW)["newborn"]["day"] == 1
+    baby.add_entry(anna, "diaper", diaper="both", at=ago(60), now=NOW)
+    baby.add_entry(anna, "feed", side="L", at=ago(30), now=NOW)
+    nb = baby.summary("Anna", NOW)["newborn"]
+    assert nb["day"] == 1 and nb["partial"] is True and nb["hours_old"] == 14
+    rows = {r["label"]: r for r in nb["rows"]}
+    assert rows["Wet"]["have"] == 1 and rows["Wet"]["want"] == 1 and rows["Wet"]["ok"]
+    assert rows["Dirty"]["have"] == 1 and rows["Feeds"]["have"] == 1 and not rows["Feeds"]["ok"]
+    assert nb["tips"] == []
+
+
+def test_newborn_block_counts_the_last_24_hours_not_since_midnight(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    baby_profile.update(anna, {"birth_date": "2026-12-20"})  # day 6 at 9 AM local on 12-25
+    for h in (2, 5, 9, 14, 20):  # before and after local midnight (6 AM UTC)
+        baby.add_entry(anna, "diaper", diaper="wet", at=ago(h * 60), now=NOW)
+    baby.add_entry(anna, "diaper", diaper="wet", at=ago(26 * 60), now=NOW)  # outside the window
+    s = baby.summary("Anna", NOW)
+    nb = s["newborn"]
+    wet = next(r for r in nb["rows"] if r["label"] == "Wet")
+    assert nb["day"] == 6 and wet["have"] == 5 and wet["want"] == 6 and not wet["ok"]
+    assert any("weight" in t for t in nb["tips"])
+    assert s["wet_today"] == 3  # since local midnight (2 h, 5 h and 9 h ago); the 24 h block above sees 5
+
+
+def test_newborn_block_gone_after_two_weeks_or_without_birth_date(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    assert baby.summary("Anna", NOW)["newborn"] is None
+    baby_profile.update(anna, {"birth_date": "2026-11-20"})
+    assert baby.summary("Anna", NOW)["newborn"] is None
+
+
+def test_other_parents_identical_tap_is_flagged_but_kept(users):
+    anna, ben = users
+    first = baby.add_entry(anna, "diaper", diaper="wet", at=ago(1), now=NOW)
+    second = baby.add_entry(ben, "diaper", diaper="wet", at=ago(0.5), now=NOW)
+    assert second["possible_duplicate"]["by"] == "Anna" and second["possible_duplicate"]["id"] == first["id"]
+    assert len(baby.list_entries("Anna")["entries"]) == 2  # nothing dropped
+    # different detail, same parent, or a few minutes later: no flag
+    assert "possible_duplicate" not in baby.add_entry(ben, "diaper", diaper="dirty", at=ago(0.4), now=NOW)
+    assert "possible_duplicate" not in baby.add_entry(ben, "diaper", diaper="wet", at=ago(10), now=NOW)

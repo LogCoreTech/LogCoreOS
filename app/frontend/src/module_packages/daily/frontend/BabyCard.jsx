@@ -4,7 +4,7 @@ import BabyProfile from './BabyProfile'
 import BabyForm from './BabyForm'
 import BabyHealth from './BabyHealth'
 import { dayLabel, fmtMin, nightActive } from './babyUtil'
-import { flushQueue, pendingEntries, saveEntry, saveSleepToggle } from './babyQueue'
+import { flushQueue, pendingEntries, saveEntry, saveSleepToggle, takeDuplicate } from './babyQueue'
 
 // Baby card on Today: built to read at 3 AM (big text, one tap per log).
 // Shared by the whole family; every entry records who logged it.
@@ -50,6 +50,8 @@ export default function BabyCard() {
   const panelRef = useRef(null)
   const noticeT = useRef(null)
   const undoT = useRef({})
+  const [twin, setTwin] = useState(null)         // the other parent logged the same thing a moment ago
+  const twinT = useRef(null)
 
   const load = useCallback(async () => {
     try {
@@ -57,9 +59,16 @@ export default function BabyCard() {
       setS(card); setRecent(list.entries); setError('')
     } catch (e) { if (pendingEntries().length === 0) setError(e.message || 'Could not load the baby log') }
   }, [limit])
-  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [load])
+  // Both parents log from their own phones: look again every 15 s and the moment this phone wakes up.
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 15000)
+    const wake = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', wake); window.addEventListener('focus', wake)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake) }
+  }, [load])
   // when the card closes, no timer may fire on an unmounted card
-  useEffect(() => () => { clearTimeout(noticeT.current); Object.values(undoT.current).forEach(clearTimeout) }, [])
+  useEffect(() => () => { clearTimeout(noticeT.current); Object.values(undoT.current).forEach(clearTimeout); clearTimeout(twinT.current) }, [])
 
   useEffect(() => { const t = setInterval(() => setClock(new Date()), 60000); return () => clearInterval(t) }, [])
   const night = nightActive(nightMode, clock)
@@ -91,7 +100,10 @@ export default function BabyCard() {
 
   const afterSave = async r => {
     setWaiting(pendingEntries().length)
+    const d = r === 'queued' ? null : takeDuplicate()
+    setTwin(d)
     flash(r === 'queued' ? 'No connection: saved on this phone, will send when it is back' : 'Saved ✓')
+    if (d) { clearTimeout(twinT.current); twinT.current = setTimeout(() => setTwin(null), 15000) }
     if (r !== 'queued') await load()
   }
   const toggleSleep = async () => {
@@ -114,6 +126,12 @@ export default function BabyCard() {
   const undoHide = async id => {
     setUndo(u => u.filter(x => x !== id)); clearTimeout(undoT.current[id])
     try { await daily.babyRestore(id); await load() } catch (e) { setError(e.message || 'Could not undo') }
+  }
+
+  const undoTwin = async () => {
+    const d = twin; if (!d) return
+    setTwin(null)
+    try { await daily.babyHide(d.mine); await load(); flash('Mine hidden ✓') } catch (e) { setError(e.message || 'Could not undo') }
   }
 
   const startTimer = side => {
@@ -170,11 +188,30 @@ export default function BabyCard() {
         </p>
       )}
 
-      <p className="mt-2 text-sm" data-testid="baby-counts">
-        Wet <b>{s.wet_today}</b> · Dirty <b>{s.dirty_today}</b> · Feeds <b>{s.feeds_today}</b>
+      {(!s.newborn || s.pumps_today > 0 || s.tummy_today_minutes > 0) && <p className="mt-2 text-sm" data-testid="baby-counts">
+        {!s.newborn && <>Wet <b>{s.wet_today}</b> · Dirty <b>{s.dirty_today}</b> · Feeds <b>{s.feeds_today}</b></>}
         {s.pumps_today > 0 && <> · Pumped <b>{s.pumped_oz_today} oz</b></>}
         {s.tummy_today_minutes > 0 && <> · Tummy <b>{s.tummy_today_minutes} min</b></>}
-      </p>
+      </p>}
+
+      {s.newborn && (
+        <div data-testid="newborn-block" className={`mt-2 rounded-xl px-3 py-2 text-sm ${night ? 'bg-neutral-900' : 'bg-charcoal-100 dark:bg-charcoal-800'}`}>
+          <div className="flex items-baseline justify-between">
+            <b>Day {s.newborn.day} of life</b>
+            <span className="text-xs text-charcoal-500">{s.newborn.partial ? `${s.newborn.hours_old} h old` : 'last 24 h'}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 mt-1 text-center">
+            {s.newborn.rows.map(r => (
+              <div key={r.label} data-testid={`newborn-${r.label.toLowerCase()}`}>
+                <div className={`text-lg font-bold tabular-nums ${r.ok ? '' : acc}`}>{r.have}<span className="block text-xs font-semibold text-charcoal-500">usual {r.want}+</span></div>
+                <div className="text-[11px] tracking-widest uppercase text-charcoal-500">{r.label}{r.ok ? ' ✓' : ''}</div>
+              </div>
+            ))}
+          </div>
+          {s.newborn.tips.map(t => <p key={t} className="mt-1 text-xs text-charcoal-500">{t}</p>)}
+          <p className="mt-1 text-[11px] text-charcoal-500">{s.newborn.note}</p>
+        </div>
+      )}
 
       {timer ? (
         <div data-testid="feed-timer" className="mt-3 rounded-xl border-2 border-orange-500 p-3 text-center">
@@ -209,9 +246,15 @@ export default function BabyCard() {
         <button type="button" disabled={busy} onClick={add({ kind: 'tummy', minutes: 5 })} className={`${BT} ${sec} text-sm`}>Tummy 5 min</button>
       </div>
       {(notice || waiting > 0) && (
-        <p role="status" data-testid="baby-notice" className={`mt-2 text-sm font-semibold ${waiting > 0 ? '${acc}' : 'text-green-600'}`}>
+        <p role="status" data-testid="baby-notice" className={`mt-2 text-sm font-semibold ${waiting > 0 ? acc : 'text-green-600'}`}>
           {notice}{waiting > 0 && !notice.includes('phone') && ` ${waiting} waiting to send (kept on this phone)`}
         </p>
+      )}
+      {twin && (
+        <div role="status" data-testid="baby-twin" className={`mt-2 flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm ${night ? 'bg-neutral-900' : 'bg-amber-100 dark:bg-amber-950'}`}>
+          <span>{twin.by} logged the same {twin.seconds < 5 ? 'just now' : `${twin.seconds} s ago`}. Both are kept.</span>
+          <button type="button" onClick={undoTwin} className="min-h-[44px] px-3 font-bold underline">Hide mine</button>
+        </div>
       )}
       <div className="grid grid-cols-2 gap-2 mt-2">
         <button type="button" onClick={() => { setEditing(null); setPanel(panel === 'form' ? '' : 'form') }} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] py-2.5 text-sm font-semibold">Log with details</button>
