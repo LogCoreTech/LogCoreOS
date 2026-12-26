@@ -411,10 +411,11 @@ def _edit(anna, rid, **kw):
 
 def test_lab_edit_note_or_time_keeps_flag_and_value(anna):
     r = baby_medical.log_lab(anna, "blood type", "A positive", where="Mercy", now=NOW)
+    assert r["value"] == "A+"  # the picker set: "A positive" is stored as A+
     t = baby_medical.timeline("Anna")["rows"][0]
-    assert t["edit_value"] == "A positive"  # the sheet prefills the whole value
+    assert t["edit_value"] == "A+"  # the sheet prefills the whole value
     e = _edit(anna, r["id"], note="checked", at="2026-12-25T20:00")
-    assert e["value"] == "A positive" and e["note"] == "checked"
+    assert e["value"] == "A+" and e["note"] == "checked"
     g = baby_medical.log_lab(anna, "glucose", "30", range="45-99", now=NOW)
     assert g["flagged"] is True
     e = _edit(anna, g["id"], note="retest soon")
