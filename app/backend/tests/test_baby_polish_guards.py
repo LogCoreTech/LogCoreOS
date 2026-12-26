@@ -148,3 +148,9 @@ def test_round1_newborn_block_shows_day_of_life_and_24h_counts():
     assert 'data-testid="newborn-block"' in src and "Day {s.newborn.day} of life" in src
     assert "s.newborn.note" in src  # the "not medical advice" line is always shown with it
     assert "'${acc}'" not in src  # the waiting-to-send colour bug
+
+
+def test_newborn_rows_not_orange_while_baby_under_24h():
+    src = card()
+    assert "r.ok || s.newborn.partial ? '' : acc" in src  # no alarm colour against the full-day usual
+    assert "h old · so far" in src

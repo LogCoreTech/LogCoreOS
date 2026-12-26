@@ -198,13 +198,13 @@ export default function BabyCard() {
         <div data-testid="newborn-block" className={`mt-2 rounded-xl px-3 py-2 text-sm ${night ? 'bg-neutral-900' : 'bg-charcoal-100 dark:bg-charcoal-800'}`}>
           <div className="flex items-baseline justify-between">
             <b>Day {s.newborn.day} of life</b>
-            <span className="text-xs text-charcoal-500">{s.newborn.partial ? `${s.newborn.hours_old} h old` : 'last 24 h'}</span>
+            <span className="text-xs text-charcoal-500">{s.newborn.partial ? `${s.newborn.hours_old} h old · so far` : 'last 24 h'}</span>
           </div>
           <div className="grid grid-cols-3 gap-2 mt-1 text-center">
             {s.newborn.rows.map(r => (
               <div key={r.label} data-testid={`newborn-${r.label.toLowerCase()}`}>
-                <div className={`text-lg font-bold tabular-nums ${r.ok ? '' : acc}`}>{r.have}<span className="block text-xs font-semibold text-charcoal-500">usual {r.want}+</span></div>
-                <div className="text-[11px] tracking-widest uppercase text-charcoal-500">{r.label}{r.ok ? ' ✓' : ''}</div>
+                <div className={`text-lg font-bold tabular-nums ${r.ok || s.newborn.partial ? '' : acc}`}>{r.have}<span className="block text-xs font-semibold text-charcoal-500">{s.newborn.partial ? `usual ${r.want}+/day` : `usual ${r.want}+`}</span></div>
+                <div className="text-[11px] tracking-widest uppercase text-charcoal-500">{r.label}{r.ok && !s.newborn.partial ? ' ✓' : ''}</div>
               </div>
             ))}
           </div>
