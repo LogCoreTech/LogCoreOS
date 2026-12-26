@@ -146,6 +146,9 @@ class BabyBody(BaseModel):
     end_at: str | None = None
     note: str = ""
     milk: str | None = None
+    outcome: str | None = None       # breast: well/little/none; bottle: finished/left_some/refused
+    sides: dict[str, float] | None = None   # {"L": 8, "R": 5} minutes per breast
+    left_oz: float | None = None
     # Client-made id so a retried save (bad Wi-Fi) can never log twice.
     entry_id: str | None = Field(default=None, pattern=r"^[a-z0-9]{6,32}$")
 
@@ -157,6 +160,8 @@ class BabyEdit(BaseModel):
     minutes: float | None = None
     oz: float | None = None
     milk: str | None = None
+    outcome: str | None = None
+    left_oz: float | None = None
     diaper: str | None = None
     note: str | None = None
 
@@ -168,14 +173,63 @@ def baby_card(user: dict = Depends(_not_guest)):
 
 @router.get("/baby/entries")
 def baby_entries(
-    date: str | None = None, limit: int = 50, include_hidden: bool = False, user: dict = Depends(_not_guest)
+    date: str | None = None, limit: int = 50, include_hidden: bool = False, unit: str = "oz", user: dict = Depends(_not_guest)
 ):
-    return baby.list_entries(user["name"], date, limit, include_hidden)
+    return baby.list_entries(user["name"], date, limit, include_hidden, unit="ml" if unit == "ml" else "oz")
 
 
 @router.post("/baby/entries")
 def baby_add(body: BabyBody, user: dict = Depends(_require)):
     return _run(baby.add_entry, user, **body.model_dump())
+
+
+class TimerStart(BaseModel):
+    type: str | None = None  # L, R or bottle; left out = the other side from the last feed
+    at: str | None = None
+    timer_id: str | None = Field(default=None, pattern=r"^[a-z0-9]{6,32}$")
+
+
+class TimerSwitch(BaseModel):
+    type: str
+    timer_id: str | None = None
+
+
+class TimerStop(BaseModel):
+    outcome: str | None = None
+    oz: float | None = None
+    milk: str | None = None
+    left_oz: float | None = None
+    note: str = ""
+    timer_id: str | None = None
+
+
+class TimerId(BaseModel):
+    timer_id: str | None = None
+
+
+@router.get("/baby/feed-timer")
+def feed_timer(user: dict = Depends(_not_guest)):
+    return baby.feed_timer_get(user)
+
+
+@router.post("/baby/feed-timer/start")
+def feed_timer_start(body: TimerStart, user: dict = Depends(_require)):
+    return _run(baby.feed_timer_start, user, **body.model_dump())
+
+
+@router.post("/baby/feed-timer/switch")
+def feed_timer_switch(body: TimerSwitch, user: dict = Depends(_require)):
+    return _run(baby.feed_timer_switch, user, **body.model_dump())
+
+
+@router.post("/baby/feed-timer/stop")
+def feed_timer_stop(body: TimerStop, user: dict = Depends(_require)):
+    return _run(baby.feed_timer_stop, user, **body.model_dump())
+
+
+@router.post("/baby/feed-timer/cancel")
+def feed_timer_cancel(body: TimerId | None = None, user: dict = Depends(_require)):
+    return _run(baby.feed_timer_cancel, user, timer_id=(body.timer_id if body else None))
 
 
 class SleepBody(BaseModel):

@@ -459,3 +459,146 @@ def test_other_parents_identical_tap_is_flagged_but_kept(users):
     # different detail, same parent, or a few minutes later: no flag
     assert "possible_duplicate" not in baby.add_entry(ben, "diaper", diaper="dirty", at=ago(0.4), now=NOW)
     assert "possible_duplicate" not in baby.add_entry(ben, "diaper", diaper="wet", at=ago(10), now=NOW)
+
+
+# -- round 2: attempts, the server feed timer, finish sheets -----------------------
+
+
+def test_attempt_is_listed_but_never_counted(users):
+    anna, _ = users
+    for mins_ago, side in ((400, "L"), (280, "R"), (160, "L"), (40, "R")):
+        baby.add_entry(anna, "feed", at=ago(mins_ago), side=side, now=NOW)
+    before = baby.summary("Anna", NOW)
+    att = baby.add_entry(anna, "feed", at=ago(5), side="L", outcome="none", now=NOW)
+    bot = baby.add_entry(anna, "feed", at=ago(3), side="bottle", outcome="refused", now=NOW)
+    assert att["attempt"] and bot["attempt"]
+    after = baby.summary("Anna", NOW)
+    for k in ("feeds_today", "last_feed", "next_feed"):
+        assert after[k] == before[k]
+    assert after["attempts_today"] == 2 and after["last_attempt"]["label"] == "Tried bottle, refused"
+    labels = [e["label"] for e in baby.list_entries("Anna")["entries"]]
+    assert "Tried left, didn't latch" in labels and "Tried bottle, refused" in labels
+    assert baby.day_report("Anna", 1, NOW)["days"][0]["feeds"] == 4
+    assert baby.day_report("Anna", 1, NOW)["days"][0]["attempts"] == 2
+
+
+def test_attempt_not_in_newborn_rolling_count(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    baby_profile.update(anna, {"birth_date": "2026-12-24", "birth_time": "6:32 PM"})
+    baby.add_entry(anna, "feed", side="L", at=ago(30), outcome="well", now=NOW)
+    baby.add_entry(anna, "feed", side="R", at=ago(20), outcome="none", now=NOW)
+    feeds = [r for r in baby.summary("Anna", NOW)["newborn"]["rows"] if r["label"] == "Feeds"][0]
+    assert feeds["have"] == 1
+
+
+def test_didnt_latch_then_bottle_counts_as_a_feed(users):
+    anna, _ = users
+    e = baby.add_entry(anna, "feed", side="L", outcome="none", oz=1.5, milk="formula", at=ago(5), now=NOW)
+    assert not e.get("attempt") and e["then_bottle"]
+    assert baby.summary("Anna", NOW)["feeds_today"] == 1
+
+
+def test_outcome_must_match_the_type(users):
+    anna, _ = users
+    with pytest.raises(ValueError):
+        baby.add_entry(anna, "feed", side="L", outcome="refused", now=NOW)
+    with pytest.raises(ValueError):
+        baby.add_entry(anna, "feed", side="bottle", outcome="well", now=NOW)
+
+
+def test_old_entries_are_feeds_and_read_the_same(users):
+    anna, _ = users
+    baby.add_entry(anna, "feed", at=ago(30), side="L", minutes=12, now=NOW)
+    baby.add_entry(anna, "feed", at=ago(10), side="bottle", oz=3, milk="breastmilk", now=NOW)
+    s = baby.summary("Anna", NOW)
+    assert s["feeds_today"] == 2 and s["last_feed"]["oz"] == 3
+    labels = [e["label"] for e in baby.list_entries("Anna")["entries"]]
+    assert labels == ["Bottle 3 oz pumped milk", "Fed left 12m"]
+    assert baby.list_entries("Anna", unit="ml")["entries"][0]["label"] == "Bottle 89 ml pumped milk"
+
+
+def test_timer_two_phones_switch_and_one_entry_with_both_sides(users):
+    anna, ben = users
+    t0 = NOW
+    r = baby.feed_timer_start(anna, "L", now=t0, timer_id="tm0001")
+    assert r["state"] == "started" and r["timer"]["type"] == "L"
+    # Ben's phone sees it running (through the card summary) and a second start does not make another
+    assert baby.summary("Anna", t0 + timedelta(minutes=1))["feed_timer"]["started_by"] == "Anna"
+    assert baby.feed_timer_start(ben, "R", now=t0 + timedelta(minutes=1))["state"] == "running"
+    baby.feed_timer_switch(ben, "R", now=t0 + timedelta(minutes=8))
+    # reload mid-run: state is on the server, not on a phone
+    mid = baby.feed_timer_get(anna, t0 + timedelta(minutes=10))["timer"]
+    assert mid["type"] == "R" and mid["minutes_by_type"] == {"L": 8.0, "R": 2.0}
+    out = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0001", now=t0 + timedelta(minutes=13))
+    e = out["entry"]
+    assert out["state"] == "stopped" and e["sides"] == {"L": 8.0, "R": 5.0} and e["minutes"] == 13.0
+    assert e["label"] == "Fed left 8m, right 5m · fed well" and e["id"] == "tm0001"
+    # double stop (double tap, or the other phone) writes nothing more
+    again = baby.feed_timer_stop(ben, outcome="well", timer_id="tm0001", now=t0 + timedelta(minutes=14))
+    assert again["state"] == "already_stopped" and again["entry"]["id"] == "tm0001"
+    assert len(baby.list_entries("Anna")["entries"]) == 1
+    assert baby.feed_timer_get(ben, t0)["timer"] is None
+    with pytest.raises(ValueError):
+        baby.feed_timer_stop(ben, outcome="well", now=t0)
+    with pytest.raises(ValueError):
+        baby.feed_timer_switch(ben, "L", now=t0)
+
+
+def test_timer_breast_then_bottle_same_entry_and_no_amount_needed(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0002")
+    e = baby.feed_timer_stop(anna, outcome="little", oz=1.0, milk="formula", timer_id="tm0002", now=NOW + timedelta(minutes=6))["entry"]
+    assert e["side"] == "L" and e["oz"] == 1.0 and e["then_bottle"] and e["outcome"] == "little"
+    assert "then bottle 1 oz formula" in e["label"]
+    baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0003")
+    e2 = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0003", now=NOW + timedelta(minutes=6))["entry"]
+    assert "oz" not in e2  # a breast feed has no amount
+
+
+def test_timer_bottle_finish_sheet_left_some_and_refused(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "bottle", now=NOW, timer_id="tm0004")
+    e = baby.feed_timer_stop(anna, outcome="left_some", oz=2.5, left_oz=0.5, milk="breastmilk", timer_id="tm0004", now=NOW + timedelta(minutes=9))["entry"]
+    assert e["label"] == "Bottle 2.5 oz pumped milk, 0.5 oz left" and not e.get("attempt")
+    baby.feed_timer_start(anna, "bottle", now=NOW + timedelta(minutes=30), timer_id="tm0005")
+    r = baby.feed_timer_stop(anna, outcome="refused", timer_id="tm0005", now=NOW + timedelta(minutes=32))["entry"]
+    assert r["attempt"] and baby.summary("Anna", NOW + timedelta(minutes=40))["feeds_today"] == 1
+
+
+def test_timer_long_running_flag_never_ends_it_and_cancel_keeps_data(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "R", now=NOW, timer_id="tm0006")
+    assert not baby.feed_timer_get(anna, NOW + timedelta(minutes=30))["timer"]["long_running"]
+    late = baby.feed_timer_get(anna, NOW + timedelta(hours=3))["timer"]
+    assert late["long_running"] and baby.list_entries("Anna")["total"] == 0  # nothing guessed or saved
+    baby.feed_timer_cancel(anna, timer_id="tm0006", now=NOW + timedelta(hours=3))
+    from services.store import user_kv
+    from services.store.scoped import FAMILY_STORE
+
+    kept = user_kv.get(FAMILY_STORE, baby.KEY, {})
+    assert kept["timer"] is None and kept["timer_history"][0]["id"] == "tm0006"
+
+
+def test_timer_start_defaults_to_the_other_side_and_survives_other_writes(users):
+    anna, ben = users
+    baby.add_entry(anna, "feed", side="L", at=ago(120), now=NOW)
+    r = baby.feed_timer_start(anna, now=NOW)
+    assert r["timer"]["type"] == "R"
+    baby.add_entry(ben, "diaper", diaper="wet", now=NOW)  # other writes must not drop the open timer
+    baby.sleep_toggle(ben, NOW)
+    assert baby.feed_timer_get(ben, NOW)["timer"]["id"] == r["timer"]["id"]
+
+
+def test_earlier_feed_and_mcp_shape(users):
+    anna, _ = users
+    out = execute("log_feed", {"side": "L", "sides": {"L": 6, "R": 4}, "outcome": "well", "at": ago(10)}, anna)
+    assert out["sides"] == {"L": 6.0, "R": 4.0} and out["minutes"] == 10.0
+    out = execute("log_feed", {"side": "bottle", "oz": 2, "milk": "formula", "outcome": "finished"}, anna)
+    assert out["outcome"] == "finished"
+    out = execute("add_baby_entry", {"kind": "feed", "side": "R", "outcome": "none", "at": ago(2)}, anna)
+    assert out["attempt"]
+    assert baby.summary("Anna", NOW)["feeds_today"] == 2
+    e = baby.edit_entry(anna, out["id"], outcome="little")
+    assert "attempt" not in e and baby.summary("Anna", NOW)["feeds_today"] == 3

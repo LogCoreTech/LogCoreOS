@@ -215,6 +215,16 @@
   },
   "whats_new": [
     {
+      "version": "0.13.5",
+      "date": "2026-12-25",
+      "highlights": [
+        "Feeding is one big Start feed button. Left, Right or Bottle are choices on the running timer, and you can switch while it runs (each side keeps its own minutes). The other parent's phone sees the timer running and can switch or stop it.",
+        "When you stop, a short sheet asks how it went: for the breast, Fed well, Fed a little or Didn't latch (no amount to guess), with an optional 'then a bottle'; for a bottle, the amount in 0.5 oz steps (or ml), formula or pumped milk, and Finished, Left some or Refused.",
+        "A feed where she didn't latch or refused the bottle is saved as an attempt: it shows in Recent entries but is not counted as a feed and doesn't change 'last fed' or the next-feed estimate.",
+        "A feed that already happened can be logged with 'about how long ago'. If a timer runs an hour or more the card asks 'Still feeding?'; it never ends or saves a feed by guessing."
+      ]
+    },
+    {
       "version": "0.13.4",
       "date": "2026-12-25",
       "highlights": [

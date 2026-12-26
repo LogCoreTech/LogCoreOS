@@ -8,6 +8,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.5] — 2026-12-25
+
+### Added
+
+- **Feed flow (build loop round 2).** One big Start feed button; Left / Right / Bottle are choices on the running timer (switching keeps each side's minutes). The open timer lives on the server (inside the baby log value, `timer`), so the other parent's phone sees it, can switch or stop it, and it survives a reload. API: `GET /daily/baby/feed-timer`, `POST /daily/baby/feed-timer/{start,switch,stop,cancel}`; stop writes the entry and closes the timer in one atomic update (a double stop returns the same entry). Cancel keeps the timer in `timer_history`.
+- **Finish sheets and attempts.** Breast: Fed well / Fed a little / Didn't latch, per-side minutes, optional bottle in the same entry. Bottle: amount (oz or ml), formula or pumped, Finished / Left some / Refused. Didn't latch (with no bottle) and Refused are saved as an attempt (`attempt: true`): listed in Recent entries, not counted anywhere else (one rule: `baby.is_feed`). Old entries are all feeds. "Log a feed that already happened" and the MCP/Shortcut feed tools take the same fields (`outcome`, `sides`, `left_oz`, `milk`).
+- "Still feeding?" after 60 minutes; nothing ever ends or saves a guessed feed.
+
+### Changed
+
+- The separate Feed left / Feed right / Bottle buttons and the browser-only "Time a feed" timer are gone.
+
 ## [0.13.4] — 2026-12-25
 
 ### Added

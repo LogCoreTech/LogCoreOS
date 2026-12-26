@@ -121,10 +121,9 @@ def _is_household_baby(contact: dict, prof: dict) -> bool:
 def _entry_text(e: dict) -> tuple[str, str]:
     k = e.get("kind")
     if k == "feed":
-        if e.get("side") == "bottle":
-            return "🍼", f"Bottle{' ' + _n(e['oz']) + ' oz' if e.get('oz') else ''}"
-        side = {"L": "left", "R": "right"}.get(e.get("side"), "")
-        return "🍼", f"Fed {side}{' · ' + str(e['minutes']) + ' min' if e.get('minutes') else ''}".strip()
+        from module_packages.daily.backend.baby import feed_label
+
+        return "🍼", feed_label(e)
     if k == "diaper":
         return "🧷", f"Diaper, {e.get('diaper', '')}"
     if k == "sleep":
@@ -143,7 +142,7 @@ def _per_day_average(rows: list[dict], kind: str, tz: ZoneInfo, today: date) -> 
     """Own average per FULL day over the last 7 days that have any entries."""
     counts: dict[date, int] = {}
     for e in rows:
-        if e["kind"] != kind or e.get("hidden"):
+        if e["kind"] != kind or e.get("hidden") or e.get("attempt"):  # an attempt (didn't latch / refused) is not a feed
             continue
         d = datetime.fromisoformat(e["at"]).astimezone(tz).date()
         if today - timedelta(days=7) <= d < today:

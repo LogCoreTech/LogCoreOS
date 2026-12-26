@@ -143,6 +143,10 @@ TOOL_SCHEMAS = [
                 "side": {"type": "string", "enum": ["L", "R", "bottle"]},
                 "minutes": {"type": "number"},
                 "oz": {"type": "number"},
+                "outcome": {"type": "string", "description": "Breast: well, little or none (didn't latch = an attempt, not a feed). Bottle: finished, left_some or refused (an attempt)."},
+                "sides": {"type": "object", "description": "Minutes per breast, e.g. {\"L\": 8, \"R\": 5}"},
+                "milk": {"type": "string", "enum": ["breastmilk", "formula"]},
+                "left_oz": {"type": "number"},
                 "diaper": {"type": "string", "enum": ["wet", "dirty", "both"]},
                 "end_at": {"type": "string"},
                 "note": {"type": "string"},
@@ -178,8 +182,8 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "log_feed",
-        "description": "Log a baby feed. side L or R (breast, with minutes) or bottle (with oz and milk breastmilk or formula).",
-        "input_schema": _obj({"side": {"type": "string", "enum": ["L", "R", "bottle"]}, "minutes": {"type": "number"}, "oz": {"type": "number"}, "milk": {"type": "string", "enum": ["breastmilk", "formula"]}, "at": {"type":"string","description":"When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}, "note": {"type": "string"}}, ["side"]),
+        "description": "Log a baby feed. side L or R (breast, with minutes, or sides {L:8,R:5}) or bottle (with oz and milk breastmilk = pumped, or formula). outcome: breast well/little/none, bottle finished/left_some/refused (none or refused = an ATTEMPT: kept in the log but not counted as a feed). A breast feed with oz = then a bottle, same entry. left_oz = bottle left over.",
+        "input_schema": _obj({"side": {"type": "string", "enum": ["L", "R", "bottle"]}, "minutes": {"type": "number"}, "sides": {"type": "object"}, "outcome": {"type": "string", "enum": ["well", "little", "none", "finished", "left_some", "refused"]}, "left_oz": {"type": "number"}, "oz": {"type": "number"}, "milk": {"type": "string", "enum": ["breastmilk", "formula"]}, "at": {"type":"string","description":"When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}, "note": {"type": "string"}}, ["side"]),
     },
     {
         "name": "log_pump",
@@ -350,6 +354,7 @@ def execute(name: str, inputs: dict, user: dict):
         "add_baby_entry": lambda: baby.add_entry(
             user, i.get("kind"), at=i.get("at"), side=i.get("side"), minutes=i.get("minutes"),
             oz=i.get("oz"), diaper=i.get("diaper"), end_at=i.get("end_at"), note=i.get("note") or "",
+            milk=i.get("milk"), outcome=i.get("outcome"), sides=i.get("sides"), left_oz=i.get("left_oz"),
         ),
         "stop_baby_sleep": lambda: baby.sleep_toggle(user),
         "list_baby_entries": lambda: baby.list_entries(
@@ -357,7 +362,7 @@ def execute(name: str, inputs: dict, user: dict):
         ),
         "baby_summary": lambda: baby.summary(u),
         "hide_baby_entry": lambda: baby.set_hidden(user, i.get("id"), not i.get("restore")),
-        "log_feed": lambda: baby.add_entry(user, "feed", at=i.get("at"), side=i.get("side"), minutes=i.get("minutes"), oz=i.get("oz"), milk=i.get("milk"), note=i.get("note") or ""),
+        "log_feed": lambda: baby.add_entry(user, "feed", at=i.get("at"), side=i.get("side"), minutes=i.get("minutes"), oz=i.get("oz"), milk=i.get("milk"), note=i.get("note") or "", outcome=i.get("outcome"), sides=i.get("sides"), left_oz=i.get("left_oz")),
         "log_pump": lambda: baby.add_entry(user, "pump", at=i.get("at"), side=i.get("side") or "both", oz=i.get("oz"), minutes=i.get("minutes")),
         "log_diaper": lambda: baby.add_entry(user, "diaper", at=i.get("at"), diaper=i.get("diaper"), note=i.get("note") or ""),
         "log_sleep": lambda: baby.add_entry(user, "sleep", at=i["at"], end_at=i.get("end_at")) if i.get("at") else baby.sleep_toggle(user),

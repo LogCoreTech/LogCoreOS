@@ -30,6 +30,21 @@ PUMP_SIDES = ("L", "R", "both")
 SIDES = ("L", "R", "bottle")
 DIAPERS = ("wet", "dirty", "both")
 GAP_FEEDS = 8  # the last N feeds feed the "next feed around" average
+BREAST_OUTCOMES = ("well", "little", "none")  # fed well / fed a little / didn't latch
+BOTTLE_OUTCOMES = ("finished", "left_some", "refused")
+LONG_FEED_MINUTES = 60  # the card asks "Still feeding?" after this; it never ends the feed by itself
+ML_PER_OZ = 29.5735
+
+
+def is_feed(e: dict) -> bool:
+    """THE counting rule. A feed counts in totals, the rolling 24 h counts, 'last fed' and the
+    next-feed estimate. An attempt (didn't latch / refused the bottle) is kept and shown in the
+    log but is not a feed. Old entries have no `attempt` field, so they are all feeds."""
+    return e.get("kind") == "feed" and not e.get("attempt")
+
+
+def counted_feeds(rows: list[dict]) -> list[dict]:
+    return [e for e in rows if is_feed(e)]
 
 
 def _utc(now: datetime | None) -> datetime:
@@ -83,6 +98,108 @@ def _can_write(user: dict) -> None:
         raise ValueError("Guests can't add to the baby log.")
 
 
+_SIDE_WORDS = {"left": "L", "l": "L", "right": "R", "r": "R", "bottle": "bottle", "b": "bottle"}
+
+
+def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=None, left_oz=None) -> dict:
+    """Validate and build the feed part of an entry. One place for every way a feed gets written
+    (button, timer stop, 'earlier, about', Shortcut, MCP).
+
+    side = L / R / bottle (the first side, when `sides` is given it can be left out);
+    sides = {"L": minutes, "R": minutes} for a feed on both breasts;
+    oz = the bottle amount (a breast feed WITH oz = 'then a bottle', same entry);
+    outcome = well / little / none (breast) or finished / left_some / refused (bottle)."""
+    out: dict[str, Any] = {}
+    clean: dict[str, float] = {}
+    for k, v in (sides or {}).items():
+        kk = _SIDE_WORDS.get(str(k).strip().lower(), "")
+        if kk not in ("L", "R"):
+            raise ValueError("sides can only be L and R")
+        n = float(v)
+        if n < 0:
+            raise ValueError("minutes can't be negative")
+        clean[kk] = round(n, 1)
+    s = _SIDE_WORDS.get((side or "").strip().lower(), "")
+    if not s and clean:
+        s = next(iter(clean))
+    if not s:
+        raise ValueError("A feed needs side L, R or bottle")
+    out["side"] = s
+    if clean:
+        out["sides"] = clean
+        if minutes is None:
+            minutes = round(sum(clean.values()), 1)
+    if minutes is not None:
+        if float(minutes) < 0:
+            raise ValueError("minutes can't be negative")
+        out["minutes"] = float(minutes)
+    if oz is not None:
+        if float(oz) < 0:
+            raise ValueError("oz can't be negative")
+        out["oz"] = float(oz)
+    if milk:
+        m = {"pumped": "breastmilk", "pumped milk": "breastmilk"}.get(milk.strip().lower(), milk.strip().lower())
+        if m not in MILKS:
+            raise ValueError("milk must be breastmilk (pumped) or formula")
+        out["milk"] = m
+    if left_oz is not None:
+        if float(left_oz) < 0:
+            raise ValueError("left_oz can't be negative")
+        out["left_oz"] = float(left_oz)
+    if outcome:
+        oc = str(outcome).strip().lower().replace(" ", "_")
+        ok = BOTTLE_OUTCOMES if s == "bottle" else BREAST_OUTCOMES
+        if oc not in ok:
+            raise ValueError("outcome for a " + ("bottle" if s == "bottle" else "breast feed") + " must be " + ", ".join(ok))
+        out["outcome"] = oc
+        bottle_given = bool(out.get("oz"))
+        # didn't latch with nothing else given, or a refused bottle = an attempt, not a feed
+        if oc == "refused" or (oc == "none" and not bottle_given):
+            out["attempt"] = True
+    if s != "bottle" and out.get("oz"):
+        out["then_bottle"] = True
+    return out
+
+
+def _amt(oz: float, unit: str = "oz") -> str:
+    if unit == "ml":
+        return f"{round(oz * ML_PER_OZ)} ml"
+    return f"{round(oz, 2):g} oz"
+
+
+def _mins(m: float) -> str:
+    return f"{round(m)}m" if m >= 1 or m == 0 else "<1m"
+
+
+def feed_label(e: dict, unit: str = "oz") -> str:
+    """The one sentence for a feed in the log, e.g. "Tried left, didn't latch"."""
+    name = {"L": "left", "R": "right"}
+    side, oc = e.get("side"), e.get("outcome")
+    milk = {"breastmilk": "pumped milk", "formula": "formula"}.get(e.get("milk") or "", "")
+    bottle = ""
+    if e.get("oz"):
+        bottle = " ".join(x for x in (_amt(e["oz"], unit), milk) if x)
+        if oc == "left_some" or e.get("left_oz"):
+            bottle += f", {_amt(e['left_oz'], unit) + ' left' if e.get('left_oz') else 'left some'}"
+    if side == "bottle":
+        if e.get("attempt"):
+            return "Tried bottle, refused"
+        return "Bottle" + (f" {bottle}" if bottle else "") + (" · finished" if oc == "finished" else "")
+    sd = e.get("sides") or ({side: e["minutes"]} if e.get("minutes") else {side: 0})
+    both = " and ".join(name.get(k, k) for k in sd)
+    if e.get("attempt"):
+        return f"Tried {both}, didn't latch"
+    parts = ", ".join(f"{name.get(k, k)}{' ' + _mins(v) if v else ''}" for k, v in sd.items())
+    txt = f"Fed {parts}"
+    if oc == "none":
+        txt = f"{parts[:1].upper() + parts[1:]}, didn't latch"
+    elif oc in ("well", "little"):
+        txt += " · fed well" if oc == "well" else " · fed a little"
+    if bottle:
+        txt += f", then bottle {bottle}"
+    return txt
+
+
 # -- writing ---------------------------------------------------------------------
 
 
@@ -121,6 +238,9 @@ def add_entry(
     entry_id: str | None = None,
     source: str | None = None,
     milk: str | None = None,
+    outcome: str | None = None,
+    sides: dict | None = None,
+    left_oz: float | None = None,
 ) -> dict:
     _can_write(user)
     name = user["name"]
@@ -140,22 +260,7 @@ def add_entry(
     if source:
         e["source"] = source
     if kind == "feed":
-        s = (side or "").strip()
-        s = {"left": "L", "l": "L", "right": "R", "r": "R", "bottle": "bottle", "b": "bottle"}.get(
-            s.lower(), ""
-        )
-        if not s:
-            raise ValueError("A feed needs side L, R or bottle")
-        e["side"] = s
-        if minutes is not None:
-            e["minutes"] = float(minutes)
-        if oz is not None:
-            e["oz"] = float(oz)
-        if milk:
-            m = milk.strip().lower()
-            if m not in MILKS:
-                raise ValueError("milk must be breastmilk or formula")
-            e["milk"] = m
+        e.update(_feed_fields(side, minutes, oz, milk, outcome, sides, left_oz))
     elif kind == "pump":
         s = {"left": "L", "l": "L", "right": "R", "r": "R", "both": "both", "b": "both"}.get(
             (side or "both").strip().lower(), ""
@@ -263,7 +368,7 @@ def set_hidden(user: dict, entry_id: str, hidden: bool = True) -> dict:
 
 
 def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
-    """Fix an entry after the fact (time, side, minutes, oz, milk, diaper, note, end_at)."""
+    """Fix an entry after the fact (time, side, minutes, oz, left_oz, milk, outcome, diaper, note, end_at)."""
     _can_write(user)
     name = user["name"]
     box: dict[str, Any] = {}
@@ -279,7 +384,15 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                     continue
                 if k in ("at", "end_at"):
                     y[k] = _iso(_parse(v, name, k)) if v != "" else None
-                elif k in ("minutes", "oz"):
+                elif k == "outcome":
+                    if y["kind"] != "feed":
+                        raise ValueError("Only a feed has an outcome")
+                    y.update({kk: vv for kk, vv in _feed_fields(y["side"], y.get("minutes"), y.get("oz"), y.get("milk"), v, y.get("sides"), y.get("left_oz")).items() if kk in ("outcome",)})
+                    if y.get("outcome") in ("none", "refused") and not (y.get("oz") and y["outcome"] == "none"):
+                        y["attempt"] = True
+                    else:
+                        y.pop("attempt", None)
+                elif k in ("minutes", "oz", "left_oz"):
                     n = float(v)
                     if n < 0:
                         raise ValueError(f"{k} can't be negative")
@@ -327,8 +440,11 @@ def _local(user: str, iso: str) -> datetime:
     return datetime.fromisoformat(iso).astimezone(_tz(user))
 
 
-def _shape(user: str, e: dict) -> dict:
+def _shape(user: str, e: dict, unit: str = "oz") -> dict:
     out = dict(e)
+    if e["kind"] == "feed":
+        out["label"] = feed_label(e, unit)
+        out["counts"] = is_feed(e)
     out["local_time"] = _local(user, e["at"]).strftime("%Y-%m-%d %I:%M %p").replace(" 0", " ")
     if e["kind"] == "sleep" and e.get("end_at"):  # how long it lasted
         out["duration_minutes"] = max(0, round((datetime.fromisoformat(e["end_at"]) - datetime.fromisoformat(e["at"])).total_seconds() / 60))
@@ -341,13 +457,14 @@ def list_entries(
     limit: int = 50,
     include_hidden: bool = False,
     now: datetime | None = None,
+    unit: str = "oz",
 ) -> dict:
     rows = [e for e in _load() if include_hidden or not e.get("hidden")]
     if date:
         rows = [e for e in rows if _local(user, e["at"]).date().isoformat() == date]
     rows.sort(key=lambda e: e["at"], reverse=True)
     limit = max(1, min(int(limit or 50), 500))
-    return {"entries": [_shape(user, e) for e in rows[:limit]], "total": len(rows)}
+    return {"entries": [_shape(user, e, unit) for e in rows[:limit]], "total": len(rows)}
 
 
 def _ago(minutes: float) -> str:
@@ -415,7 +532,7 @@ def newborn_block(rows: list[dict], t: datetime, tz: ZoneInfo, prof: dict) -> di
         w = datetime.fromisoformat(e["at"])
         if not (since <= w <= t):
             continue
-        if e["kind"] == "feed":
+        if is_feed(e):
             feeds += 1
         elif e["kind"] == "diaper":
             wet += e["diaper"] in ("wet", "both")
@@ -450,7 +567,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
     rows = [e for e in _load() if not e.get("hidden")]
     rows.sort(key=lambda e: e["at"])
 
-    feeds = [e for e in rows if e["kind"] == "feed"]
+    feeds = counted_feeds(rows)
     diapers = [e for e in rows if e["kind"] == "diaper"]
     sleeps = [e for e in rows if e["kind"] == "sleep"]
 
@@ -468,6 +585,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
             "at": f["at"],
             "local_time": _local(user, f["at"]).strftime("%I:%M %p").lstrip("0"),
             "side": f["side"],
+            "label": feed_label(f),
             "minutes": f.get("minutes"),
             "oz": f.get("oz"),
             "ago_minutes": round(mins),
@@ -492,6 +610,12 @@ def summary(user: str, now: datetime | None = None) -> dict:
                 "overdue": nxt < t,
                 "in_minutes": round((nxt - t).total_seconds() / 60),
             }
+
+    last_attempt = None
+    att = [e for e in rows if e["kind"] == "feed" and e.get("attempt")]
+    if att and (not feeds or att[-1]["at"] > feeds[-1]["at"]):  # only worth a line when it is newer than the last real feed
+        a_ = att[-1]
+        last_attempt = {"id": a_["id"], "at": a_["at"], "label": feed_label(a_), "ago_minutes": round(max(0.0, (t - at(a_)).total_seconds() / 60)), "ago": _ago(max(0.0, (t - at(a_)).total_seconds() / 60))}
 
     last_diaper = None
     if diapers:
@@ -575,6 +699,9 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "last_sleep": last_sleep,
         "wake_window": wake_window,
         "feeds_today": today_n(feeds),
+        "attempts_today": today_n([e for e in rows if e["kind"] == "feed" and e.get("attempt")]),
+        "last_attempt": last_attempt,
+        "feed_timer": timer_view(_timer_raw(), t, user),
         "diapers_today": today_n(diapers),
         "wet_today": diaper_counts["wet"],
         "dirty_today": diaper_counts["dirty"],
@@ -582,6 +709,188 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "pumped_oz_today": round(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start), 1),
         "tummy_today_minutes": round(sum(e.get("minutes") or 0 for e in tummies if at(e) >= day_start)),
     }
+
+
+# -- the open feed timer (on the server, so both phones see it) --------------------
+#
+# Lives in the SAME stored value as the entries (`cur["timer"]`), so stopping it writes the entry and
+# closes the timer in one atomic update. A cancelled timer moves to `cur["timer_history"]` (kept).
+# timer = {"id", "started_at", "by", "segments": [{"type": "L"|"R"|"bottle", "at", "by"}]}; the entry
+# written on stop gets the timer's id as its own id, so a double stop returns the same entry.
+
+
+def _timer_raw() -> dict | None:
+    return user_kv.get(FAMILY_STORE, KEY, {"entries": []}).get("timer")
+
+
+def _segment_minutes(timer: dict, end: datetime) -> dict[str, float]:
+    """Minutes per side/bottle, from the segments (switching keeps each side's minutes)."""
+    segs = timer["segments"]
+    out: dict[str, float] = {}
+    for i, sg in enumerate(segs):
+        a = datetime.fromisoformat(sg["at"])
+        b = datetime.fromisoformat(segs[i + 1]["at"]) if i + 1 < len(segs) else end
+        out[sg["type"]] = out.get(sg["type"], 0.0) + max(0.0, (b - a).total_seconds() / 60)
+    return {k: round(v, 1) for k, v in out.items()}
+
+
+def timer_view(timer: dict | None, t: datetime, user: str = "") -> dict | None:
+    if not timer:
+        return None
+    started = datetime.fromisoformat(timer["started_at"])
+    elapsed = max(0.0, (t - started).total_seconds() / 60)
+    cur = timer["segments"][-1]
+    return {
+        "id": timer["id"],
+        "started_at": timer["started_at"],
+        "started_by": timer["by"],
+        "type": cur["type"],
+        "type_since": cur["at"],
+        "switched_by": cur.get("by"),
+        "segments": timer["segments"],
+        "minutes_by_type": _segment_minutes(timer, t),
+        "elapsed_minutes": round(elapsed, 1),
+        "long_running": elapsed >= LONG_FEED_MINUTES,  # the card asks "Still feeding?"; nothing ends by itself
+    }
+
+
+def _suggest_type(rows: list[dict]) -> str:
+    feeds = counted_feeds([x for x in rows if not x.get("hidden")])
+    last = max(feeds, key=lambda x: x["at"]) if feeds else None
+    return {"L": "R", "R": "L"}.get(last["side"], "L") if last else "L"
+
+
+def _type(v: Any) -> str:
+    s = _SIDE_WORDS.get(str(v or "").strip().lower(), "")
+    if not s:
+        raise ValueError("type must be L, R or bottle")
+    return s
+
+
+def feed_timer_get(user: dict, now: datetime | None = None) -> dict:
+    t = _utc(now)
+    cur = user_kv.get(FAMILY_STORE, KEY, {"entries": []})
+    return {"timer": timer_view(cur.get("timer"), t), "suggest": _suggest_type(cur.get("entries", []))}
+
+
+def feed_timer_start(user: dict, type: str | None = None, at: str | None = None, timer_id: str | None = None, now: datetime | None = None) -> dict:
+    """Start the feed timer. If one is already running (the other parent started it) it is
+    returned as it is: state 'running'. `at` = the real tap time of a queued/late start."""
+    _can_write(user)
+    t = _utc(now)
+    when = _parse(at, user["name"], "at") if at else t
+    box: dict[str, Any] = {}
+
+    def mutate(cur):
+        cur = cur or {"entries": []}
+        if cur.get("timer"):
+            box["state"] = "running"
+            return cur
+        if timer_id and any(x["id"] == timer_id for x in cur["entries"]):
+            box["state"] = "already_stopped"  # a retried start after the feed was finished
+            return cur
+        kind = _type(type) if type else _suggest_type(cur["entries"])
+        cur["timer"] = {
+            "id": timer_id or uuid.uuid4().hex[:10],
+            "started_at": _iso(when),
+            "by": user["name"],
+            "segments": [{"type": kind, "at": _iso(when), "by": user["name"]}],
+        }
+        box["state"] = "started"
+        return cur
+
+    user_kv.update(FAMILY_STORE, KEY, mutate, {"entries": []})
+    return {"state": box["state"], **feed_timer_get(user, t)}
+
+
+def feed_timer_switch(user: dict, type: str, timer_id: str | None = None, now: datetime | None = None) -> dict:
+    """Left / Right / Bottle on the running timer. Switching keeps every side's minutes."""
+    _can_write(user)
+    t = _utc(now)
+    kind = _type(type)
+    box: dict[str, Any] = {}
+
+    def mutate(cur):
+        cur = cur or {"entries": []}
+        tm = cur.get("timer")
+        if not tm or (timer_id and tm["id"] != timer_id):
+            raise ValueError("No feed is running (it may have been stopped on the other phone).")
+        if tm["segments"][-1]["type"] != kind:
+            at_ = max(t, datetime.fromisoformat(tm["segments"][-1]["at"]))
+            tm["segments"].append({"type": kind, "at": _iso(at_), "by": user["name"]})
+        return cur
+
+    user_kv.update(FAMILY_STORE, KEY, mutate, {"entries": []})
+    return feed_timer_get(user, t)
+
+
+def feed_timer_stop(
+    user: dict,
+    outcome: str | None = None,
+    oz: float | None = None,
+    milk: str | None = None,
+    left_oz: float | None = None,
+    note: str = "",
+    timer_id: str | None = None,
+    now: datetime | None = None,
+) -> dict:
+    """Stop and finish in ONE atomic call: writes the entry (sides with their minutes, outcome,
+    optional bottle part) and closes the timer. A second stop (double tap, other phone) returns
+    the same entry with state 'already_stopped' and writes nothing."""
+    _can_write(user)
+    t = _utc(now)
+    box: dict[str, Any] = {}
+
+    def mutate(cur):
+        cur = cur or {"entries": []}
+        tm = cur.get("timer")
+        if not tm or (timer_id and tm["id"] != timer_id):
+            for x in cur["entries"]:
+                if timer_id and x["id"] == timer_id:
+                    box["entry"], box["state"] = x, "already_stopped"
+                    return cur
+            raise ValueError("No feed is running (it may have been stopped on the other phone).")
+        mins = _segment_minutes(tm, t)
+        breast = {k: v for k, v in mins.items() if k in ("L", "R")}
+        bottle_min = mins.get("bottle")
+        if breast:
+            fields = _feed_fields(next(iter(breast)), None, oz, milk, outcome, breast, left_oz)
+            if bottle_min and not fields.get("oz") and outcome != "none":
+                fields["then_bottle"] = True
+        else:
+            fields = _feed_fields("bottle", bottle_min, oz, milk, outcome, None, left_oz)
+        e = {
+            "id": tm["id"], "kind": "feed", "at": tm["started_at"], "end_at": _iso(t), "by": tm["by"],
+            "stopped_by": user["name"], "note": (note or "").strip(), "created_at": _iso(t), "hidden": False,
+            "source": "timer", **fields,
+        }
+        if len(set(sg["type"] for sg in tm["segments"])) > 1:
+            e["segments"] = tm["segments"]  # the full left/right/bottle sequence, for the record
+        cur["entries"].append(e)
+        cur["timer"] = None
+        box["entry"], box["state"] = e, "stopped"
+        return cur
+
+    user_kv.update(FAMILY_STORE, KEY, mutate, {"entries": []})
+    return {"state": box["state"], "entry": _shape(user["name"], box["entry"])}
+
+
+def feed_timer_cancel(user: dict, timer_id: str | None = None, now: datetime | None = None) -> dict:
+    """Throw the running feed away (the UI asks first). Nothing is deleted: the timer moves to
+    `timer_history` in the stored log."""
+    _can_write(user)
+    t = _utc(now)
+
+    def mutate(cur):
+        cur = cur or {"entries": []}
+        tm = cur.get("timer")
+        if tm and (not timer_id or tm["id"] == timer_id):
+            cur.setdefault("timer_history", []).append({**tm, "cancelled_at": _iso(t), "cancelled_by": user["name"]})
+            cur["timer"] = None
+        return cur
+
+    user_kv.update(FAMILY_STORE, KEY, mutate, {"entries": []})
+    return {"state": "cancelled", **feed_timer_get(user, t)}
 
 
 # -- one-time import from the "Family/Baby Log" note -------------------------------
@@ -729,12 +1038,13 @@ def day_report(user: str, days: int = 7, now: datetime | None = None) -> dict:
             s_, f_ = max(a, lo), min(b, hi)
             if f_ > s_:
                 slept += (f_ - s_).total_seconds() / 60
-        feeds = [e for e in day if e["kind"] == "feed"]
+        feeds = counted_feeds(day)
         dia = [e for e in day if e["kind"] == "diaper"]
         out.append({
             "date": d.isoformat(),
             "feeds": len(feeds),
-            "bottle_oz": round(sum(e.get("oz") or 0 for e in feeds if e["side"] == "bottle"), 1),
+            "bottle_oz": round(sum(e.get("oz") or 0 for e in feeds), 1),  # incl. a bottle after a breast feed
+            "attempts": sum(1 for e in day if e["kind"] == "feed" and e.get("attempt")),
             "wet": sum(1 for e in dia if e["diaper"] in ("wet", "both")),
             "dirty": sum(1 for e in dia if e["diaper"] in ("dirty", "both")),
             "sleep_minutes": round(slept),

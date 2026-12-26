@@ -3,6 +3,7 @@ import { daily } from './api'
 import BabyProfile from './BabyProfile'
 import BabyForm from './BabyForm'
 import BabyHealth from './BabyHealth'
+import FeedFlow, { feedUnit } from './FeedFlow'
 import { dayLabel, fmtMin, nightActive } from './babyUtil'
 import { flushQueue, pendingEntries, saveEntry, saveSleepToggle, takeDuplicate } from './babyQueue'
 
@@ -24,12 +25,7 @@ const BTN = 'rounded-xl font-bold text-base py-3 min-h-[48px] active:scale-[0.97
 const NIGHT_KEY = 'baby-night-v1'
 const NIGHT_NEXT = { off: 'on', on: 'auto', auto: 'off' }
 const NIGHT_LABEL = { off: '🌙 Night: off', on: '🌙 Night: on', auto: '🌙 Night: auto' }
-const TIMER_KEY = 'baby-feed-timer-v1'
 const SIDE = { L: 'left', R: 'right' }
-
-function readTimer() {
-  try { return JSON.parse(localStorage.getItem(TIMER_KEY) || 'null') } catch { return null }
-}
 
 export default function BabyCard() {
   const [s, setS] = useState(null)
@@ -43,8 +39,6 @@ export default function BabyCard() {
   const [notice, setNotice] = useState('')     // "Saved ✓" / "saved on this phone"
   const [waiting, setWaiting] = useState(() => pendingEntries().length)
   const [undo, setUndo] = useState([])         // ids hidden in the last 5 s, each with its own Undo
-  const [timer, setTimer] = useState(readTimer)
-  const [tick, setTick] = useState(() => Date.now())
   const [nightMode, setNightMode] = useState(() => { try { return localStorage.getItem(NIGHT_KEY) || 'off' } catch { return 'off' } })
   const [clock, setClock] = useState(() => new Date())
   const panelRef = useRef(null)
@@ -55,7 +49,7 @@ export default function BabyCard() {
 
   const load = useCallback(async () => {
     try {
-      const [card, list] = await Promise.all([daily.baby(), daily.babyEntries(limit)])
+      const [card, list] = await Promise.all([daily.baby(), daily.babyEntries(limit, feedUnit())])
       setS(card); setRecent(list.entries); setError('')
     } catch (e) { if (pendingEntries().length === 0) setError(e.message || 'Could not load the baby log') }
   }, [limit])
@@ -94,7 +88,6 @@ export default function BabyCard() {
     window.addEventListener('online', retryWaiting)
     return () => { clearInterval(t); window.removeEventListener('online', retryWaiting) }
   }, [retryWaiting])
-  useEffect(() => { if (!timer) return undefined; const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t) }, [timer])
   // A form opened under the buttons used to sit below the fold: bring it up.
   useEffect(() => { if (panel) panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [panel, editing])
 
@@ -134,21 +127,6 @@ export default function BabyCard() {
     try { await daily.babyHide(d.mine); await load(); flash('Mine hidden ✓') } catch (e) { setError(e.message || 'Could not undo') }
   }
 
-  const startTimer = side => {
-    const t = { side, start: Date.now() }
-    localStorage.setItem(TIMER_KEY, JSON.stringify(t)); setTimer(t); setTick(Date.now())
-  }
-  const clearTimer = () => { localStorage.removeItem(TIMER_KEY); setTimer(null) }
-  const stopTimer = async () => {
-    const t = timer; if (!t) return
-    const minutes = Math.max(1, Math.round((Date.now() - t.start) / 60000))
-    setBusy(true)
-    try {
-      await afterSave(await saveEntry({ kind: 'feed', side: t.side, minutes, at: new Date(t.start).toISOString() }))
-      clearTimer()
-    } catch (e) { setError(e.message || 'Could not save') } finally { setBusy(false) }
-  }
-
   if (!s) return <section className="rounded-2xl border border-charcoal-200 dark:border-charcoal-800 p-4 mb-3 text-charcoal-500">{error || 'Loading baby log…'}</section>
 
   const lf = s.last_feed, ld = s.last_diaper, nf = s.next_feed
@@ -168,7 +146,7 @@ export default function BabyCard() {
       {error && <p className="text-sm text-red-500 mb-2">{error}</p>}
       <div className="grid grid-cols-2 gap-2">
         <Stat night={night} label="Last feed">
-          {lf ? <>{lf.ago} ago<div className={`text-sm font-semibold ${acc}`}>{lf.side === 'bottle' ? `Bottle${lf.oz ? ` ${lf.oz} oz` : ''}` : `${lf.side === 'L' ? 'Left' : 'Right'}${lf.minutes ? ` · ${fmtMin(lf.minutes)}` : ''}`}</div></> : '—'}
+          {lf ? <>{lf.ago} ago<div className={`text-sm font-semibold ${acc}`}>{lf.label}{s.last_attempt && <span className="block text-xs font-semibold text-charcoal-500">Then: {s.last_attempt.label} · {s.last_attempt.ago} ago</span>}</div></> : '—'}
         </Stat>
         <Stat night={night} label="Next feed around">
           {nf ? <>{nf.local_time}<div className={`text-sm font-semibold ${nf.overdue ? 'text-red-400' : 'text-charcoal-500'}`}>{nf.overdue ? 'due now' : `in ${fmtMin(nf.in_minutes)}`}{lf?.next_side ? ` · ${lf.next_side === 'L' ? 'Left' : 'Right'} next` : ''}</div></> : <span className="text-charcoal-500 text-base">after 2 feeds</span>}
@@ -213,30 +191,7 @@ export default function BabyCard() {
         </div>
       )}
 
-      {timer ? (
-        <div data-testid="feed-timer" className="mt-3 rounded-xl border-2 border-orange-500 p-3 text-center">
-          <div className="text-xs tracking-widest uppercase text-charcoal-500">Feeding · {SIDE[timer.side]}</div>
-          <div className="text-4xl font-bold tabular-nums my-1" aria-live="off">{`${Math.floor((tick - timer.start) / 60000)}:${String(Math.floor(((tick - timer.start) % 60000) / 1000)).padStart(2, '0')}`}</div>
-          <div className="grid grid-cols-3 gap-2 mt-2">
-            <button type="button" onClick={clearTimer} className={`${BT} ${sec} text-sm`}>Cancel</button>
-            <button type="button" disabled={busy} onClick={stopTimer} className={`${BT} col-span-2 ${pri}`}>Stop &amp; save</button>
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-3 gap-2 mt-3">
-          {['L', 'R'].map(side => {
-            const next = lf?.next_side === side
-            return (
-              <button key={side} type="button" disabled={busy} onClick={add({ kind: 'feed', side })} className={`${BT} ${pri} ${next ? 'ring-2 ring-offset-2 ring-orange-300 dark:ring-offset-charcoal-900' : ''}`}>
-                Feed {SIDE[side]}{next && <span className="block text-[11px] font-semibold leading-none opacity-90">next side</span>}
-              </button>
-            )
-          })}
-          <button type="button" disabled={busy} onClick={add({ kind: 'feed', side: 'bottle' })} className={`${BT} ${pri}`}>Bottle</button>
-          <button type="button" onClick={() => startTimer(lf?.next_side || 'L')} className={`${BT} col-span-3 ${sec}`}>⏱ Time a feed · {SIDE[lf?.next_side || 'L']} side</button>
-          <button type="button" onClick={() => startTimer(lf?.next_side === 'L' ? 'R' : 'L')} className="col-span-3 -mt-1 min-h-[44px] text-sm text-charcoal-500 underline">Start the {SIDE[lf?.next_side === 'L' ? 'R' : 'L']} side instead</button>
-        </div>
-      )}
+      <FeedFlow s={s} night={night} BT={BT} pri={pri} sec={sec} acc={acc} onSaved={afterSave} setError={setError} load={load} />
       <div className="grid grid-cols-3 gap-2 mt-2">
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'wet' })} className={`${BT} ${sec}`}>Wet</button>
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'dirty' })} className={`${BT} ${sec}`}>Dirty</button>
@@ -279,7 +234,7 @@ export default function BabyCard() {
                 <b>{dayLabel(e.local_time)}</b>{' '}
                 {e.kind === 'pump' && `Pump ${e.side === 'both' ? 'both' : e.side}${e.oz ? ` ${e.oz} oz` : ''}`}
                 {e.kind === 'tummy' && `Tummy time ${e.minutes} min`}
-                {e.kind === 'feed' && (e.side === 'bottle' ? `Bottle${e.oz ? ` ${e.oz} oz` : ''}${e.milk ? ` ${e.milk}` : ''}` : `Feed ${SIDE[e.side] || e.side}${e.minutes ? ` ${fmtMin(e.minutes)}` : ''}`)}
+                {e.kind === 'feed' && <span className={e.attempt ? 'italic' : ''} data-testid={e.attempt ? 'attempt-row' : undefined}>{e.label || `Feed ${SIDE[e.side] || e.side}`}{e.attempt && <span className="text-charcoal-500"> (not counted as a feed)</span>}</span>}
                 {e.kind === 'diaper' && `Diaper ${e.diaper === 'both' ? 'wet + dirty' : e.diaper}${e.note ? ` (${e.note})` : ''}`}
                 {e.kind === 'sleep' && (e.end_at ? `Slept ${fmtMin(e.duration_minutes)}` : 'Sleeping')}
                 {e.kind === 'note' && e.note}
