@@ -10,8 +10,8 @@ PDF = b"%PDF-1.4 demo"
 
 def seed(user: dict, now: datetime | None = None) -> None:
     now = now or datetime(2026, 12, 27, 18, 0, tzinfo=timezone.utc)
-    baby_profile.update(user, {"name": "Baby girl", "sex": "girl"})
-    baby_medical.set_birth(user, {"hospital": "Demo Hospital", "doctor": "Demo", "apgar_1": 8, "apgar_5": 9,
+    baby_profile.update(user, {"name": "Baby girl", "sex": "girl", "birth_date": "2026-12-25", "birth_time": "6:32 PM"})
+    baby_medical.set_birth(user, {"at": "2026-12-25T18:32", "hospital": "Demo Hospital", "doctor": "Demo", "apgar_1": 8, "apgar_5": 9,
                                   "gestational_weeks": 39, "delivery_type": "vaginal"}, now=now)
     baby_medical.log_procedure(user, "vitamin_k", dose="1 mg", at="2026-12-25T19:00", now=now)
     baby_medical.log_procedure(user, "eye_ointment", at="2026-12-25T19:02", now=now)

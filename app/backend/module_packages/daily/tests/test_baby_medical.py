@@ -75,6 +75,8 @@ def test_lab_edit_recomputes_flag(anna):
     e = baby_health.edit_record(anna, r["id"], value="30")
     assert e["value_num"] == 30.0 and e["flagged"] is True
     e = baby_health.edit_record(anna, r["id"], flagged=False)
+    assert e["flagged"] is True  # an explicit False never hides an out-of-range lab
+    e = baby_health.edit_record(anna, r["id"], value="60", flagged=False)
     assert e["flagged"] is False
 
 
