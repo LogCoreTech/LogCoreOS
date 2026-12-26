@@ -31,11 +31,23 @@ export default function BabyExport({ onClose }) {
         <div>
           <div className="text-lg font-bold">{p.name || 'Baby'} — medical history</div>
           <div>{[p.birth_date && `Born ${p.birth_date}${p.birth_time ? ' ' + p.birth_time : ''}`, p.sex, b?.weight_oz && `birth weight ${lbOz(b.weight_oz)}${b.weight_g ? ` (${b.weight_g} g)` : ''}`, b?.length_in && `${b.length_in} in`, b?.hospital].filter(Boolean).join(' · ') || 'Birth details not entered yet.'}</div>
-          {b && <div>{[b.gestational_weeks && `${b.gestational_weeks} wk`, b.apgar_1 != null && b.apgar_5 != null && `APGAR ${b.apgar_1}/${b.apgar_5}`, b.delivery_type, b.doctor && `Dr. ${b.doctor}`].filter(Boolean).join(' · ')}</div>}
+          {b && <div>{[b.gestational_weeks && `${b.gestational_weeks} wk`, b.apgar_1 != null && b.apgar_5 != null && `APGAR ${b.apgar_1}/${b.apgar_5}`, b.delivery_type, b.doctor && (/^dr\b\.?/i.test(b.doctor.trim()) ? b.doctor.trim() : `Dr. ${b.doctor.trim()}`)].filter(Boolean).join(' · ')}</div>}
           {p.blood_type && <div>Blood type: {p.blood_type}</div>}
         </div>
         {d.allergies.length > 0 && <div><div className="font-bold">Allergies and reactions</div>{d.allergies.map(a => <div key={a.id}>{a.what}{a.reaction ? ` — ${a.reaction}` : ''}{a.severity !== 'unknown' ? ` (${a.severity})` : ''}</div>)}</div>}
-        <table className="w-full text-left align-top">
+        <div className="sm:hidden print:hidden">
+          {d.rows.map(r => {
+            const det = [r.detail, r.flag && r.ask_doctor, r.by && `logged by ${r.by}`].filter(Boolean).join(' · ')
+            return (
+              <div key={`m-${r.source}-${r.id}`} className="border-t border-charcoal-300 py-2 break-words">
+                <div className="font-bold">{fmt(r.ts)} · {r.title}</div>
+                {(r.value || r.flag) && <div>{r.value}{r.flag ? ' ⚑' : ''}</div>}
+                {det && <div className="text-xs">{det}</div>}
+              </div>
+            )
+          })}
+        </div>
+        <table className="w-full text-left align-top hidden sm:table print:table">
           <thead><tr className="text-xs uppercase"><th className="py-1 pr-2">When</th><th className="pr-2">What</th><th className="pr-2">Result</th><th>Details</th></tr></thead>
           <tbody>
             {d.rows.map(r => (
