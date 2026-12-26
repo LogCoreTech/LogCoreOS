@@ -119,6 +119,7 @@ function BirthForm({ onDone, onCancel }) {
       const tot = o.weight_oz != null ? Number(o.weight_oz) : (o.weight_g ? o.weight_g / 28.3495 : null)  // stored as before; shown as lb + oz
       if (tot) { o.wl = Math.floor(Math.round(tot * 10) / 10 / 16); o.wo = Math.round((tot - o.wl * 16) * 10) / 10 }
       if (o.delivery_type && !DELIVERY_PICK.some(d => d[0] === o.delivery_type)) o.delivery_type = ''  // an old typed value: pick again
+      o.w0 = `${o.wl ?? ''}|${o.wo ?? ''}`  // what the form showed first
       setF(o)
     }).catch(e => setMsg(e.message))
   }, [])
@@ -129,9 +130,9 @@ function BirthForm({ onDone, onCancel }) {
     try {
       const b = { at: f.at }
       ;['gestational_weeks', 'gestational_days', 'apgar_1', 'apgar_5', 'length_in', 'head_in'].forEach(k => { if (f[k] !== '' && f[k] != null) b[k] = Number(f[k]) })
-      if ((f.wl !== '' && f.wl != null) || (f.wo !== '' && f.wo != null)) b.weight_oz = Number(f.wl || 0) * 16 + Number(f.wo || 0)  // lb + oz in, ounces out
+      if (`${f.wl ?? ''}|${f.wo ?? ''}` !== f.w0 && ((f.wl !== '' && f.wl != null) || (f.wo !== '' && f.wo != null))) b.weight_oz = Number(f.wl || 0) * 16 + Number(f.wo || 0)  // lb + oz in, ounces out
       ;['hospital', 'doctor', 'note'].forEach(k => { if (f[k] != null) b[k] = f[k] })
-      if (f.delivery_type != null) b.delivery_type = f.delivery_type
+      if (f.delivery_type && DELIVERY_PICK.some(d => d[0] === f.delivery_type)) b.delivery_type = f.delivery_type  // only a picked value; an old typed one is left alone
       await daily.saveBirth(b)
       onDone()
     } catch (e) { setMsg(e.message || 'Could not save') }

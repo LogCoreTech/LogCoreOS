@@ -328,7 +328,7 @@ def clean_birth(c: dict) -> dict:
             out[f"{base}_in"] = _num(i, base, 0, hi)
         elif cm not in (None, ""):
             out[f"{base}_in"] = round(_num(cm, base, 0, hi * 2.54) / 2.54, 2)
-    if c.get("delivery_type") is not None:
+    if c.get("delivery_type") not in (None, ""):  # a blank never erases an older value
         out["delivery_type"] = pick(c["delivery_type"], DELIVERY_TYPES, "delivery", allow_blank=True)
     for k in ("hospital", "doctor", "note"):
         if c.get(k) is not None:

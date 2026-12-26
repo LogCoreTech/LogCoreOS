@@ -513,3 +513,10 @@ def test_timeline_before_compares_as_time_and_mcp_limit_is_clamped(anna):
     assert len(execute("get_baby_timeline", {"limit": 0}, anna)["rows"]) == 2
     props = next(t for t in TOOL_SCHEMAS if t["name"] == "get_baby_timeline")["input_schema"]["properties"]["limit"]
     assert props["minimum"] == 1 and props["maximum"] == 200
+
+
+def test_blank_delivery_type_never_erases_the_old_value(anna):
+    baby_medical.set_birth(anna, {"hospital": "Mercy", "delivery_type": "vaginal", "weight_oz": 102}, now=NOW)
+    r = baby_medical.set_birth(anna, {"delivery_type": "", "hospital": "Mercy"}, now=NOW)
+    assert r["delivery_type"] == "vaginal"
+    assert baby_profile.get()["delivery_type"] == "vaginal"
