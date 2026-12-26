@@ -16,7 +16,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from module_packages.daily.backend import baby, baby_growth, baby_medical, baby_profile, baby_vaccines
+from module_packages.daily.backend import baby, baby_growth, baby_meds, baby_medical, baby_profile, baby_vaccines
 from services import contacts_service
 from services.file_service import user_path
 from services.store import user_kv
@@ -188,7 +188,9 @@ def log_medicine(user, name, dose="", at=None, interval_hours=None, next_due=Non
         fields["next_due"] = _iso(baby._parse(next_due, user["name"], "next_due"))
     elif interval_hours not in (None, ""):
         fields["next_due"] = _iso(when + timedelta(hours=_num(interval_hours, "interval_hours")))
-    return _add(user, "medicine", fields, now, at)
+    rec = _add(user, "medicine", fields, now, at)
+    planned = baby_meds.tick(user["name"], rec)  # ticks the matching planned dose, if a plan has one
+    return {**rec, "planned_dose": planned} if planned else rec
 
 
 def log_vitamin_d(user, dose="as directed", at=None, now=None) -> dict:
@@ -437,6 +439,7 @@ def overview(now: datetime | None = None) -> dict:
     def by(ty):
         return sorted((r for r in recs if r["type"] == ty), key=lambda r: r["at"], reverse=True)
 
+    plans = baby_meds.view("", t)
     meds, due, seen = by("medicine"), [], set()
     for r in meds:  # the newest dose of each medicine decides its next due
         k = r["name"].lower()
@@ -449,7 +452,7 @@ def overview(now: datetime | None = None) -> dict:
     return {
         "rule": FEVER_RULE, "under_3_months": under_3_months(t.date().isoformat()),
         "temps": [_decorate(r) for r in by("temp")[:5]],
-        "jaundice": by("jaundice")[:5], "medicines": meds[:10], "medicine_due": due,
+        "jaundice": by("jaundice")[:5], "medicines": meds[:10], "medicine_due": due, "medicine_plans": plans["plans"], "next_medicine": plans["next"],
         "symptoms": by("symptom")[:10],
         "weights": [r for r in by("measure") if r.get("weight_oz")][:5],
         "appointments": by("appointment")[:10],

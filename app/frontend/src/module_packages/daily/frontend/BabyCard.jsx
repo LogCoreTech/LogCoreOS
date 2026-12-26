@@ -173,6 +173,12 @@ export default function BabyCard() {
         {s.tummy_today_minutes > 0 && <> · Tummy <b>{s.tummy_today_minutes} min</b></>}
       </p>}
 
+      {s.next_medicine && (
+        <p className={`mt-1 text-base ${s.next_medicine.status === 'missed' ? 'text-red-500 font-bold' : s.next_medicine.status === 'due' ? 'font-bold text-orange-500' : ''}`} data-testid="next-medicine">
+          💊 {s.next_medicine.text}{s.next_medicine.status === 'missed' ? ' · missed' : ''}
+        </p>
+      )}
+
       {s.newborn && (
         <div data-testid="newborn-block" className={`mt-2 rounded-xl px-3 py-2 text-sm ${night ? 'bg-neutral-900' : 'bg-charcoal-100 dark:bg-charcoal-800'}`}>
           <div className="flex items-baseline justify-between">

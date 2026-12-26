@@ -3,7 +3,7 @@ and changed here: the daily chain, the focus, the seven areas, the 2-minute
 list and the settings. Reads are grantable with Today -> read; writes need
 Today -> write. Same shape as the Calendar module's agent_tools.py."""
 
-from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service, sleep_log
+from module_packages.daily.backend import baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, service, sleep_log
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD (default: today)"}
 _PROFILE = {
@@ -265,6 +265,21 @@ TOOL_SCHEMAS = [
         "input_schema": _obj({"name": {"type": "string"}, "dose": {"type": "string"}, "interval_hours": {"type": "number"}, "next_due": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["name"]),
     },
     {
+        "name": "add_baby_medicine_plan",
+        "description": "Create a baby medicine dose plan: name, doses = list of {on: YYYY-MM-DD, amount: '4 drops', done_record_id?}, hour/minute of the daily reminder (default 9:00 local), note. Each due dose pushes a reminder to both parents once; logging the medicine (log_medicine, same name, within 3 days) ticks the nearest planned dose. Loading the same plan twice does nothing.",
+        "input_schema": _obj({"name": {"type": "string"}, "doses": {"type": "array", "items": {"type": "object", "properties": {"on": {"type": "string"}, "amount": {"type": "string"}, "done_record_id": {"type": "string"}}}}, "hour": {"type": "integer"}, "minute": {"type": "integer"}, "note": {"type": "string"}}, ["name", "doses"]),
+    },
+    {
+        "name": "get_baby_medicine_plan",
+        "description": "The baby's medicine plans: each dose done / due (today) / upcoming / missed, plus the 'next:' line (e.g. 'next: Natal K, 2 drops, Fri').",
+        "input_schema": _NONE,
+    },
+    {
+        "name": "hide_baby_medicine_plan",
+        "description": "Hide a medicine plan (kept, not deleted); restore=true brings it back.",
+        "input_schema": _obj({"id": {"type": "string"}, "restore": {"type": "boolean"}}, ["id"]),
+    },
+    {
         "name": "log_vitamin_d",
         "description": "Log vitamin D drops given (next due in 24 hours).",
         "input_schema": _obj({"dose": {"type": "string"}, "at": _AT}),
@@ -419,6 +434,7 @@ TOOL_SCHEMAS = [
     },
 ]
 READ_TOOLS = [
+    "get_baby_medicine_plan",
     "get_sleep",
     "get_member_timeline",
     "get_member_blood_type",
@@ -501,6 +517,9 @@ def execute(name: str, inputs: dict, user: dict):
         "log_baby_measurement": lambda: baby_health.log_measure(user, i.get("weight_oz"), i.get("length_in"), i.get("head_in"), on=i.get("on"), note=i.get("note") or ""),
         "log_jaundice": lambda: baby_health.log_jaundice(user, i.get("note") or "", i.get("bilirubin"), i.get("where") or "", at=i.get("at")),
         "log_medicine": lambda: baby_health.log_medicine(user, i.get("name"), i.get("dose") or "", at=i.get("at"), interval_hours=i.get("interval_hours"), next_due=i.get("next_due"), note=i.get("note") or ""),
+        "add_baby_medicine_plan": lambda: baby_meds.add_plan(user, i.get("name"), i.get("doses") or [], i.get("hour", 9), i.get("minute", 0), i.get("note") or ""),
+        "get_baby_medicine_plan": lambda: baby_meds.view(user["name"]),
+        "hide_baby_medicine_plan": lambda: baby_meds.set_hidden(user, i.get("id"), not i.get("restore")),
         "log_vitamin_d": lambda: baby_health.log_vitamin_d(user, i.get("dose") or "as directed", at=i.get("at")),
         "log_symptom": lambda: baby_health.log_symptom(user, i.get("symptom"), i.get("note") or "", at=i.get("at")),
         "get_baby_health": lambda: baby_health.overview(),

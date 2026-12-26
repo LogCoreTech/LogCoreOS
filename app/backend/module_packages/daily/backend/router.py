@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service, sleep_log
+from module_packages.daily.backend import baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, service, sleep_log
 from routers.auth import require_module
 from services import family_scope
 from services.rate_limiter import rate_limit
@@ -177,7 +177,7 @@ class BabyEdit(BaseModel):
 
 @router.get("/baby")
 def baby_card(user: dict = Depends(_not_guest)):
-    return baby.card(user)
+    return {**baby.card(user), "next_medicine": baby_meds.view(user["name"])["next"]}
 
 
 @router.get("/baby/entries")
@@ -350,6 +350,27 @@ def baby_health_hide(record_id: str, user: dict = Depends(_require)):
 @router.post("/baby/health/records/{record_id}/restore")
 def baby_health_restore(record_id: str, user: dict = Depends(_require)):
     return _run(baby_health.set_hidden, user, record_id, False)
+
+
+@router.get("/baby/medicine-plans")
+def baby_med_plans(user: dict = Depends(_not_guest)):
+    return baby_meds.view(user["name"])
+
+
+@router.post("/baby/medicine-plans")
+def baby_med_plan_add(body: dict, user: dict = Depends(_require)):
+    return _run(baby_meds.add_plan, user, body.get("name"), body.get("doses") or [],
+                body.get("hour", 9), body.get("minute", 0), body.get("note") or "")
+
+
+@router.post("/baby/medicine-plans/{plan_id}/hide")
+def baby_med_plan_hide(plan_id: str, user: dict = Depends(_require)):
+    return _run(baby_meds.set_hidden, user, plan_id, True)
+
+
+@router.post("/baby/medicine-plans/{plan_id}/restore")
+def baby_med_plan_restore(plan_id: str, user: dict = Depends(_require)):
+    return _run(baby_meds.set_hidden, user, plan_id, False)
 
 
 @router.get("/baby/growth")

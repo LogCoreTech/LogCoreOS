@@ -1,0 +1,22 @@
+{
+  "name": "Natal K",
+  "note": "Vitamin K oral drops, Fridays. Day 1 (4 drops) was given 2026-12-26 4:10 AM; its medicine record is linked below.",
+  "hour": 9,
+  "minute": 0,
+  "doses": [
+    {"on": "2026-12-26", "amount": "4 drops", "done_record_id": "7707c8cd90", "done_at": "2026-12-26T10:10:00+00:00"},
+    {"on": "2027-01-01", "amount": "4 drops"},
+    {"on": "2027-01-08", "amount": "2 drops"},
+    {"on": "2027-01-15", "amount": "2 drops"},
+    {"on": "2027-01-22", "amount": "2 drops"},
+    {"on": "2027-01-29", "amount": "2 drops"},
+    {"on": "2027-02-05", "amount": "2 drops"},
+    {"on": "2027-02-12", "amount": "2 drops"},
+    {"on": "2027-02-19", "amount": "2 drops"},
+    {"on": "2027-02-26", "amount": "2 drops"},
+    {"on": "2027-03-05", "amount": "2 drops"},
+    {"on": "2027-03-12", "amount": "2 drops"},
+    {"on": "2027-03-19", "amount": "2 drops"},
+    {"on": "2027-03-26", "amount": "2 drops"}
+  ]
+}

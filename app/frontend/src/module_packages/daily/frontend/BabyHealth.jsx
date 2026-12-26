@@ -7,6 +7,7 @@ import { growthCsv } from './babyUtil'
 
 // Baby slice 2: health log, growth chart, visits + vaccines, firsts with photos.
 // Big targets and high contrast: made to be read at 3 AM. Plain facts only.
+const DOSE = { done: 'bg-green-600 text-white', due: 'bg-orange-500 text-on-accent', missed: 'bg-red-500 text-white', upcoming: 'bg-charcoal-200 dark:bg-charcoal-700' }
 const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 const BTN = 'w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3'
 const BOX = 'rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-2'
@@ -48,6 +49,27 @@ function HealthTab({ h, reload }) {
         <button type="button" className={BTN} onClick={run(async () => { setLast(await daily.healthAdd('temp', { value: Number(t.value), unit: t.unit })); setT({ ...t, value: '' }) })}>Log temperature</button>
         <ul className="text-sm">{h.temps.map(x => <li key={x.id} className={x.call_doctor_now ? 'text-red-500 font-bold' : ''}>{fmt(x.at)} · {x.f} F / {x.c} C · {x.by}</li>)}</ul>
       </div>
+
+      {h.medicine_plans?.length > 0 && (
+        <div className={BOX} data-testid="med-plans">
+          <div className="font-bold">Medicine schedule</div>
+          {h.next_medicine && <p className="text-base font-semibold text-orange-500" data-testid="next-medicine-health">💊 {h.next_medicine.text}</p>}
+          {h.medicine_plans.map(p => (
+            <div key={p.id}>
+              <div className="font-semibold">{p.name} <span className="text-sm font-normal text-charcoal-500">{p.counts.done} of {p.doses.length} done · reminder {String(p.hour).padStart(2, '0')}:{String(p.minute).padStart(2, '0')}</span></div>
+              <ul className="text-sm divide-y divide-charcoal-200 dark:divide-charcoal-800">
+                {p.doses.map(d => (
+                  <li key={d.id} className="py-1 flex items-center gap-2">
+                    <span className="w-24 shrink-0">{new Date(d.on + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+                    <span className="flex-1">{d.amount}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${DOSE[d.status]}`}>{d.status === 'upcoming' ? 'later' : d.status}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className={BOX}>
         <div className="font-bold">Medicine and vitamin D</div>

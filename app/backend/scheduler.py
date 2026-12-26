@@ -300,6 +300,16 @@ def job_home_reminders():
         logger.exception("home reminders failed")
 
 
+def job_baby_medicine_reminders():
+    """Baby medicine doses due today: one push per dose to every parent."""
+    try:
+        from module_packages.daily.backend import baby_meds
+
+        baby_meds.run_reminders()
+    except Exception:
+        logger.exception("baby medicine reminders failed")
+
+
 def _custom_job_id(user_name: str, suggestion_id: str) -> str:
     return f"custom__{user_name}__{suggestion_id}"
 
@@ -441,6 +451,7 @@ def start():
     scheduler.add_job(job_finance_nightly, _cron(hour=7, minute=30), id="finance_nightly")
     scheduler.add_job(job_people_reminders, _cron(hour=8, minute=5), id="people_reminders")
     scheduler.add_job(job_home_reminders, _cron(hour=8, minute=10), id="home_reminders")
+    scheduler.add_job(job_baby_medicine_reminders, _cron(minute="*/15"), id="baby_medicine_reminders")
     # What's-New catch-up: update.sh stamps installed_version.json only after the
     # restarted app passes its health check, so the in-lifespan announce misses
     # fresh updates. One-shot re-check well after the stamp has landed.
