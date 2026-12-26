@@ -181,10 +181,23 @@ function BabyBody({ b }) {
 
 // Overview | History tabs for a grown-up's page (the baby's history lives on the Today screen).
 function Tabs({ tab, setTab }) {
+  const keys = ['overview', 'history']
+  const onKey = e => {  // role=tablist pattern: arrows, Home, End move the selection and the focus
+    const i = keys.indexOf(tab)
+    let n = null
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') n = keys[(i + 1) % keys.length]
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') n = keys[(i + keys.length - 1) % keys.length]
+    else if (e.key === 'Home') n = keys[0]
+    else if (e.key === 'End') n = keys[keys.length - 1]
+    if (!n) return
+    e.preventDefault()
+    setTab(n)
+    e.currentTarget.querySelector(`[data-testid="tab-${n}"]`)?.focus()
+  }
   return (
-    <div className="grid grid-cols-2 gap-1.5 mb-3" role="tablist" aria-label="Page section">
+    <div className="grid grid-cols-2 gap-1.5 mb-3" role="tablist" aria-label="Page section" onKeyDown={onKey}>
       {[['overview', 'Overview'], ['history', 'History']].map(([k, l]) => (
-        <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`tab-${k}`} onClick={() => setTab(k)}
+        <button key={k} type="button" role="tab" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} data-testid={`tab-${k}`} onClick={() => setTab(k)}
           className={`min-h-[44px] rounded-xl font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>
       ))}
     </div>
