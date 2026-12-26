@@ -201,6 +201,7 @@ class TimerStop(BaseModel):
     left_oz: float | None = None
     note: str = ""
     timer_id: str | None = None
+    stopped_at: str | None = None  # the real Stop tap (the Save tap comes later)
 
 
 class TimerId(BaseModel):

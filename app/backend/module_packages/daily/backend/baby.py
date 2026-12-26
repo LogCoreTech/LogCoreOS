@@ -419,6 +419,19 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                     y[k] = v.lower()
                 elif k == "note":
                     y[k] = str(v).strip()
+            if y["kind"] == "feed" and y.get("side") in ("L", "R", "bottle") and any(k in changes and changes[k] is not None for k in ("minutes", "oz", "left_oz", "side")):
+                # derived parts (sides split, outcome, attempt, then_bottle) are rebuilt from the edited numbers
+                if changes.get("minutes") is not None:
+                    y.pop("sides", None)  # the old per-side split no longer adds up
+                if changes.get("side") is not None and x.get("side") != y["side"]:
+                    y.pop("sides", None)
+                    if y.get("outcome") and y["outcome"] not in (BOTTLE_OUTCOMES if y["side"] == "bottle" else BREAST_OUTCOMES):
+                        y.pop("outcome", None)
+                for k in ("attempt", "then_bottle"):
+                    y.pop(k, None)
+                y.update(_feed_fields(y["side"], y.get("minutes"), y.get("oz"), y.get("milk"), y.get("outcome"), y.get("sides"), y.get("left_oz")))
+                if "minutes" not in y and x.get("minutes") is not None:
+                    y["minutes"] = x["minutes"]
             if y["kind"] == "sleep" and y.get("end_at") and datetime.fromisoformat(y["end_at"]) < datetime.fromisoformat(y["at"]):
                 raise ValueError("Sleep can't end before it starts")
             x.clear()
@@ -778,13 +791,16 @@ def feed_timer_start(user: dict, type: str | None = None, at: str | None = None,
     returned as it is: state 'running'. `at` = the real tap time of a queued/late start."""
     _can_write(user)
     t = _utc(now)
-    when = _parse(at, user["name"], "at") if at else t
+    when = min(_parse(at, user["name"], "at"), t) if at else t
     box: dict[str, Any] = {}
 
     def mutate(cur):
         cur = cur or {"entries": []}
         if cur.get("timer"):
             box["state"] = "running"
+            return cur
+        if timer_id and any(h.get("id") == timer_id for h in cur.get("timer_history", [])):
+            box["state"] = "cancelled"  # a retried start after the feed was thrown away
             return cur
         if timer_id and any(x["id"] == timer_id for x in cur["entries"]):
             box["state"] = "already_stopped"  # a retried start after the feed was finished
@@ -832,6 +848,7 @@ def feed_timer_stop(
     left_oz: float | None = None,
     note: str = "",
     timer_id: str | None = None,
+    stopped_at: str | None = None,
     now: datetime | None = None,
 ) -> dict:
     """Stop and finish in ONE atomic call: writes the entry (sides with their minutes, outcome,
@@ -850,7 +867,14 @@ def feed_timer_stop(
                     box["entry"], box["state"] = x, "already_stopped"
                     return cur
             raise ValueError("No feed is running (it may have been stopped on the other phone).")
-        mins = _segment_minutes(tm, t)
+        end = t
+        if stopped_at:  # the real Stop tap, not the later Save tap; bad values fall back to now
+            try:
+                sa = _parse(stopped_at, user["name"], "stopped_at")
+                end = max(min(sa, t), datetime.fromisoformat(tm["segments"][-1]["at"]))
+            except Exception:
+                end = t
+        mins = _segment_minutes(tm, end)
         breast = {k: v for k, v in mins.items() if k in ("L", "R")}
         bottle_min = mins.get("bottle")
         if breast:
@@ -860,7 +884,7 @@ def feed_timer_stop(
         else:
             fields = _feed_fields("bottle", bottle_min, oz, milk, outcome, None, left_oz)
         e = {
-            "id": tm["id"], "kind": "feed", "at": tm["started_at"], "end_at": _iso(t), "by": tm["by"],
+            "id": tm["id"], "kind": "feed", "at": tm["started_at"], "end_at": _iso(end), "by": tm["by"],
             "stopped_by": user["name"], "note": (note or "").strip(), "created_at": _iso(t), "hidden": False,
             "source": "timer", **fields,
         }
@@ -887,6 +911,10 @@ def feed_timer_cancel(user: dict, timer_id: str | None = None, now: datetime | N
         if tm and (not timer_id or tm["id"] == timer_id):
             cur.setdefault("timer_history", []).append({**tm, "cancelled_at": _iso(t), "cancelled_by": user["name"]})
             cur["timer"] = None
+        elif timer_id and any(h.get("id") == timer_id for h in cur.get("timer_history", [])):
+            pass  # already cancelled (double tap / other phone): fine
+        elif timer_id:
+            raise ValueError("That feed isn't running (it may have been stopped on the other phone).")
         return cur
 
     user_kv.update(FAMILY_STORE, KEY, mutate, {"entries": []})

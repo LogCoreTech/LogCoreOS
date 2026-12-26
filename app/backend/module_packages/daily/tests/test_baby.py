@@ -602,3 +602,51 @@ def test_earlier_feed_and_mcp_shape(users):
     assert baby.summary("Anna", NOW)["feeds_today"] == 2
     e = baby.edit_entry(anna, out["id"], outcome="little")
     assert "attempt" not in e and baby.summary("Anna", NOW)["feeds_today"] == 3
+
+
+def test_timer_stop_uses_the_stop_tap_time_and_clamps(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0010")
+    stop_tap = (NOW + timedelta(minutes=7)).isoformat()
+    e = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0010", stopped_at=stop_tap, now=NOW + timedelta(minutes=10))["entry"]
+    assert e["minutes"] == 7 and e["end_at"].startswith(stop_tap[:16])
+    baby.feed_timer_start(anna, "R", now=NOW + timedelta(minutes=20), timer_id="tm0011")
+    fut = (NOW + timedelta(minutes=90)).isoformat()
+    e2 = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0011", stopped_at=fut, now=NOW + timedelta(minutes=26))["entry"]
+    assert e2["minutes"] == 6  # a future stop time is clamped to now
+    baby.feed_timer_start(anna, "L", now=NOW + timedelta(minutes=40), timer_id="tm0012")
+    e3 = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0012", stopped_at="garbage", now=NOW + timedelta(minutes=44))["entry"]
+    assert e3["minutes"] == 4
+
+
+def test_timer_start_clamps_future_at_and_retry_after_cancel_stays_cancelled(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "L", at=(NOW + timedelta(hours=2)).isoformat(), now=NOW, timer_id="tm0013")
+    assert baby.feed_timer_get(anna, NOW)["timer"]["started_at"].startswith(NOW.isoformat()[:16])
+    baby.feed_timer_cancel(anna, timer_id="tm0013", now=NOW)
+    r = baby.feed_timer_start(anna, "L", now=NOW + timedelta(minutes=1), timer_id="tm0013")
+    assert r["state"] == "cancelled" and r["timer"] is None
+
+
+def test_timer_cancel_wrong_id_is_an_error_and_keeps_the_timer(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0014")
+    with pytest.raises(ValueError):
+        baby.feed_timer_cancel(anna, timer_id="zz9999", now=NOW)
+    assert baby.feed_timer_get(anna, NOW)["timer"]["id"] == "tm0014"
+
+
+def test_edit_minutes_oz_side_recompute_derived_fields(users):
+    anna, _ = users
+    baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0015")
+    baby.feed_timer_switch(anna, "R", timer_id="tm0015", now=NOW + timedelta(minutes=5))
+    e = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0015", now=NOW + timedelta(minutes=9))["entry"]
+    assert e.get("sides")
+    e = baby.edit_entry(anna, "tm0015", minutes=20)
+    assert "sides" not in e and e["minutes"] == 20
+    e = baby.edit_entry(anna, "tm0015", oz=2)
+    assert e["then_bottle"]
+    e = baby.edit_entry(anna, "tm0015", oz=0)
+    assert not e.get("then_bottle")
+    e = baby.edit_entry(anna, "tm0015", side="bottle")
+    assert "outcome" not in e or e["outcome"] in ("finished", "left_some", "refused")

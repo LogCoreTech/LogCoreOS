@@ -118,6 +118,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const [cancelAsk, setCancelAsk] = useState(false)
   const [keepGoing, setKeepGoing] = useState(0) // minute mark the "Still feeding?" was waved off at
   const [f, setF] = useState(blank)
+  const [stoppedAt, setStoppedAt] = useState(null) // the real Stop tap, sent with Save
   const [tick, setTick] = useState(() => Date.now())
   const [skew, setSkew] = useState(0)
   const [ago, setAgo] = useState(10)
@@ -144,13 +145,13 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const types = tm ? [...new Set(tm.segments.map(x => x.type))] : []
   const breast = types.some(x => x !== 'bottle')
   const bottle = types.includes('bottle')
-  const openFinish = () => { setF({ ...blank(), thenBottle: false }); setSheet('finish') }
+  const openFinish = () => { setStoppedAt(new Date(Date.now() + skew).toISOString()); setF({ ...blank(), thenBottle: false }); setSheet('finish') }
   const stop = () => run(async () => {
-    await daily.timerStop({ timer_id: tm.id, ...body(f, breast, bottle, unit) })
+    await daily.timerStop({ timer_id: tm.id, stopped_at: stoppedAt || undefined, ...body(f, breast, bottle, unit) })
     setSheet(null); await onSaved('saved')
   })
 
-  const nowMs = tick + skew
+  const nowMs = (sheet === 'finish' && stoppedAt) ? Date.parse(stoppedAt) : tick + skew
   const elapsed = tm ? nowMs - Date.parse(tm.started_at) : 0
   const live = {}
   if (tm) tm.segments.forEach((sg, i) => {
