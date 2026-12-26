@@ -235,7 +235,7 @@ def test_profile_and_contact_link(users):
     p = baby_profile.create_birth_record(
         anna,
         {"name": "Baby Bailey", "birth_date": "2026-12-25", "birth_weight_oz": 116, "length_in": 20,
-         "apgar_1": 8, "apgar_5": 9, "blood_type": "O+", "hospital": "St. Mary's", "delivery_type": "induction"},
+         "apgar_1": 8, "apgar_5": 9, "blood_type": "O+", "hospital": "St. Mary's", "delivery_type": "Vaginal (induced)"},
     )
     assert p["contact_id"]
     c = contacts_service.get_contact(contacts_service.pool_for(), p["contact_id"])
