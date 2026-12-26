@@ -699,11 +699,11 @@ def _log_row(e: dict) -> dict:
         value = e.get("diaper", "")
     elif k == "feed":
         value = " ".join(x for x in (e.get("side", ""), f'{e["minutes"]:g} min' if e.get("minutes") else "",
-                                     f'{e["oz"]:g} oz' if e.get("oz") else "") if x)
+                                     baby.amount_text(e) if e.get("oz") else "") if x)
     elif k == "sleep":
         value = "until " + e["end_at"][11:16] + " UTC" if e.get("end_at") else "asleep"
     elif k in ("pump", "tummy"):
-        value = " ".join(x for x in (f'{e["oz"]:g} oz' if e.get("oz") else "", f'{e["minutes"]:g} min' if e.get("minutes") else "") if x)
+        value = " ".join(x for x in (baby.amount_text(e) if e.get("oz") else "", f'{e["minutes"]:g} min' if e.get("minutes") else "") if x)
     return {"id": e["id"], "kind": k, "source": "log", "ts": e["at"], "title": title, "value": value,
             "detail": e.get("note", ""), "flag": False, "by": e.get("by", ""), "hidden": bool(e.get("hidden")),
             "editable": False}

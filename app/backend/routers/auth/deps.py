@@ -83,6 +83,8 @@ def get_current_user(
     user = auth_service.get_user_by_id(payload["sub"])
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if auth_service.is_no_login(user):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This member cannot sign in")
     # Attach jti and exp so logout can revoke with persistence
     user["_jti"] = payload.get("jti")
     user["_exp"] = payload.get("exp")

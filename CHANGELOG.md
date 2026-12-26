@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## 0.13.9 (loop round 5b, branch loop-r5)
+
+- **The baby is a real household member.** She gets an account that has no password and can never sign in (login, 2FA and password reset all refuse it), linked to her existing contact (that contact becomes her own profile; nothing is copied or lost). She shows in Household, Family and every member picker, including `list_household_members` and shared-task `assigned_to`. One-time, backed-up, re-runnable box script: `docker exec logcore-app python -m module_packages.daily.backend.baby_member --backup-dir /data/brain/_backups` (copy `docker/backup.sh` first).
+- **Feeding in ml or oz, for the whole family.** The unit is one family setting stored on the baby profile (`feed_unit`), so both phones follow it; the finish sheet's toggle changes it for everyone, oz and ml always offered. Feed finish sheet, left over, pump, today's totals, Recent entries, timeline, export and MCP replies all show the chosen unit. ml uses 5 steps and the number can be typed exactly. An amount typed in ml is stored as that exact ml (plus the same amount in oz for totals); old oz rows are untouched and just convert for display. MCP: `ml` / `left_ml` on log_feed, log_pump, add_baby_entry, edit_baby_entry; `feed_unit` on update_baby_profile.
+
 ## 0.13.8 (loop round 5, branch loop-r5)
 
 - **Advanced sleep for Elora, Anthony and Jaylin.** A Sleep tab (baby: under Health; grown-ups: on their own page) with one big Start/Stop, last night and naps, day vs night, longest stretch, wakes, wake windows against her age, 7- and 14-day chart and a 7 PM-7 PM strip per day. New `sleep_log.py`, routes under `/api/v1/daily/sleep/...`, MCP tool `get_sleep`.

@@ -16,7 +16,7 @@ export const daily = {
   babyAdd:    (body)            => post('/daily/baby/entries', body),
   babySleep:  (body = {})       => post('/daily/baby/sleep', body),
   babyReport: (days = 7)        => get(`/daily/baby/report?days=${days}`),
-  babyEntries:(limit = 8, unit = 'oz') => get(`/daily/baby/entries?limit=${limit}&unit=${unit}`),
+  babyEntries:(limit = 8) => get(`/daily/baby/entries?limit=${limit}`),
   timerStart: (body)            => post('/daily/baby/feed-timer/start', body),
   timerSwitch:(body)            => post('/daily/baby/feed-timer/switch', body),
   timerStop:  (body)            => post('/daily/baby/feed-timer/stop', body),

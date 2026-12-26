@@ -152,6 +152,8 @@ class BabyBody(BaseModel):
     outcome: str | None = None       # breast: well/little/none; bottle: finished/left_some/refused
     sides: dict[str, float] | None = None   # {"L": 8, "R": 5} minutes per breast
     left_oz: float | None = None
+    ml: float | None = None
+    left_ml: float | None = None
     # Client-made id so a retried save (bad Wi-Fi) can never log twice.
     entry_id: str | None = Field(default=None, pattern=r"^[a-z0-9]{6,32}$")
 
@@ -165,6 +167,8 @@ class BabyEdit(BaseModel):
     milk: str | None = None
     outcome: str | None = None
     left_oz: float | None = None
+    ml: float | None = None
+    left_ml: float | None = None
     diaper: str | None = None
     note: str | None = None
 
@@ -176,9 +180,9 @@ def baby_card(user: dict = Depends(_not_guest)):
 
 @router.get("/baby/entries")
 def baby_entries(
-    date: str | None = None, limit: int = 50, include_hidden: bool = False, unit: str = "oz", user: dict = Depends(_not_guest)
+    date: str | None = None, limit: int = 50, include_hidden: bool = False, unit: str | None = None, user: dict = Depends(_not_guest)
 ):
-    return baby.list_entries(user["name"], date, limit, include_hidden, unit="ml" if unit == "ml" else "oz")
+    return baby.list_entries(user["name"], date, limit, include_hidden, unit=unit if unit in ("oz", "ml") else None)
 
 
 @router.post("/baby/entries")
@@ -202,6 +206,8 @@ class TimerStop(BaseModel):
     oz: float | None = None
     milk: str | None = None
     left_oz: float | None = None
+    ml: float | None = None
+    left_ml: float | None = None
     note: str = ""
     timer_id: str | None = None
     stopped_at: str | None = None  # the real Stop tap (the Save tap comes later)
@@ -394,7 +400,7 @@ def baby_timeline(kinds: str | None = None, daily: bool = False, include_hidden:
 def baby_export(user: dict = Depends(_not_guest)):
     """Everything medical, oldest first, plus the profile and vaccines: the data of the print page."""
     return {**baby_medical.export_rows(user["name"]), "profile": baby_profile.get(),
-            "vaccines": baby_health.vaccine_schedule(), "growth": baby_health.growth()}
+            "vaccines": baby_health.vaccine_schedule(), "growth": baby_health.growth(), "unit": baby.family_unit()}
 
 
 @router.get("/baby/birth")

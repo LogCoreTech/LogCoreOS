@@ -189,8 +189,18 @@ def today_for_user(user_name: str) -> date:
         return datetime.now(timezone.utc).date()
 
 
+# A member who can never sign in (a baby): no password, no usable credential.
+NO_LOGIN_HASH = "!no-login"
+
+
 def verify_password(plain: str, hashed: str) -> bool:
+    if not hashed or hashed == NO_LOGIN_HASH:
+        return False
     return pwd_context.verify(plain, hashed)
+
+
+def is_no_login(user: dict | None) -> bool:
+    return bool(user) and (bool(user.get("no_login")) or user.get("hashed_password") == NO_LOGIN_HASH)
 
 
 def hash_password(plain: str) -> str:
@@ -237,6 +247,30 @@ def create_user(
     return user
 
 
+def create_member_no_login(name: str, timezone: str = "UTC", member_id: str | None = None) -> dict:
+    """A household member with no password and no way to sign in (a baby). Idempotent by name:
+    an existing account of that name is returned unchanged. The email is a reserved
+    address that can't receive mail."""
+    if not _NAME_RE.match(name):
+        raise ValueError("Name must be 1-60 characters: letters, numbers, spaces, apostrophes, hyphens, underscores.")
+    existing = users_store.get_by_name(name)
+    if existing:
+        return existing
+    uid = member_id or str(uuid_module.uuid4())
+    user = {
+        "id": uid,
+        "email": f"member-{uid}@no-login.invalid",
+        "name": name,
+        "role": "member",
+        "hashed_password": NO_LOGIN_HASH,
+        "no_login": True,
+        "timezone": timezone,
+        "created_at": datetime.now(ZoneInfo("UTC")).isoformat(),
+    }
+    users_store.insert(user)
+    return user
+
+
 _SAFE_FIELDS = {"id", "email", "name", "role", "created_at"}
 
 
@@ -278,12 +312,17 @@ def authenticate(email: str, password: str) -> dict | None:
     if user is None:
         verify_password(password, _DUMMY_HASH)
         return None
+    if is_no_login(user):
+        verify_password(password, _DUMMY_HASH)  # same timing as a bad password
+        return None
     if not verify_password(password, user["hashed_password"]):
         return None
     return user
 
 
 def create_token(user: dict) -> str:
+    if is_no_login(user):
+        raise ValueError("This member cannot sign in")
     session_minutes = get_effective_session_minutes()
     payload = {
         "sub": user["id"],

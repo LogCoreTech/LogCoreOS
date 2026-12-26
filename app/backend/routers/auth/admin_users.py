@@ -300,6 +300,8 @@ def admin_reset_password(
     target = auth_service.get_user_by_id(user_id)
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+    if auth_service.is_no_login(target):
+        raise HTTPException(status_code=400, detail="This member has no login (a baby); there is no password to reset")
     temp_password = secrets.token_urlsafe(12)
     auth_service.update_user(
         user_id,

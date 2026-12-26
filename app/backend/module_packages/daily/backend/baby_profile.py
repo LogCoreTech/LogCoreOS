@@ -19,7 +19,7 @@ TEXT = (
     "blood_type", "notes",
 )
 NUMBERS = ("birth_weight_oz", "length_in", "head_circumference_in", "apgar_1", "apgar_5")
-FIELDS = TEXT + NUMBERS + ("contact_id",)
+FIELDS = TEXT + NUMBERS + ("contact_id", "member_id", "member_name", "feed_unit")
 LB = 0.45359237 / 16  # kg per oz
 
 
@@ -49,6 +49,11 @@ def _clean(changes: dict) -> dict:
             if n < 0:
                 raise ValueError(f"{k} can't be negative")
             out[k] = n
+    if changes.get("feed_unit") is not None:
+        u = str(changes["feed_unit"]).strip().lower()
+        if u not in ("oz", "ml"):
+            raise ValueError("feed_unit must be oz or ml")
+        out["feed_unit"] = u
     if out.get("birth_date"):
         from datetime import date
 

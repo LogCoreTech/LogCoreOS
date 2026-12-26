@@ -101,7 +101,29 @@ def _can_write(user: dict) -> None:
 _SIDE_WORDS = {"left": "L", "l": "L", "right": "R", "r": "R", "bottle": "bottle", "b": "bottle"}
 
 
-def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=None, left_oz=None) -> dict:
+def _amount_fields(oz_key: str, oz, ml) -> dict:
+    """An amount, kept exactly as typed. `ml` given: the entry keeps the typed ml AND the same amount in oz
+    (ml / 29.5735, unrounded) so every total still adds up; the unit it was entered in is remembered.
+    Only `oz` given: just oz, as before (old rows look like this). Display converts, storage never rounds."""
+    out: dict[str, Any] = {}
+    ml_key = "ml" if oz_key == "oz" else "left_ml"
+    if ml is not None:
+        n = float(ml)
+        if n < 0:
+            raise ValueError(f"{ml_key} can't be negative")
+        out[ml_key] = n
+        out[oz_key] = n / ML_PER_OZ
+        out["unit"] = "ml"
+    elif oz is not None:
+        n = float(oz)
+        if n < 0:
+            raise ValueError(f"{oz_key} can't be negative")
+        out[oz_key] = n
+        out.setdefault("unit", "oz")
+    return out
+
+
+def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=None, left_oz=None, ml=None, left_ml=None) -> dict:
     """Validate and build the feed part of an entry. One place for every way a feed gets written
     (button, timer stop, 'earlier, about', Shortcut, MCP).
 
@@ -133,19 +155,13 @@ def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=Non
         if float(minutes) < 0:
             raise ValueError("minutes can't be negative")
         out["minutes"] = float(minutes)
-    if oz is not None:
-        if float(oz) < 0:
-            raise ValueError("oz can't be negative")
-        out["oz"] = float(oz)
+    out.update(_amount_fields("oz", oz, ml))
     if milk:
         m = {"pumped": "breastmilk", "pumped milk": "breastmilk"}.get(milk.strip().lower(), milk.strip().lower())
         if m not in MILKS:
             raise ValueError("milk must be breastmilk (pumped) or formula")
         out["milk"] = m
-    if left_oz is not None:
-        if float(left_oz) < 0:
-            raise ValueError("left_oz can't be negative")
-        out["left_oz"] = float(left_oz)
+    out.update(_amount_fields("left_oz", left_oz, left_ml))
     if outcome:
         oc = str(outcome).strip().lower().replace(" ", "_")
         ok = BOTTLE_OUTCOMES if s == "bottle" else BREAST_OUTCOMES
@@ -161,26 +177,44 @@ def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=Non
     return out
 
 
-def _amt(oz: float, unit: str = "oz") -> str:
+def family_unit() -> str:
+    """The family-wide amount unit ('oz' or 'ml'), stored on the baby profile; both phones follow it."""
+    from module_packages.daily.backend import baby_profile  # late: baby_profile -> baby_medical -> baby
+
+    return "ml" if baby_profile.get().get("feed_unit") == "ml" else "oz"
+
+
+def _amt(oz: float, unit: str | None = None, ml: float | None = None) -> str:
+    unit = unit or family_unit()
     if unit == "ml":
-        return f"{round(oz * ML_PER_OZ)} ml"
+        return f"{ml:g} ml" if ml is not None else f"{round(oz * ML_PER_OZ)} ml"
     return f"{round(oz, 2):g} oz"
+
+
+def amount_text(e: dict, key: str = "oz", unit: str | None = None) -> str:
+    """An entry's amount in the family unit (or `unit`): exact typed ml when it was entered in ml."""
+    return _amt(e[key], unit, e.get("ml" if key == "oz" else "left_ml"))
+
+
+def _total_text(oz: float) -> str:
+    """A total in the family unit (sums are kept in oz; this only converts for display)."""
+    return f"{round(oz * ML_PER_OZ)} ml" if family_unit() == "ml" else f"{round(oz, 1):g} oz"
 
 
 def _mins(m: float) -> str:
     return f"{round(m)}m" if m >= 1 or m == 0 else "<1m"
 
 
-def feed_label(e: dict, unit: str = "oz") -> str:
+def feed_label(e: dict, unit: str | None = None) -> str:
     """The one sentence for a feed in the log, e.g. "Tried left, didn't latch"."""
     name = {"L": "left", "R": "right"}
     side, oc = e.get("side"), e.get("outcome")
     milk = {"breastmilk": "pumped milk", "formula": "formula"}.get(e.get("milk") or "", "")
     bottle = ""
     if e.get("oz"):
-        bottle = " ".join(x for x in (_amt(e["oz"], unit), milk) if x)
+        bottle = " ".join(x for x in (amount_text(e, "oz", unit), milk) if x)
         if oc == "left_some" or e.get("left_oz"):
-            bottle += f", {_amt(e['left_oz'], unit) + ' left' if e.get('left_oz') else 'left some'}"
+            bottle += f", {amount_text(e, 'left_oz', unit) + ' left' if e.get('left_oz') else 'left some'}"
     if side == "bottle":
         if e.get("attempt"):
             return "Tried bottle, refused"
@@ -241,6 +275,8 @@ def add_entry(
     outcome: str | None = None,
     sides: dict | None = None,
     left_oz: float | None = None,
+    ml: float | None = None,
+    left_ml: float | None = None,
 ) -> dict:
     _can_write(user)
     name = user["name"]
@@ -260,7 +296,7 @@ def add_entry(
     if source:
         e["source"] = source
     if kind == "feed":
-        e.update(_feed_fields(side, minutes, oz, milk, outcome, sides, left_oz))
+        e.update(_feed_fields(side, minutes, oz, milk, outcome, sides, left_oz, ml, left_ml))
     elif kind == "pump":
         s = {"left": "L", "l": "L", "right": "R", "r": "R", "both": "both", "b": "both"}.get(
             (side or "both").strip().lower(), ""
@@ -268,8 +304,7 @@ def add_entry(
         if not s:
             raise ValueError("A pump needs side L, R or both")
         e["side"] = s
-        if oz is not None:
-            e["oz"] = float(oz)
+        e.update(_amount_fields("oz", oz, ml))
         if minutes is not None:
             e["minutes"] = float(minutes)
     elif kind == "tummy":
@@ -387,12 +422,19 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                 elif k == "outcome":
                     if y["kind"] != "feed":
                         raise ValueError("Only a feed has an outcome")
-                    y.update({kk: vv for kk, vv in _feed_fields(y["side"], y.get("minutes"), y.get("oz"), y.get("milk"), v, y.get("sides"), y.get("left_oz")).items() if kk in ("outcome",)})
+                    y.update({kk: vv for kk, vv in _feed_fields(y["side"], y.get("minutes"), y.get("oz"), y.get("milk"), v, y.get("sides"), y.get("left_oz"), y.get("ml"), y.get("left_ml")).items() if kk in ("outcome",)})
                     if y.get("outcome") in ("none", "refused") and not (y.get("oz") and y["outcome"] == "none"):
                         y["attempt"] = True
                     else:
                         y.pop("attempt", None)
-                elif k in ("minutes", "oz", "left_oz"):
+                elif k in ("oz", "left_oz", "ml", "left_ml"):
+                    # a new amount replaces the old one in BOTH units (typed ml stays exact)
+                    base = "oz" if k in ("oz", "ml") else "left_oz"
+                    ml_key = "ml" if base == "oz" else "left_ml"
+                    for dk in (base, ml_key, "unit"):
+                        y.pop(dk, None)
+                    y.update(_amount_fields(base, v if k in ("oz", "left_oz") else None, v if k in ("ml", "left_ml") else None))
+                elif k == "minutes":
                     n = float(v)
                     if n < 0:
                         raise ValueError(f"{k} can't be negative")
@@ -419,7 +461,7 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                     y[k] = v.lower()
                 elif k == "note":
                     y[k] = str(v).strip()
-            if y["kind"] == "feed" and y.get("side") in ("L", "R", "bottle") and any(k in changes and changes[k] is not None for k in ("minutes", "oz", "left_oz", "side")):
+            if y["kind"] == "feed" and y.get("side") in ("L", "R", "bottle") and any(k in changes and changes[k] is not None for k in ("minutes", "oz", "left_oz", "ml", "left_ml", "side")):
                 # derived parts (sides split, outcome, attempt, then_bottle) are rebuilt from the edited numbers
                 if changes.get("minutes") is not None:
                     y.pop("sides", None)  # the old per-side split no longer adds up
@@ -429,7 +471,7 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                         y.pop("outcome", None)
                 for k in ("attempt", "then_bottle"):
                     y.pop(k, None)
-                y.update(_feed_fields(y["side"], y.get("minutes"), y.get("oz"), y.get("milk"), y.get("outcome"), y.get("sides"), y.get("left_oz")))
+                y.update(_feed_fields(y["side"], y.get("minutes"), y.get("oz"), y.get("milk"), y.get("outcome"), y.get("sides"), y.get("left_oz"), y.get("ml"), y.get("left_ml")))
                 if "minutes" not in y and x.get("minutes") is not None:
                     y["minutes"] = x["minutes"]
             if y["kind"] == "sleep" and y.get("end_at") and datetime.fromisoformat(y["end_at"]) < datetime.fromisoformat(y["at"]):
@@ -453,11 +495,13 @@ def _local(user: str, iso: str) -> datetime:
     return datetime.fromisoformat(iso).astimezone(_tz(user))
 
 
-def _shape(user: str, e: dict, unit: str = "oz") -> dict:
+def _shape(user: str, e: dict, unit: str | None = None) -> dict:
     out = dict(e)
     if e["kind"] == "feed":
         out["label"] = feed_label(e, unit)
         out["counts"] = is_feed(e)
+    if e["kind"] in ("feed", "pump") and e.get("oz"):
+        out["amount_text"] = amount_text(e, "oz", unit)
     out["local_time"] = _local(user, e["at"]).strftime("%Y-%m-%d %I:%M %p").replace(" 0", " ")
     if e["kind"] == "sleep" and e.get("end_at"):  # how long it lasted
         out["duration_minutes"] = max(0, round((datetime.fromisoformat(e["end_at"]) - datetime.fromisoformat(e["at"])).total_seconds() / 60))
@@ -470,7 +514,7 @@ def list_entries(
     limit: int = 50,
     include_hidden: bool = False,
     now: datetime | None = None,
-    unit: str = "oz",
+    unit: str | None = None,
 ) -> dict:
     rows = [e for e in _load() if include_hidden or not e.get("hidden")]
     if date:
@@ -601,6 +645,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
             "label": feed_label(f),
             "minutes": f.get("minutes"),
             "oz": f.get("oz"),
+            "amount_text": amount_text(f) if f.get("oz") else None,
             "ago_minutes": round(mins),
             "ago": _ago(mins),
             "by": f["by"],
@@ -720,6 +765,8 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "dirty_today": diaper_counts["dirty"],
         "pumps_today": today_n(pumps),
         "pumped_oz_today": round(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start), 1),
+        "unit": family_unit(),
+        "pumped_today_text": _total_text(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start)),
         "tummy_today_minutes": round(sum(e.get("minutes") or 0 for e in tummies if at(e) >= day_start)),
     }
 
@@ -868,6 +915,8 @@ def feed_timer_stop(
     timer_id: str | None = None,
     stopped_at: str | None = None,
     now: datetime | None = None,
+    ml: float | None = None,
+    left_ml: float | None = None,
 ) -> dict:
     """Stop and finish in ONE atomic call: writes the entry (sides with their minutes, outcome,
     optional bottle part) and closes the timer. A second stop (double tap, other phone) returns
@@ -898,11 +947,11 @@ def feed_timer_stop(
         breast = {k: v for k, v in mins.items() if k in ("L", "R")}
         bottle_min = mins.get("bottle")
         if breast:
-            fields = _feed_fields(next(iter(breast)), None, oz, milk, outcome, breast, left_oz)
+            fields = _feed_fields(next(iter(breast)), None, oz, milk, outcome, breast, left_oz, ml, left_ml)
             if bottle_min and not fields.get("oz") and outcome != "none":
                 fields["then_bottle"] = True
         else:
-            fields = _feed_fields("bottle", bottle_min, oz, milk, outcome, None, left_oz)
+            fields = _feed_fields("bottle", bottle_min, oz, milk, outcome, None, left_oz, ml, left_ml)
         e = {
             "id": tm["id"], "kind": "feed", "at": tm["started_at"], "end_at": _iso(end), "by": tm["by"],
             "stopped_by": user["name"], "note": (note or "").strip(), "created_at": _iso(t), "hidden": False,
@@ -1097,6 +1146,8 @@ def day_report(user: str, days: int = 7, now: datetime | None = None) -> dict:
             "dirty": sum(1 for e in dia if e["diaper"] in ("dirty", "both")),
             "sleep_minutes": round(slept),
             "pumped_oz": round(sum(e.get("oz") or 0 for e in day if e["kind"] == "pump"), 1),
+            "bottle_text": _total_text(sum(e.get("oz") or 0 for e in feeds)),
+            "pumped_text": _total_text(sum(e.get("oz") or 0 for e in day if e["kind"] == "pump")),
             "tummy_minutes": round(sum(e.get("minutes") or 0 for e in day if e["kind"] == "tummy")),
         })
     full = out[:-1] or out  # today is still going: leave it out of the averages

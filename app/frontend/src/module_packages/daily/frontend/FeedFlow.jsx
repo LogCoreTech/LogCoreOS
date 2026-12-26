@@ -2,17 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { daily } from './api'
 import { newEntryId } from './babyUtil'
 import { saveEntry } from './babyQueue'
+import { amountBody } from './feedUnit'
 
 // The feed flow (round 2): ONE big Start feed button. Left / Right / Bottle are choices on the running
 // timer. Stop opens a finish sheet that depends on the type. The timer lives on the server, so the
 // other parent's phone sees it, can switch the side and can stop it. Nothing ends by itself.
 
-const UNIT_KEY = 'baby-unit-v1'
 const NAME = { L: 'Left', R: 'Right', bottle: 'Bottle' }
-const ML = 29.5735
-
-const readUnit = () => { try { return localStorage.getItem(UNIT_KEY) === 'ml' ? 'ml' : 'oz' } catch { return 'oz' } }
-export const feedUnit = readUnit
 
 function mmss(ms) {
   const t = Math.max(0, Math.floor(ms / 1000))
@@ -26,17 +22,22 @@ function Chip({ on, onClick, children, cls, testid, big }) {
   )
 }
 
-// amount stepper in the family's unit: oz in 0.5 steps, ml in 10 steps
+// amount stepper in the family's unit: oz in 0.5 steps, ml in 5 steps; the number can also be typed exactly
 function Amount({ label, value, setValue, unit, cls }) {
-  const step = unit === 'ml' ? 10 : 0.5
+  const step = unit === 'ml' ? 5 : 0.5
   const n = Number(value) || 0
   const set = v => setValue(Math.max(0, Math.round(v * 100) / 100))
+  const type = e => { const t = e.target.value.replace(',', '.'); if (/^\d*\.?\d*$/.test(t)) setValue(t === '' ? 0 : t) }
   return (
     <div className="mt-2">
       <div className="text-xs tracking-widest uppercase text-charcoal-500 mb-1">{label}</div>
       <div className="grid grid-cols-[64px_1fr_64px] gap-2 items-center">
         <button type="button" aria-label={`Less ${label}`} onClick={() => set(n - step)} className={`min-h-[56px] rounded-xl text-2xl font-bold ${cls.off}`}>−</button>
-        <div className="text-center text-3xl font-bold tabular-nums" data-testid="amount">{n} <span className="text-base font-semibold text-charcoal-500">{unit}</span></div>
+        <label className="flex items-baseline justify-center gap-1 min-w-0">
+          <input aria-label={`${label} (${unit})`} data-testid="amount" inputMode="decimal" value={value === 0 ? '0' : value} onChange={type} onFocus={e => e.target.select()}
+            className="w-full min-w-0 text-center text-3xl font-bold tabular-nums bg-transparent" />
+          <span className="text-base font-semibold text-charcoal-500">{unit}</span>
+        </label>
         <button type="button" aria-label={`More ${label}`} onClick={() => set(n + step)} className={`min-h-[56px] rounded-xl text-2xl font-bold ${cls.off}`}>+</button>
       </div>
     </div>
@@ -92,7 +93,6 @@ function Fields({ breast, bottle, f, set, unit, cls }) {
 }
 
 const blank = () => ({ outcome: '', thenBottle: false, amount: 0, left: 0, milk: 'formula' })
-const toOz = (v, unit) => (unit === 'ml' ? Math.round((v / ML) * 100) / 100 : v)
 
 // what the finish sheet may send; null while a required pick is missing
 function body(f, breast, bottle, unit) {
@@ -100,19 +100,19 @@ function body(f, breast, bottle, unit) {
   const refused = f.outcome === 'refused'
   const out = { outcome: f.outcome }
   if (withBottle && !refused) {
-    out.oz = toOz(f.amount, unit); out.milk = f.milk
-    if (!breast && f.outcome === 'left_some') out.left_oz = toOz(f.left, unit)
+    Object.assign(out, amountBody(Number(f.amount), unit)); out.milk = f.milk
+    if (!breast && f.outcome === 'left_some') Object.assign(out, amountBody(Number(f.left), unit, 'left_oz'))
   }
   return out
 }
 const ready = (f, breast, bottle) => {
   if (!f.outcome) return false
   const withBottle = bottle || (breast && f.thenBottle)
-  return !withBottle || f.outcome === 'refused' || f.amount > 0
+  return !withBottle || f.outcome === 'refused' || Number(f.amount) > 0
 }
 
 export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, load }) {
-  const [unit, setUnitState] = useState(readUnit)
+  const unit = s.unit === 'ml' ? 'ml' : 'oz'  // the family's unit, kept on the server
   const [busy, setBusy] = useState(false)
   const [sheet, setSheet] = useState(null) // null | 'finish' | 'earlier'
   const [cancelAsk, setCancelAsk] = useState(false)
@@ -127,7 +127,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const tm = s.feed_timer
   const set = p => setF(x => ({ ...x, ...p }))
   const cls = night ? { on: 'bg-amber-900 text-amber-50 ring-2 ring-amber-600', off: 'bg-neutral-800 text-amber-100' } : { on: 'bg-orange-500 text-on-accent', off: 'bg-charcoal-200 dark:bg-charcoal-700' }
-  const setUnit = u => { try { localStorage.setItem(UNIT_KEY, u) } catch { /* fine */ } setUnitState(u); set({ amount: 0, left: 0 }) }
+  const setUnit = u => run(async () => { await daily.babySaveProfile({ feed_unit: u }); set({ amount: 0, left: 0 }); await load() })
 
   useEffect(() => { if (s.now) setSkew(Date.parse(s.now) - Date.now()) }, [s.now])
   useEffect(() => { if (!tm) return undefined; const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t) }, [tm])
@@ -187,7 +187,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   }, [boxKey])
 
   const unitToggle = (
-    <button type="button" onClick={() => setUnit(unit === 'oz' ? 'ml' : 'oz')} className="min-h-[44px] px-3 text-sm underline text-charcoal-500" data-testid="unit-toggle">Amounts in {unit} (tap for {unit === 'oz' ? 'ml' : 'oz'})</button>
+    <button type="button" onClick={() => setUnit(unit === 'oz' ? 'ml' : 'oz')} className="min-h-[44px] px-3 text-sm underline text-charcoal-500" data-testid="unit-toggle">Amounts in {unit} (tap for {unit === 'oz' ? 'ml' : 'oz'}, for everyone)</button>
   )
   const panel = night ? 'bg-neutral-900' : 'bg-charcoal-100 dark:bg-charcoal-800'
 

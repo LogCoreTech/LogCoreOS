@@ -3,7 +3,7 @@ import { daily } from './api'
 import BabyProfile from './BabyProfile'
 import BabyForm from './BabyForm'
 import BabyHealth from './BabyHealth'
-import FeedFlow, { feedUnit } from './FeedFlow'
+import FeedFlow from './FeedFlow'
 import { dayLabel, fmtMin, nightActive } from './babyUtil'
 import { flushQueue, pendingEntries, saveEntry, saveSleepToggle, takeDuplicate } from './babyQueue'
 
@@ -49,7 +49,7 @@ export default function BabyCard() {
 
   const load = useCallback(async () => {
     try {
-      const [card, list] = await Promise.all([daily.baby(), daily.babyEntries(limit, feedUnit())])
+      const [card, list] = await Promise.all([daily.baby(), daily.babyEntries(limit)])
       setS(card); setRecent(list.entries); setError('')
     } catch (e) { if (pendingEntries().length === 0) setError(e.message || 'Could not load the baby log') }
   }, [limit])
@@ -168,7 +168,7 @@ export default function BabyCard() {
 
       {(!s.newborn || s.pumps_today > 0 || s.tummy_today_minutes > 0) && <p className="mt-2 text-sm" data-testid="baby-counts">
         {!s.newborn && <>Wet <b>{s.wet_today}</b> · Dirty <b>{s.dirty_today}</b> · Feeds <b>{s.feeds_today}</b></>}
-        {s.pumps_today > 0 && <> · Pumped <b>{s.pumped_oz_today} oz</b></>}
+        {s.pumps_today > 0 && <> · Pumped <b>{s.pumped_today_text || `${s.pumped_oz_today} oz`}</b></>}
         {s.tummy_today_minutes > 0 && <> · Tummy <b>{s.tummy_today_minutes} min</b></>}
       </p>}
 
@@ -218,7 +218,7 @@ export default function BabyCard() {
       <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>
       <div ref={panelRef} className="scroll-mt-16">
         {panel === 'health' && <BabyHealth />}
-        {panel === 'form' && <BabyForm entry={editing} onDone={r => { setPanel(''); setEditing(null); afterSave(r || 'saved') }} />}
+        {panel === 'form' && <BabyForm entry={editing} unit={s.unit === 'ml' ? 'ml' : 'oz'} onDone={r => { setPanel(''); setEditing(null); afterSave(r || 'saved') }} />}
         {panel === 'profile' && <BabyProfile />}
       </div>
 
@@ -232,7 +232,7 @@ export default function BabyCard() {
             <li key={e.id} className="py-1 flex items-center gap-1">
               <span className="flex-1 min-w-0">
                 <b>{dayLabel(e.local_time)}</b>{' '}
-                {e.kind === 'pump' && `Pump ${e.side === 'both' ? 'both' : e.side}${e.oz ? ` ${e.oz} oz` : ''}`}
+                {e.kind === 'pump' && `Pump ${e.side === 'both' ? 'both' : e.side}${e.oz ? ` ${e.amount_text || `${e.oz} oz`}` : ''}`}
                 {e.kind === 'tummy' && `Tummy time ${e.minutes} min`}
                 {e.kind === 'feed' && <span className={e.attempt ? 'italic' : ''} data-testid={e.attempt ? 'attempt-row' : undefined}>{e.label || `Feed ${SIDE[e.side] || e.side}`}{e.attempt && <span className="text-charcoal-500"> (not counted as a feed)</span>}</span>}
                 {e.kind === 'diaper' && `Diaper ${e.diaper === 'both' ? 'wet + dirty' : e.diaper}${e.note ? ` (${e.note})` : ''}`}

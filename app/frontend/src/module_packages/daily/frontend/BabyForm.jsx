@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { daily } from './api'
 import { saveEntry } from './babyQueue'
+import { shownAmount, amountBody } from './feedUnit'
 
 // Log (or fix) one baby entry with details. Big inputs: made for 3 AM.
 const KINDS = [['feed', 'Feed'], ['pump', 'Pump'], ['diaper', 'Diaper'], ['sleep', 'Sleep'], ['tummy', 'Tummy time']]
@@ -13,9 +14,9 @@ function toLocalInput(iso) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-export default function BabyForm({ entry, onDone }) {
+export default function BabyForm({ entry, onDone, unit = 'oz' }) {
   const [f, setF] = useState(() => ({
-    kind: entry?.kind || 'feed', side: entry?.side || 'L', minutes: entry?.minutes ?? '', oz: entry?.oz ?? '',
+    kind: entry?.kind || 'feed', side: entry?.side || 'L', minutes: entry?.minutes ?? '', oz: entry?.oz != null ? shownAmount(entry, unit) : '',
     milk: entry?.milk || '', diaper: entry?.diaper || 'wet', note: entry?.note || '',
     at: toLocalInput(entry?.at), end_at: toLocalInput(entry?.end_at),
   }))
@@ -26,7 +27,7 @@ export default function BabyForm({ entry, onDone }) {
   const save = async () => {
     const body = { kind: f.kind, note: f.note }
     if (f.at) body.at = f.at
-    if (f.kind === 'feed' || f.kind === 'pump') { body.side = f.side; body.oz = num(f.oz); body.minutes = num(f.minutes) }
+    if (f.kind === 'feed' || f.kind === 'pump') { body.side = f.side; if (num(f.oz) !== undefined && String(f.oz) !== String(entry?.oz != null ? shownAmount(entry, unit) : '')) Object.assign(body, amountBody(num(f.oz), unit)); body.minutes = num(f.minutes) }
     if (f.kind === 'feed' && f.side === 'bottle' && f.milk) body.milk = f.milk
     if (f.kind === 'tummy') body.minutes = num(f.minutes)
     if (f.kind === 'diaper') body.diaper = f.diaper
@@ -75,7 +76,7 @@ export default function BabyForm({ entry, onDone }) {
           <label className="min-w-0 text-sm text-charcoal-500">Minutes<input className={IN} inputMode="decimal" value={f.minutes} onChange={e => set('minutes', e.target.value)} /></label>
         )}
         {(f.kind === 'feed' || f.kind === 'pump') && (
-          <label className="min-w-0 text-sm text-charcoal-500">Ounces<input className={IN} inputMode="decimal" value={f.oz} onChange={e => set('oz', e.target.value)} /></label>
+          <label className="min-w-0 text-sm text-charcoal-500">{unit === 'ml' ? 'Millilitres' : 'Ounces'}<input className={IN} inputMode="decimal" value={f.oz} onChange={e => set('oz', e.target.value)} /></label>
         )}
       </div>
       <label className="block text-sm text-charcoal-500">{f.kind === 'sleep' ? 'Started' : 'When (blank = now)'}
