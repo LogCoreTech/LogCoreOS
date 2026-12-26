@@ -275,7 +275,7 @@ export default function BabyHealth() {
   if (!h || !g || !v) return <p className="mt-3 text-charcoal-500">{err || 'Loading…'}</p>
   return (
     <div data-testid="baby-health" className="mt-3 space-y-3">
-      <div className="grid grid-cols-3 gap-1" role="tablist">
+      <div className="grid grid-cols-4 gap-1" role="tablist">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`rounded-xl py-2 text-sm font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{label}</button>

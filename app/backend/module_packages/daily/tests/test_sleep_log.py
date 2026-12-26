@@ -175,3 +175,16 @@ def test_watch_sleep_rows_can_be_hidden_and_restored(anna):
     sleep_log.set_hidden(anna, "Anna", w[0]["id"], False)
     assert not [r for r in sleep_log.sessions("Anna", lo, hi, NOW) if r["id"] == w[0]["id"]][0]["hidden"]
     assert len(hstore.readings_between("Anna", lo, hi)) == 1  # nothing deleted
+
+
+def test_one_new_monitor_is_one_row_in_the_list_and_the_view(anna):
+    """Adding a monitor makes exactly one device; the list and the view each carry it once (the demo sheet's
+    repeated rows came from its script adding one per run, not from the app)."""
+    sleep_log.create_device(anna, "baby", "Crib monitor", "night", now=NOW)
+    before = [d["id"] for d in sleep_log.list_devices(anna, "baby")]
+    sleep_log.create_device(anna, "baby", "", "night", now=NOW)
+    after = sleep_log.list_devices(anna, "baby")
+    assert len(before) == 1 and len(after) == 2
+    assert len({d["id"] for d in after}) == 2
+    assert [d["name"] for d in after].count("Night monitor") == 1
+    assert [d["id"] for d in sleep_log.view(anna, "baby", 5, now=NOW)["devices"]] == [d["id"] for d in after]
