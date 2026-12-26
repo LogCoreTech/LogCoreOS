@@ -20,7 +20,7 @@ function mmss(ms) {
 function Chip({ on, onClick, children, cls, testid, big }) {
   return (
     <button type="button" data-testid={testid} aria-pressed={on} onClick={onClick}
-      className={`rounded-xl font-bold ${big ? 'min-h-[60px] text-lg' : 'min-h-[52px] text-base'} px-2 active:scale-[0.97] ${on ? cls.on : cls.off}`}>{children}</button>
+      className={`rounded-xl font-bold ${big ? 'min-h-[60px] text-base min-[360px]:text-lg' : 'min-h-[52px] text-base'} px-1 min-[360px]:px-2 active:scale-[0.97] ${on ? cls.on : cls.off}`}>{children}</button>
   )
 }
 

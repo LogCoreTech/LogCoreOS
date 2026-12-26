@@ -156,3 +156,9 @@ def test_newborn_rows_not_orange_while_baby_under_24h():
     src = card()
     assert "r.ok || s.newborn.partial ? '' : acc" in src  # no alarm colour against the full-day usual
     assert "h old · so far" in src
+
+
+def test_baby_profile_keeps_all_hooks_above_its_early_return():
+    """0.13.8 had useState after `if (!p) return`: opening Baby profile crashed with React error 310."""
+    src = (D / "BabyProfile.jsx").read_text()
+    assert src.index("const [raw, setRaw]") < src.index("if (!p) return")

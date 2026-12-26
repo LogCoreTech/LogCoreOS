@@ -21,6 +21,7 @@ const FIELDS = [
 export default function BabyProfile() {
   const [p, setP] = useState(null)
   const [msg, setMsg] = useState('')
+  const [raw, setRaw] = useState(null) // typed birth weight; a hook, so it stays above the early return below
   useEffect(() => { daily.babyProfile().then(setP).catch(e => setMsg(e.message)) }, [])
   if (!p) return <p className="mt-3 text-charcoal-500">{msg || 'Loading…'}</p>
 
@@ -35,7 +36,6 @@ export default function BabyProfile() {
   const wLb = totalOz ? Math.floor(totalOz / 16) : ''
   const wOz = totalOz ? Math.round(totalOz % 16 * 10) / 10 : ''
   // what he is typing stays as typed (so "6." and "6.5" work); the box shows the total again on blur
-  const [raw, setRaw] = useState(null)
   const shLb = raw ? raw.lb : wLb, shOz = raw ? raw.oz : wOz
   const setWeight = (lb, oz) => { setRaw({ lb, oz }); const l = Number(lb) || 0, o = Number(oz) || 0; setP({ ...p, birth_weight_oz: l || o ? Math.round((l * 16 + o) * 10) / 10 : '' }) }
 
