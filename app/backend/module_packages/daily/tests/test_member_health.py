@@ -88,7 +88,7 @@ def test_delivery_type_is_a_picker_everywhere(anna):
             baby_medical.set_birth(anna, {"delivery_type": bad}, now=NOW)
         with pytest.raises(ValueError):
             baby_profile.update(anna, {"delivery_type": bad})
-    assert baby_medical.set_birth(anna, {"delivery_type": ""}, now=NOW)["delivery_type"] == ""  # blank clears
+    assert baby_medical.set_birth(anna, {"delivery_type": ""}, now=NOW)["delivery_type"] == "C-section (unplanned)"  # blank never erases
 
 
 def test_birth_weight_pounds_and_ounces_stay_lossless(anna):
