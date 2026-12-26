@@ -129,7 +129,7 @@ function RowSheet({ member, row, onDone, onCancel }) {
         <button type="button" className={GHOST} onClick={onCancel}>Close</button>
         {row.hidden
           ? <button type="button" className={GHOST} onClick={run(() => daily.memberRestore(member, row.id))}>Bring back</button>
-          : <button type="button" className={GHOST} onClick={run(() => daily.memberHide(member, row.id))}>Hide (kept)</button>}
+          : <button type="button" className={GHOST} onClick={run(() => daily.memberHide(member, row.id))}>Hide (deleted after 30 days)</button>}
       </div>
     </div>
   )

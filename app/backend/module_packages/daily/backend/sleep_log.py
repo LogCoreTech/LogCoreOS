@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from module_packages.daily.backend import baby, member_health
+from module_packages.daily.backend import baby, member_health, retention
 from services import auth_service
 from services.store import user_kv
 from services.store.scoped import FAMILY_STORE
@@ -317,7 +317,7 @@ def set_hidden(viewer, subject, sid, hidden=True):
         lst = [dict(x) for x in cur.get(field, [])]
         for x in lst:
             if x["id"] == sid:
-                x["hidden"] = bool(hidden)
+                retention.stamp(x, hidden)
         cur[field] = lst
         return cur
 

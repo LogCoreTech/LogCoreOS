@@ -68,6 +68,16 @@ def job_trash_purge():
         logger.exception("trash purge failed")
 
 
+def job_hidden_purge():
+    """Baby log, health and sleep rows hidden more than 30 days ago are deleted for good."""
+    try:
+        from module_packages.daily.backend import retention
+
+        logger.info("hidden purge: %s", retention.purge_hidden())
+    except Exception:
+        logger.exception("hidden purge failed")
+
+
 def job_morning_digest():
     from services.suggestions_service import get_config, run_suggestion_sync
 
@@ -429,6 +439,7 @@ def start():
     scheduler.add_job(job_cleanup_revoked_jtis, _cron(hour=3, minute=0), id="jti_cleanup")
     scheduler.add_job(job_documents_reconcile, _cron(hour=3, minute=20), id="documents_reconcile")
     scheduler.add_job(job_trash_purge, _cron(hour=2, minute=0), id="trash_purge")
+    scheduler.add_job(job_hidden_purge, _cron(hour=2, minute=30), id="hidden_purge")
     scheduler.add_job(job_update_check, _cron(hour=12, minute=0), id="update_check")
     # SimpleFIN bank sync: 2 min after boot, then every 12h (bridge data refreshes ~daily)
     scheduler.add_job(

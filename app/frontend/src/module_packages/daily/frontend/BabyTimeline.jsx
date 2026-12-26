@@ -192,7 +192,7 @@ function RowSheet({ row, onDone, onCancel }) {
       {msg && <p className="text-sm text-red-500">{msg}</p>}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className={GHOST} onClick={onCancel}>Close</button>
-        {row.hidden ? <button type="button" className={GHOST} onClick={restore}>Bring back</button> : <button type="button" className={GHOST} onClick={hide}>Hide (kept)</button>}
+        {row.hidden ? <button type="button" className={GHOST} onClick={restore}>Bring back</button> : <button type="button" className={GHOST} onClick={hide}>Hide (deleted after 30 days)</button>}
       </div>
     </div>
   )

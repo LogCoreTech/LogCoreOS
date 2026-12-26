@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## Unreleased (branch hidden-purge-30d)
+
+- **Hidden entries are deleted after 30 days (owner, 2026-12-26: "hidden ones are on purpose... have it delete after 30 days").** Hiding a baby log entry, a baby or personal health record or a sleep row now stamps `hidden_at`; a daily job (02:30) deletes rows hidden over 30 days ago (a purged milestone's photos go too). Restoring clears the clock. Rows hidden before this change start their 30 days the first night the job runs. Every Hide button and the MCP hide tools say so.
+- **An unset feed unit now means ml, not oz.** A 7 ml bottle was saved as 6.75 oz because the amount box opened in oz. Families that already picked oz keep it.
+
 ## 0.13.9 (loop round 5b, branch loop-r5)
 
 - **Less friction on a night feed (real use, day 1).** A feed timer left running now stops itself on the server after 45 minutes (change it in Baby profile > "Stop a running feed timer by itself after"), even if the app was closed: it is saved with the end at start + the limit, tagged "stopped automatically", and fixing the end time in Recent entries (Ended) also fixes the minutes. Amounts go in 1 ml steps (oz in 0.25) with quick chips (5/10/15/20/30 ml) and a typeable number. Every feed takes a note and one-tap tags (Sleepy, Took poorly, Spit up, Good feed) at stop, in "a feed that already happened" and when editing; MCP `log_feed` and `edit_baby_entry` take `tags`. Night-monitor check: no code makes monitor rows by itself (only a tap on "Make its token"); the repeats were a screenshot script.

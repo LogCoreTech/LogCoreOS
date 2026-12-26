@@ -219,7 +219,7 @@ export default function BabyCard() {
       <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>
       <div ref={panelRef} className="scroll-mt-16">
         {panel === 'health' && <BabyHealth />}
-        {panel === 'form' && <BabyForm entry={editing} unit={s.unit === 'ml' ? 'ml' : 'oz'} onDone={r => { setPanel(''); setEditing(null); afterSave(r || 'saved') }} />}
+        {panel === 'form' && <BabyForm entry={editing} unit={s.unit === 'oz' ? 'oz' : 'ml'} onDone={r => { setPanel(''); setEditing(null); afterSave(r || 'saved') }} />}
         {panel === 'profile' && <BabyProfile />}
       </div>
 
@@ -252,7 +252,7 @@ export default function BabyCard() {
       )}
       {undo.map((id, i) => (
         <div key={id} role="status" data-testid="baby-undo" style={{ bottom: `${5 + i * 3.5}rem` }} className="fixed left-3 right-3 z-50 mx-auto max-w-md flex items-center justify-between gap-3 rounded-xl bg-charcoal-900 dark:bg-charcoal-100 text-white dark:text-charcoal-900 px-4 py-2 shadow-lg">
-          <span className="text-sm">Entry hidden</span>
+          <span className="text-sm">Entry hidden. Deleted for good in 30 days.</span>
           <button type="button" onClick={() => undoHide(id)} className="min-h-[44px] min-w-[44px] px-3 font-bold text-orange-400 dark:text-orange-600">Undo</button>
         </div>
       ))}

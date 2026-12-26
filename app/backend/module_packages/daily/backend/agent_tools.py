@@ -181,7 +181,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "hide_baby_entry",
-        "description": "Hide a wrong baby log entry by id (nothing is deleted); restore=true brings it back.",
+        "description": "Hide a wrong baby log entry by id (hidden for 30 days, then deleted for good); restore=true brings it back.",
         "input_schema": _obj({"id": {"type": "string"}, "restore": {"type": "boolean"}}, ["id"]),
     },
     {
@@ -301,7 +301,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "hide_baby_health_record",
-        "description": "Hide a wrong health record by id (nothing is deleted); restore=true brings it back.",
+        "description": "Hide a wrong health record by id (hidden for 30 days, then deleted for good); restore=true brings it back.",
         "input_schema": _obj({"id": {"type": "string"}, "restore": {"type": "boolean"}}, ["id"]),
     },
     {
@@ -356,7 +356,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "get_sleep",
-        "description": "Sleep for one person: per day night/day totals, naps, longest stretch, wakes, wake windows (baby, by age), 7/14-day averages, and which monitor or person logged each sleep. member = 'baby', a name, or blank for you. A grown-up's sleep is private unless they share it with their spouse. A hand entry always wins over a monitor's reading; hidden ones are listed separately and never deleted.",
+        "description": "Sleep for one person: per day night/day totals, naps, longest stretch, wakes, wake windows (baby, by age), 7/14-day averages, and which monitor or person logged each sleep. member = 'baby', a name, or blank for you. A grown-up's sleep is private unless they share it with their spouse. A hand entry always wins over a monitor's reading; hidden ones are listed separately and deleted for good 30 days after hiding.",
         "input_schema": _obj({"member": _MEMBER, "days": {"type": "integer", "minimum": 1, "maximum": 30}}),
     },
     {
@@ -394,7 +394,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "hide_member_health_record",
-        "description": "Hide a wrong record in a person's own history by id (nothing is deleted); restore=true brings it back.",
+        "description": "Hide a wrong record in a person's own history by id (hidden for 30 days, then deleted for good); restore=true brings it back.",
         "input_schema": _obj({"member": _MEMBER, "id": {"type": "string"}, "restore": {"type": "boolean"}}, ["id"]),
     },
     {

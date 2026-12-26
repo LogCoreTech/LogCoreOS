@@ -16,7 +16,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from module_packages.daily.backend import baby, baby_growth, baby_medical, baby_profile, baby_vaccines
+from module_packages.daily.backend import baby, baby_growth, baby_medical, baby_profile, baby_vaccines, retention
 from services import contacts_service
 from services.file_service import user_path
 from services.store import user_kv
@@ -325,7 +325,7 @@ def set_hidden(user, record_id, hidden=True) -> dict:
         cur = cur or {"records": []}
         for r in cur["records"]:
             if r["id"] == record_id:
-                r["hidden"] = bool(hidden)
+                retention.stamp(r, hidden)
                 box["r"] = dict(r)
         return cur
 

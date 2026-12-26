@@ -122,7 +122,7 @@ const ready = (f, breast, bottle) => {
 }
 
 export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, load }) {
-  const unit = s.unit === 'ml' ? 'ml' : 'oz'  // the family's unit, kept on the server
+  const unit = s.unit === 'oz' ? 'oz' : 'ml'  // the family's unit, kept on the server
   const [busy, setBusy] = useState(false)
   const [sheet, setSheet] = useState(null) // null | 'finish' | 'earlier'
   const [cancelAsk, setCancelAsk] = useState(false)
