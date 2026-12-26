@@ -452,6 +452,8 @@ def _revalidate(n: dict, changes: dict | None = None) -> None:
         keep_label = n.get("label") if n.get("test") == "other" else None
         c = clean_adult_lab(n.get("test"), n.get("value"), n.get("unit", ""), n.get("range", ""), n.get("where", ""),
                             n.get("note", ""), (changes or {}).get("flagged"))  # an old forced flag never sticks
+        if not ({"value", "range", "flagged"} & set(changes or {})):
+            c["flagged"] = bool(n.get("flagged"))  # a note/time edit keeps a hand-set flag, as the baby labs do
         n.update(c)
         if keep_label:
             n["label"] = keep_label
@@ -557,6 +559,7 @@ def timeline(viewer: dict, member: str | None = None, kinds: list[str] | None = 
     read as before); a grown-up's is built here. Refuses someone else's private record."""
     owner = resolve(viewer, member)
     _need_read(viewer, owner)
+    include_hidden = bool(include_hidden) and (owner == BABY or owner == viewer["name"])  # hidden rows stay the owner's
     if owner == BABY:
         out = baby_medical.timeline(viewer["name"], kinds, False, include_hidden, limit, before)
         return {"member": BABY, **out}

@@ -419,3 +419,21 @@ def test_routes_are_guarded_and_map_errors(anna, jaylin, guest):
     with pytest.raises(HTTPException) as e:
         router._not_guest(guest)
     assert e.value.status_code == 403
+
+
+def test_adult_lab_note_edit_keeps_a_hand_set_flag(anna):
+    lab = member_health.log_lab(anna, None, "TSH", "2.1", range="0.4-4.0", now=NOW)
+    flagged = member_health.edit_record(anna, lab["id"], None, flagged=True)
+    assert flagged["flagged"] is True
+    again = member_health.edit_record(anna, lab["id"], None, note="repeat in March")
+    assert again["flagged"] is True and again["note"] == "repeat in March"
+    # a value edit re-checks the flag as before
+    assert member_health.edit_record(anna, lab["id"], None, value="2.2")["flagged"] is False
+
+
+def test_hidden_rows_stay_owner_only(anna, jaylin):
+    rec = member_health.log_condition(anna, None, "Migraine", now=NOW)
+    member_health.set_hidden(anna, rec["id"], None)
+    member_health.set_share(anna, True)
+    assert member_health.timeline(jaylin, "Anna", include_hidden=True)["total"] == 0
+    assert member_health.timeline(anna, None, include_hidden=True)["total"] == 1
