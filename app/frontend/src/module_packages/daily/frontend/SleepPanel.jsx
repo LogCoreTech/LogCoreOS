@@ -4,7 +4,7 @@ import { daily } from './api'
 // Sleep for the baby ("baby") and for a grown-up ("me"): one big Start/Stop for 3 AM, last night and naps, longest
 // stretch, wakes, wake windows for her age, a 7/14-day chart, a 24 h strip per day, and who/what logged each sleep.
 // Monitors (day / night) send readings with their own token; a hand entry always wins. Nothing is deleted:
-// "Hide" is undoable. Plain facts only.
+// "Hide" is undoable for 30 days, then the row is deleted. Plain facts only.
 const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 const BTN = 'w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base min-h-[44px] py-3'
 const GHOST = 'rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] px-3 py-2 text-sm font-semibold'
@@ -80,7 +80,7 @@ function Row({ s, member, reload, setMsg }) {
       {s.source === 'manual' && !s.open && !edit && (
         <button type="button" className="mt-1 mr-2 min-h-[44px] px-2 text-sm font-semibold underline" onClick={() => setEdit(true)}>Fix times</button>
       )}
-      {!edit && <button type="button" className="mt-1 min-h-[44px] px-2 text-sm font-semibold underline" onClick={run(() => daily.sleepHide(member, s.id))}>Hide</button>}
+      {!edit && <button type="button" className="mt-1 min-h-[44px] px-2 text-sm font-semibold underline" onClick={run(() => daily.sleepHide(member, s.id))}>Hide (deleted after 30 days)</button>}
       {edit && (
         <div className="mt-2 grid grid-cols-1 gap-2">
           <label className="text-sm text-charcoal-500">Fell asleep<input type="datetime-local" className={IN} value={f.start} onChange={e => setF({ ...f, start: e.target.value })} /></label>
@@ -240,7 +240,7 @@ export default function SleepPanel({ member = 'baby', name }) {
 
       {v.hidden.length > 0 && (
         <details className={BOX}>
-          <summary className="min-h-[44px] flex items-center font-semibold">Hidden ({v.hidden.length}), kept</summary>
+          <summary className="min-h-[44px] flex items-center font-semibold">Hidden ({v.hidden.length}), deleted after 30 days</summary>
           <ul>{v.hidden.map(h => (
             <li key={h.id} className="flex items-center justify-between gap-2 py-1.5">
               <span className="text-sm">{h.local} · {hm(h.minutes)} · {h.source === 'manual' ? `typed by ${h.by}` : `from ${h.by}`}</span>

@@ -3,8 +3,8 @@
 One JSON value in `user_kv` under the family store (`_household`, key
 "baby_log_v1"), so every family member sees the same log and nobody outside
 this household can (a different instance has its own database). Nothing is
-ever deleted: "removing" an entry hides it (`hidden: true`), and it can be
-restored. Each entry records who logged it (`by`).
+deleted at once: "removing" an entry hides it (`hidden: true`, `hidden_at`) and it
+can be restored; 30 days after hiding it is deleted for good (retention.py). Each entry records who logged it (`by`).
 
 Times are stored as UTC ISO strings ("2026-12-25T09:10:00+00:00") and shown in
 the viewer's own timezone. Every function takes `now` (a UTC datetime) so
@@ -17,6 +17,7 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from module_packages.daily.backend import retention
 from services import auth_service, family_scope
 from services.store import user_kv
 from services.store.scoped import FAMILY_STORE
@@ -204,10 +205,11 @@ def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=Non
 
 
 def family_unit() -> str:
-    """The family-wide amount unit ('oz' or 'ml'), stored on the baby profile; both phones follow it."""
+    """The family-wide amount unit ('oz' or 'ml'), stored on the baby profile; both phones follow it.
+    Unset means ml (newborn bottles are a few ml; a "7" typed into an oz box was saved as 6.75 oz on 2026-12-26)."""
     from module_packages.daily.backend import baby_profile  # late: baby_profile -> baby_medical -> baby
 
-    return "ml" if baby_profile.get().get("feed_unit") == "ml" else "oz"
+    return "oz" if baby_profile.get().get("feed_unit") == "oz" else "ml"
 
 
 def _amt(oz: float, unit: str | None = None, ml: float | None = None) -> str:
@@ -413,7 +415,7 @@ def sleep_toggle(user: dict, now: datetime | None = None, at: str | None = None,
 
 
 def set_hidden(user: dict, entry_id: str, hidden: bool = True) -> dict:
-    """Hide (or restore) an entry. Nothing is ever deleted."""
+    """Hide (or restore) an entry. A hidden entry is deleted for good after 30 days (retention.py)."""
     _can_write(user)
     box: dict[str, Any] = {}
 
@@ -421,7 +423,7 @@ def set_hidden(user: dict, entry_id: str, hidden: bool = True) -> dict:
         cur = cur or {"entries": []}
         for x in cur["entries"]:
             if x["id"] == entry_id:
-                x["hidden"] = bool(hidden)
+                retention.stamp(x, hidden)
                 box["e"] = x
         return cur
 

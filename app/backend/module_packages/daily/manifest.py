@@ -127,7 +127,7 @@ MODULE = ModuleManifest(
             "The chain is a short daily list (Workout, Family prayer). The rule: never two days in a row missed. One miss is forgiven; a second one in a row starts the count over. Tap a day's circle to check it off.",
             "The 7 areas (Faith, Husband, Dad, Body, Mind, LogCore, Friends) show when each was last touched and warn when one has been quiet for a week.",
             "The 2-minute list holds small things for when there is almost no time.",
-            "The Baby card shows time since the last feed and side, the last diaper, sleep so far today and when the next feed is likely. One tap logs Feed L / Feed R / Bottle / Wet / Dirty / Sleep. Pump, Tummy 5 min and Log with details add pumping, tummy time, bottle milk type and notes; Baby profile holds the birth record (all fields optional) and makes the baby a person in Contacts. The whole family sees and adds to the same log; a wrong entry can be hidden and restored.",
+            "The Baby card shows time since the last feed and side, the last diaper, sleep so far today and when the next feed is likely. One tap logs Feed L / Feed R / Bottle / Wet / Dirty / Sleep. Pump, Tummy 5 min and Log with details add pumping, tummy time, bottle milk type and notes; Baby profile holds the birth record (all fields optional) and makes the baby a person in Contacts. The whole family sees and adds to the same log; a wrong entry can be hidden and restored; hidden entries are deleted for good after 30 days.",
             "The days-to-baby tile counts down to the due date set in Today settings.",
         ],
         "tips": [],

@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from module_packages.daily.backend import baby, baby_health, baby_medical
+from module_packages.daily.backend import baby, baby_health, baby_medical, retention
 from module_packages.daily.backend.baby_medical import no_ssn, pick, _s, _key
 from services import auth_service, contacts_service, family_scope
 from services.store import user_kv
@@ -509,7 +509,7 @@ def set_hidden(viewer: dict, record_id: str, member: str | None = None, hidden: 
         cur = cur or {"records": []}
         for r in cur["records"]:
             if r["id"] == record_id:
-                r["hidden"] = bool(hidden)
+                retention.stamp(r, hidden)
                 box["r"] = dict(r)
         return cur
 

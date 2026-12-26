@@ -18,7 +18,9 @@ NOW = datetime(2026, 12, 25, 15, 0, tzinfo=timezone.utc)
 @pytest.fixture()
 def anna(brain):
     auth_service.create_user("ben@example.com", "password123", "Ben", timezone="America/Chicago")
-    return auth_service.create_user("anna@example.com", "password123", "Anna", role="admin", timezone="America/Chicago")
+    u = auth_service.create_user("anna@example.com", "password123", "Anna", role="admin", timezone="America/Chicago")
+    baby_profile.update(u, {"feed_unit": "oz"})  # these tests read labels in oz; an unset unit means ml (test_hidden_purge.py)
+    return u
 
 
 @pytest.fixture()

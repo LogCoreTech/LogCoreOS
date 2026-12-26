@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
 import pytest
 
-from module_packages.daily.backend import baby
+from module_packages.daily.backend import baby, baby_profile
 from module_packages.daily.backend.agent_tools import READ_TOOLS, execute
 from services import auth_service, notes_service
 
@@ -20,6 +20,7 @@ NOW = datetime(2026, 12, 25, 15, 0, tzinfo=timezone.utc)  # 9:00 AM in Chicago
 def users(brain):
     anna = auth_service.create_user("anna@example.com", "password123", "Anna", role="admin", timezone="America/Chicago")
     ben = auth_service.create_user("ben@example.com", "password123", "Ben", timezone="America/Chicago")
+    baby_profile.update(anna, {"feed_unit": "oz"})  # these tests read labels in oz; an unset unit means ml
     return anna, ben
 
 

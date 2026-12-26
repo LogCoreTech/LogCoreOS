@@ -100,7 +100,7 @@ def test_same_person_changes_screen_with_age_not_data(anna):
 def test_baby_panel_stats_estimates_and_history(anna):
     from module_packages.daily.backend import baby
     c = contacts_service.get_self_contact("Anna", create_if_missing=True)
-    user_kv.update(FAMILY_STORE, "baby_profile_v1", lambda cur: {"contact_id": c["id"], "birth_date": "2026-12-15", "sex": "girl"}, {})
+    user_kv.update(FAMILY_STORE, "baby_profile_v1", lambda cur: {"contact_id": c["id"], "birth_date": "2026-12-15", "sex": "girl", "feed_unit": "oz"}, {})
     from datetime import timedelta
     for mins in (240, 120, 30):
         baby.add_entry(anna, "feed", at=(NOW - timedelta(minutes=mins)).isoformat(), side="bottle", oz=3, now=NOW)
