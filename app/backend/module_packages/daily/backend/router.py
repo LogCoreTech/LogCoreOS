@@ -5,11 +5,14 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from fastapi import Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service
+from module_packages.daily.backend import baby, baby_health, baby_medical, baby_profile, member_health, service, sleep_log
 from routers.auth import require_module
 from services import family_scope
+from services.rate_limiter import rate_limit
 
 _require = require_module("daily")
 router = APIRouter()
@@ -512,3 +515,93 @@ def member_document_get(member: str, record_id: str, user: dict = Depends(_not_g
     if path is None:
         raise HTTPException(status_code=404, detail="No such document")
     return FileResponse(str(path), media_type=mime)
+
+
+# -- sleep: one view for the baby and every grown-up, and one door for monitors ---------------------------------
+# /sleep/{member}/... ("baby", a name, or "me"). Same privacy as the History tab. A monitor posts to /sleep/ingest
+# with its own device token (not a login).
+
+_bearer = HTTPBearer(auto_error=False)
+_sleep_limit = rate_limit(60, 60)
+
+
+class SleepAddBody(BaseModel):
+    start: str
+    end: str
+    note: str = ""
+
+
+class SleepEditBody(BaseModel):
+    start: str | None = None
+    end: str | None = None
+    note: str | None = None
+
+
+class DeviceBody(BaseModel):
+    name: str = ""
+    role: str = "night"
+
+
+def _subject(user, member):
+    return _run_member(member_health.resolve, user, member)
+
+
+@router.post("/sleep/ingest", dependencies=[Depends(_sleep_limit)])
+async def sleep_ingest(request: Request, credentials: HTTPAuthorizationCredentials = Depends(_bearer)):
+    who = sleep_log.authenticate(credentials.credentials if credentials else "")
+    if who is None:
+        raise HTTPException(status_code=401, detail="Invalid or revoked sleep device token")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=422, detail="Body must be JSON")
+    try:
+        return sleep_log.ingest(who[0], who[1], payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/sleep/{member}")
+def sleep_view(member: str, days: int = 14, user: dict = Depends(_not_guest)):
+    return _run_member(lambda: sleep_log.view(user, _subject(user, member), days))
+
+
+@router.post("/sleep/{member}/toggle")
+def sleep_toggle(member: str, body: SleepBody | None = None, user: dict = Depends(_not_guest)):
+    b = body or SleepBody()
+    return _run_member(lambda: sleep_log.toggle(user, _subject(user, member), at=b.at, entry_id=b.entry_id))
+
+
+@router.post("/sleep/{member}/add")
+def sleep_add(member: str, body: SleepAddBody, user: dict = Depends(_not_guest)):
+    return _run_member(lambda: sleep_log.add_manual(user, _subject(user, member), body.start, body.end, body.note))
+
+
+@router.patch("/sleep/{member}/rows/{sid}")
+def sleep_edit(member: str, sid: str, body: SleepEditBody, user: dict = Depends(_not_guest)):
+    return _run_member(lambda: sleep_log.edit(user, _subject(user, member), sid, body.start, body.end, body.note))
+
+
+@router.post("/sleep/{member}/rows/{sid}/hide")
+def sleep_hide(member: str, sid: str, user: dict = Depends(_not_guest)):
+    return _run_member(lambda: sleep_log.set_hidden(user, _subject(user, member), sid, True))
+
+
+@router.post("/sleep/{member}/rows/{sid}/restore")
+def sleep_restore(member: str, sid: str, user: dict = Depends(_not_guest)):
+    return _run_member(lambda: sleep_log.set_hidden(user, _subject(user, member), sid, False))
+
+
+@router.get("/sleep/{member}/devices")
+def sleep_devices(member: str, user: dict = Depends(_not_guest)):
+    return {"devices": _run_member(lambda: sleep_log.list_devices(user, _subject(user, member)))}
+
+
+@router.post("/sleep/{member}/devices")
+def sleep_device_new(member: str, body: DeviceBody, user: dict = Depends(_not_guest)):
+    return _run_member(lambda: sleep_log.create_device(user, _subject(user, member), body.name, body.role))
+
+
+@router.delete("/sleep/{member}/devices/{device_id}")
+def sleep_device_revoke(member: str, device_id: str, user: dict = Depends(_not_guest)):
+    return _run_member(lambda: sleep_log.revoke_device(user, _subject(user, member), device_id))

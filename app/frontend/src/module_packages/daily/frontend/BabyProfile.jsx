@@ -12,7 +12,7 @@ const FIELDS = [
   ['name', 'Name'], ['sex', 'Girl or boy (picks the WHO growth chart)'], ['birth_date', 'Birth date', 'date'], ['birth_time', 'Birth time (e.g. 3:42 AM)'],
   ['place', 'Place of birth'], ['hospital', 'Hospital'], ['pediatrician', 'Pediatrician'],
   ['delivery_type', 'Delivery type'], ['blood_type', 'Blood type'],
-  ['birth_weight_oz', 'Birth weight (ounces)', 'num'], ['length_in', 'Length (inches)', 'num'],
+  ['length_in', 'Length (inches)', 'num'],
   ['head_circumference_in', 'Head (inches)', 'num'], ['apgar_1', 'APGAR 1 min', 'num'], ['apgar_5', 'APGAR 5 min', 'num'],
   ['notes', 'Notes'],
 ]
@@ -26,21 +26,32 @@ export default function BabyProfile() {
   const save = async () => {
     const body = {}
     FIELDS.forEach(([k, , t]) => { const v = p[k]; if (v !== undefined && v !== null && !(PICKS[k] && !PICKS[k].some(o => o[0] === v && v !== ''))) body[k] = t === 'num' && v !== '' ? Number(v) : v })
+    if (p.birth_weight_oz !== undefined && p.birth_weight_oz !== null) body.birth_weight_oz = p.birth_weight_oz === '' ? '' : Number(p.birth_weight_oz)
     try { setP(await daily.babySaveProfile(body)); setMsg('Saved') } catch (e) { setMsg(e.message || 'Could not save') }
   }
-  const lbs = p.birth_weight_oz ? `${Math.floor(p.birth_weight_oz / 16)} lb ${Math.round(p.birth_weight_oz % 16 * 10) / 10} oz` : ''
+  // Birth weight is typed as lb + oz (like the birth record); the server still keeps total ounces.
+  const totalOz = Number(p.birth_weight_oz) || 0
+  const wLb = totalOz ? Math.floor(totalOz / 16) : ''
+  const wOz = totalOz ? Math.round(totalOz % 16 * 10) / 10 : ''
+  const setWeight = (lb, oz) => { const l = Number(lb) || 0, o = Number(oz) || 0; setP({ ...p, birth_weight_oz: l || o ? Math.round((l * 16 + o) * 10) / 10 : '' }) }
 
   return (
     <div data-testid="baby-profile" className="mt-3 rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-3">
       <div className="text-xs tracking-widest uppercase text-charcoal-500">Baby profile · birth record</div>
       {FIELDS.map(([k, label, t]) => (
-        <label key={k} className="block text-sm text-charcoal-500">{label}{k === 'birth_weight_oz' && lbs ? ` = ${lbs}` : ''}
+        <label key={k} className="block text-sm text-charcoal-500">{label}
           {PICKS[k]
             ? <select className={IN} data-testid={`pick-${k}`} value={p[k] ?? ''} onChange={e => setP({ ...p, [k]: e.target.value })}>{PICKS[k].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             : <input type={t === 'date' ? 'date' : 'text'} inputMode={t === 'num' ? 'decimal' : undefined} className={IN}
               value={p[k] ?? ''} onChange={e => setP({ ...p, [k]: e.target.value })} />}
         </label>
       ))}
+      <div className="text-sm text-charcoal-500" data-testid="birth-weight">Birth weight
+        <div className="mt-1 grid grid-cols-2 gap-2">
+          <label className="min-w-0">lb<input data-testid="weight-lb" className={IN} inputMode="numeric" value={wLb} onChange={e => setWeight(e.target.value, wOz)} /></label>
+          <label className="min-w-0">oz<input data-testid="weight-oz" className={IN} inputMode="decimal" value={wOz} onChange={e => setWeight(wLb, e.target.value)} /></label>
+        </div>
+      </div>
       <button type="button" onClick={save} className="w-full rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3">Save profile</button>
       {msg && <p className="text-sm text-charcoal-500">{msg}</p>}
       {p.contact_id && <Link to="/contacts" className="block text-center underline text-orange-500">Open in Contacts (profile page and history)</Link>}
