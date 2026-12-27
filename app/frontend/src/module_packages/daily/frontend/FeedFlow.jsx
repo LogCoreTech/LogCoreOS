@@ -17,10 +17,12 @@ function mmss(ms) {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
 }
 
-function Chip({ on, onClick, children, cls, testid, big }) {
+const NEXT = 'ring-2 ring-offset-2 ring-orange-300 dark:ring-offset-charcoal-900' // the suggested next side
+
+function Chip({ on, onClick, children, cls, testid, big, next }) {
   return (
     <button type="button" data-testid={testid} aria-pressed={on} onClick={onClick}
-      className={`rounded-xl font-bold ${big ? 'min-h-[60px] text-base min-[360px]:text-lg' : 'min-h-[52px] text-base'} px-1 min-[360px]:px-2 active:scale-[0.97] ${on ? cls.on : cls.off}`}>{children}</button>
+      className={`rounded-xl font-bold ${big ? 'min-h-[60px] text-base min-[360px]:text-lg' : 'min-h-[52px] text-base'} px-1 min-[360px]:px-2 active:scale-[0.97] ${on ? cls.on : cls.off} ${next ? NEXT : ''}`} data-next={next ? 'true' : undefined}>{children}</button>
   )
 }
 
@@ -285,7 +287,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
         <div data-testid="auto-stop-hint" className="text-xs text-charcoal-500">Stops by itself at {limit} min</div>
         <div className="grid grid-cols-3 gap-2 mt-2" role="group" aria-label="Left, right or bottle">
           {['L', 'R', 'bottle'].map(t => (
-            <Chip key={t} big cls={cls} on={tm.type === t} testid={`type-${t}`} onClick={() => tm.type !== t && !busy && switchTo(t)}>
+            <Chip key={t} big cls={cls} on={tm.type === t} next={s.last_feed?.next_side === t} testid={`type-${t}`} onClick={() => tm.type !== t && !busy && switchTo(t)}>
               {NAME[t]}
               <span className="block text-xs font-semibold opacity-80 tabular-nums">{live[t] ? mmss(live[t]) : '–'}</span>
             </Chip>
