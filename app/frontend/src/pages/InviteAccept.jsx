@@ -1,0 +1,47 @@
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { helpers } from '../lib/api'
+
+// The page a helper opens from their invite link: set their own sign-in once, then go to Login.
+export default function InviteAccept() {
+  const { token } = useParams()
+  const navigate = useNavigate()
+  const [name, setName] = useState(null)
+  const [bad, setBad] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => { helpers.inviteInfo(token).then(d => setName(d.name)).catch(() => setBad(true)) }, [token])
+
+  async function submit(e) {
+    e.preventDefault()
+    setBusy(true); setError('')
+    try {
+      await helpers.accept(token, email.trim(), password)
+      navigate('/login', { replace: true })
+    } catch (err) { setError(err.message || 'Could not save') } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4 bg-charcoal-50 dark:bg-charcoal-950">
+      <div className="w-full max-w-sm card p-5 space-y-4">
+        {bad ? (
+          <p className="text-sm">This invite link isn't valid any more. Ask the family for a new one.</p>
+        ) : name === null ? (
+          <p className="text-sm text-charcoal-500">Loading…</p>
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            <h1 className="text-lg font-bold">Welcome, {name}</h1>
+            <p className="text-sm text-charcoal-500">Pick the email and password you'll sign in with. You'll only see what the family switched on for you.</p>
+            <input type="email" required autoComplete="email" placeholder="Your email" value={email} onChange={e => setEmail(e.target.value)} className="w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3" />
+            <input type="password" required minLength={8} autoComplete="new-password" placeholder="Password (8+ characters)" value={password} onChange={e => setPassword(e.target.value)} className="w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3" />
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            <button disabled={busy} className="btn-primary w-full min-h-[48px]">{busy ? 'Saving…' : 'Save and continue'}</button>
+          </form>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -28,7 +28,8 @@ const NIGHT_NEXT = { off: 'on', on: 'auto', auto: 'off' }
 const NIGHT_LABEL = { off: '🌙 Night: off', on: '🌙 Night: on', auto: '🌙 Night: auto' }
 const SIDE = { L: 'left', R: 'right' }
 
-export default function BabyCard() {
+// `helper`: a helper (Guest) account only logs and reads; no profile, health, edit or hide (the server refuses them).
+export default function BabyCard({ helper = false }) {
   const [s, setS] = useState(null)
   const [recent, setRecent] = useState([])
   const [busy, setBusy] = useState(false)
@@ -220,9 +221,9 @@ export default function BabyCard() {
       )}
       <div className="grid grid-cols-2 gap-2 mt-2">
         <button type="button" onClick={() => { setEditing(null); setPanel(panel === 'form' ? '' : 'form') }} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] py-2.5 text-sm font-semibold">Log with details</button>
-        <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] py-2.5 text-sm font-semibold">Baby profile</button>
+        {!helper && <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] py-2.5 text-sm font-semibold">Baby profile</button>}
       </div>
-      <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>
+      {!helper && <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>}
       <div ref={panelRef} className="scroll-mt-16">
         {panel === 'health' && <BabyHealth />}
         {panel === 'form' && <BabyForm entry={editing} unit={s.unit === 'oz' ? 'oz' : 'ml'} onDone={r => { setPanel(''); setEditing(null); afterSave(r || 'saved') }} />}
@@ -247,8 +248,8 @@ export default function BabyCard() {
                 {e.kind === 'note' && e.note}
                 <span className="text-charcoal-500"> · {e.by}</span>
               </span>
-              <button type="button" aria-label="Edit this entry" className="text-charcoal-500 min-h-[44px] min-w-[44px] text-lg" onClick={() => { setEditing(e); setPanel('form') }}>✎</button>
-              <button type="button" aria-label="Hide this entry" className="text-charcoal-500 min-h-[44px] min-w-[44px] text-lg" disabled={busy} onClick={hide(e.id)}>✕</button>
+              {!helper && <button type="button" aria-label="Edit this entry" className="text-charcoal-500 min-h-[44px] min-w-[44px] text-lg" onClick={() => { setEditing(e); setPanel('form') }}>✎</button>}
+              {!helper && <button type="button" aria-label="Hide this entry" className="text-charcoal-500 min-h-[44px] min-w-[44px] text-lg" disabled={busy} onClick={hide(e.id)}>✕</button>}
             </li>
           ))}
         </ul>

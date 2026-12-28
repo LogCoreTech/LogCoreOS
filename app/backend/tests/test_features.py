@@ -43,7 +43,7 @@ def test_role_defaults(brain):
     assert all(roles["member"].values())
     assert roles["kid"]["finance"] is True and roles["kid"]["notes"] is True  # own book only
     assert roles["kid"]["contacts"] is False
-    assert roles["guest"]["tasks"] is True
+    assert roles["guest"]["tasks"] is False  # deny by default: only toggled helper sections open anything
     assert roles["guest"]["notes"] is False and roles["guest"]["finance"] is False
 
 

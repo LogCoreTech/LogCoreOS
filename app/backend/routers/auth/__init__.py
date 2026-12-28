@@ -49,6 +49,7 @@ from fastapi import APIRouter
 from . import admin_settings as _admin_settings
 from . import admin_users as _admin_users
 from . import api_keys as _api_keys
+from . import helpers as _helpers
 from . import profile as _profile
 from . import session as _session
 from . import totp as _totp
@@ -200,6 +201,7 @@ router.include_router(_admin_users.router)
 router.include_router(_admin_settings.router)
 router.include_router(_totp.router)
 router.include_router(_api_keys.router)
+router.include_router(_helpers.router)
 
 __all__ = [
     "router",

@@ -170,6 +170,16 @@ export const search = {
   },
 }
 
+export const helpers = {
+  list:        ()            => get('/auth/admin/helpers'),
+  create:      (name)        => post('/auth/admin/helpers', { name }),
+  setSections: (id, sections) => put(`/auth/admin/helpers/${id}/sections`, { sections }),
+  setActive:   (id, active)  => put(`/auth/admin/helpers/${id}/active`, { active }),
+  newInvite:   (id)          => post(`/auth/admin/helpers/${id}/invite`, {}),
+  inviteInfo:  (token)       => get(`/auth/helper-invite/${token}`),
+  accept:      (token, email, password) => post(`/auth/helper-invite/${token}`, { email, password }),
+}
+
 export const admin = {
   // User management
   users:             ()                          => get('/auth/users'),

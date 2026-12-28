@@ -98,7 +98,10 @@ def _load() -> list[dict]:
 
 def _can_write(user: dict) -> None:
     if family_scope.is_guest(user):
-        raise ValueError("Guests can't add to the baby log.")
+        from services import helper_sections
+
+        if not helper_sections.has(user, "baby_care"):
+            raise ValueError("Guests can't add to the baby log.")
 
 
 _SIDE_WORDS = {"left": "L", "l": "L", "right": "R", "r": "R", "bottle": "bottle", "b": "bottle"}

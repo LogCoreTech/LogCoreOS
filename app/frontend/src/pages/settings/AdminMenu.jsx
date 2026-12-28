@@ -1,4 +1,4 @@
-import { Bot, Globe, House, KeyRound, Puzzle, ScrollText, SlidersHorizontal, Users } from 'lucide-react'
+import { Bot, Globe, UserPlus, House, KeyRound, Puzzle, ScrollText, SlidersHorizontal, Users } from 'lucide-react'
 import MenuRow from '../../components/settings/MenuRow'
 import SettingsPageHeader from '../../components/settings/SettingsPageHeader'
 
@@ -9,6 +9,7 @@ export default function AdminMenu() {
 
       <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
         <MenuRow icon={Users} label="Users & Roles" subtitle="Accounts, family roles, and access" to="/settings/admin/users" />
+        <MenuRow icon={UserPlus} label="Helpers" subtitle="Invite a helper and choose what they can see" to="/settings/admin/helpers" />
         <MenuRow icon={Bot} label="AI" subtitle="Provider, usage & limits, web search" to="/settings/admin/ai" />
         <MenuRow icon={SlidersHorizontal} label="General" subtitle="Two-factor policy, session length, updates" to="/settings/admin/general" />
         <MenuRow icon={House} label="Family" subtitle="Family priorities, the family book's bank connections" to="/settings/admin/family" />

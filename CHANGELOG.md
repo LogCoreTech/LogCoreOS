@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- **Helper accounts.** The Guest role is now deny-by-default: a Guest sees nothing until a parent switches sections on (Settings > Admin > Helpers). First section built: Elora's care (feeds, diapers, sleep, feed timer). Jaylin's doses, Housework and Food are listed as "coming soon". Invite link per helper (one use, only a hash is stored), helper sets own email + password, parent can switch the account off (login refused, entries kept). Enforced on the server for every /api route (`services/helper_sections.py`, `HelperGateMiddleware` in `main.py`). Migration `m040_helper_sections` puts every existing Guest on all-sections-off and records how many it found.
+
 ## 0.13.11 (2026-12-27, ring v2 + grown-up medicines)
 
 - **Baby feed ring (owner 2026-12-27).** The feed timer rings the side that is next (bolder ring plus a NEXT tag). New family setting "Feeding from: Both / Left only / Right only" (profile field `feed_side_mode`, shown as `next_side` / `feed_side_mode` in the summary, MCP `set_feed_side_mode`). With one side only, that side is always next.

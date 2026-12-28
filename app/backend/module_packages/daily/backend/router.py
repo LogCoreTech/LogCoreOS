@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from module_packages.daily.backend import baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
 from routers.auth import require_module
-from services import family_scope
+from services import family_scope, helper_sections
 from services.rate_limiter import rate_limit
 
 _require = require_module("daily")
@@ -19,8 +19,10 @@ router = APIRouter()
 
 
 def _not_guest(user: dict = Depends(_require)) -> dict:
-    """The baby log is family-only: guests get 403 on reads as well as writes."""
-    if family_scope.is_guest(user):
+    """The baby log is family-only: guests get 403 on reads as well as writes, except a helper
+    with the Elora's care section switched on (the route allow-list in helper_sections.py is the
+    outer gate; this is the second check)."""
+    if family_scope.is_guest(user) and not helper_sections.has(user, "baby_care"):
         raise HTTPException(status_code=403, detail="Guests can't see the baby log.")
     return user
 

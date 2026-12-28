@@ -308,7 +308,8 @@ def test_role_defaults_and_per_account_switches(brain):
     assert not ({"finance", "contacts", "notes", "tasks"} & parent)
     assert "contacts" in kid and not ({"finance", "notes", "tasks", "calendar"} & kid)
     assert {"finance", "contacts", "notes", "chat"} <= guest
-    assert not ({"tasks", "calendar", "household", "dashboard"} & guest)
+    # deny by default (helper accounts, 2026-12-27): a Guest has nothing on until a parent toggles sections
+    assert {"tasks", "calendar", "dashboard"} <= guest
 
     # Switch one on for a kid, one off for a parent.
     kid_plus = features_service.get_effective_disabled(

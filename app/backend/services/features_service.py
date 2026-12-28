@@ -6,7 +6,7 @@ Three fixed roles (2026-11-30, family rework — the custom role editor is gone)
   id        shown as   default access
   member    Parent     every module
   kid       Kid        everything except the address book, homes and smart-home control; in money only their own book
-  guest     Guest      only the home screen, tasks, calendar and the family pool
+  guest     Guest      nothing, until a parent switches helper sections on (helper_sections.py)
 
 The stored id for a Parent is still "member" (it is the role every existing
 non-guest account already has, and `role:member` share targets point at it);
@@ -39,7 +39,9 @@ _ROLE_ALIASES = {"parent": "member"}
 # (finance_service.KID_CAPS); the family book is for Parents.
 KID_OFF = frozenset({"contacts", "homes", "home_assistant"})
 # A Guest gets only these.
-GUEST_ON = frozenset({"dashboard", "tasks", "calendar", "family"})
+# Deny by default (2026-12-27): a Guest sees nothing until a parent toggles sections on for them
+# (services/helper_sections.py); the modules a section needs go on the account's `enabled_modules`.
+GUEST_ON: frozenset = frozenset()
 
 
 def all_module_ids() -> list[str]:

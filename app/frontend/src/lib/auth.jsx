@@ -60,6 +60,7 @@ export function AuthProvider({ children }) {
         tasksFilter:     me.tasks_filter     || 'pending',
         tasksSortMode:   me.tasks_sort_mode  || 'priority',
         mustChangePassword: me.must_change_password || false,
+        helper:          me.helper || null,
       }
       // Persist theme prefs too so the pre-React FOUC script in main.jsx can
       // apply the real background/accent before first paint (otherwise the

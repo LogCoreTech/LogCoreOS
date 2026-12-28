@@ -1,0 +1,95 @@
+"""Helper (Guest) accounts: the parent's screen API and the public invite link.
+See services/helper_sections.py for the rules (deny by default, sections, one-time invite)."""
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, EmailStr, Field
+
+from services import audit_log, helper_sections
+from services.rate_limiter import rate_limit
+
+from .deps import _admin_limit, require_admin
+
+router = APIRouter()
+_invite_limit = rate_limit(10, 300, bucket="helper-invite")
+
+
+class NewHelper(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+
+
+class SectionsBody(BaseModel):
+    sections: list[str]
+
+
+class ActiveBody(BaseModel):
+    active: bool
+
+
+class AcceptBody(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+
+
+def _err(exc: ValueError) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/admin/helpers")
+def list_helpers(current_user: dict = Depends(require_admin)):
+    return {"helpers": helper_sections.list_helpers(), "sections": helper_sections.registry_view()}
+
+
+@router.post("/admin/helpers", status_code=201)
+def create_helper(req: NewHelper, current_user: dict = Depends(require_admin), _rl: None = Depends(_admin_limit)):
+    try:
+        user, token = helper_sections.create_helper(req.name.strip(), current_user)
+    except ValueError as exc:
+        raise _err(exc)
+    audit_log.record(current_user, "helper.create", user["name"], {})
+    return {"id": user["id"], "name": user["name"], "invite_path": f"/invite/{token}"}
+
+
+@router.put("/admin/helpers/{user_id}/sections")
+def set_sections(user_id: str, req: SectionsBody, current_user: dict = Depends(require_admin), _rl: None = Depends(_admin_limit)):
+    try:
+        out = helper_sections.set_sections(user_id, req.sections)
+    except ValueError as exc:
+        raise _err(exc)
+    audit_log.record(current_user, "helper.sections", user_id, {"sections": out["helper_sections"]})
+    return out
+
+
+@router.put("/admin/helpers/{user_id}/active")
+def set_active(user_id: str, req: ActiveBody, current_user: dict = Depends(require_admin), _rl: None = Depends(_admin_limit)):
+    try:
+        out = helper_sections.set_active(user_id, req.active)
+    except ValueError as exc:
+        raise _err(exc)
+    audit_log.record(current_user, "helper.active", user_id, {"active": req.active})
+    return out
+
+
+@router.post("/admin/helpers/{user_id}/invite")
+def new_invite(user_id: str, current_user: dict = Depends(require_admin), _rl: None = Depends(_admin_limit)):
+    try:
+        token = helper_sections.new_invite(user_id, current_user)
+    except ValueError as exc:
+        raise _err(exc)
+    return {"invite_path": f"/invite/{token}"}
+
+
+@router.get("/helper-invite/{token}")
+def invite_info(token: str, _rl: None = Depends(_invite_limit)):
+    u = helper_sections.find_by_invite(token)
+    if not u:
+        raise HTTPException(status_code=404, detail="This invite link isn't valid any more.")
+    return {"name": u["name"]}
+
+
+@router.post("/helper-invite/{token}")
+def invite_accept(token: str, req: AcceptBody, _rl: None = Depends(_invite_limit)):
+    try:
+        helper_sections.accept_invite(token, req.email, req.password)
+    except ValueError as exc:
+        raise _err(exc)
+    return {"ok": True}

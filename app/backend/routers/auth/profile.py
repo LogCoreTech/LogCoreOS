@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, EmailStr, Field
 
-from services import auth_service, totp_service
+from services import auth_service, helper_sections, totp_service
 from services.file_service import user_path
 from services.rate_limiter import rate_limit
 
@@ -199,6 +199,11 @@ def me(current_user: dict = Depends(get_current_user), _rl: None = Depends(_get_
         "tasks_filter": current_user.get("tasks_filter", "pending"),
         "tasks_sort_mode": current_user.get("tasks_sort_mode", "priority"),
         "must_change_password": current_user.get("must_change_password", False),
+        "helper": (
+            {"sections": helper_sections.sections_of(current_user),
+             "titles": {k: helper_sections.SECTIONS[k]["title"] for k in helper_sections.sections_of(current_user)}}
+            if helper_sections.is_helper(current_user) else None
+        ),
         "totp_enabled": bool(current_user.get("totp_enabled")),
         "must_setup_2fa": (
             totp_service.policy_requires_2fa_for(current_user)

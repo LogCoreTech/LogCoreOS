@@ -1206,6 +1206,21 @@ def m039_fixed_family_roles(brain: Path) -> None:
         write_json(features_file, features)
 
 
+def m040_helper_sections(brain: Path) -> None:
+    """Guest becomes deny-by-default (helper accounts, 2026-12-27). Every existing Guest account
+    starts with every section OFF (`helper_sections: []`, no extra modules). Entries they already
+    made stay. The number of Guest accounts found is written to _system/helper_migration.json."""
+    from services.store import users as users_store
+
+    guests = [
+        u for u in users_store.list_all()
+        if u.get("role") != "admin" and (u.get("role") == "guest" or u.get("feature_role") == "guest")
+    ]
+    for u in guests:
+        users_store.update(u["id"], {"feature_role": "guest", "helper_sections": [], "enabled_modules": []})
+    write_json(brain / "_system" / "helper_migration.json", {"guests_found": len(guests)})
+
+
 MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m001_task_type_field", m001_task_type_field),
     ("m002_task_notes_field", m002_task_notes_field),
@@ -1228,6 +1243,7 @@ MIGRATIONS: list[tuple[str, MigrationFn]] = [
     ("m037_remove_automations", m037_remove_automations),
     ("m038_remove_assets", m038_remove_assets),
     ("m039_fixed_family_roles", m039_fixed_family_roles),
+    ("m040_helper_sections", m040_helper_sections),
 ]
 
 # ── Runner ─────────────────────────────────────────────────────────────────────

@@ -30,10 +30,15 @@ import Login from './pages/Login'
 import Setup from './pages/Setup'
 import Profile from './pages/Profile'
 import Help from './pages/Help'
+import AdminHelpers from './pages/settings/admin/Helpers'
+import InviteAccept from './pages/InviteAccept'
+import HelperHome from './pages/HelperHome'
 
 function Protected({ children }) {
   const { user } = useAuth()
   if (!user) return <Navigate to="/login" replace />
+  // A helper (Guest) account only ever sees its own small screen, never the family app.
+  if (user.helper) return <HelperHome />
   if (user.mustChangePassword) return <ForcePasswordChange />
   return children
 }
@@ -77,6 +82,7 @@ export default function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<Login />} />
+              <Route path="/invite/:token" element={<InviteAccept />} />
               <Route path="/setup" element={<Protected><Setup /></Protected>} />
               <Route element={<Protected><Layout /></Protected>}>
                 {/* Home is the Today screen (family rework, 2026-11-30): a core page every
@@ -114,6 +120,7 @@ export default function App() {
                 <Route path="/settings/admin/users/:userId/delete" element={<AdminOnly><AdminUserDeletionReview /></AdminOnly>} />
                 <Route path="/settings/admin/ai" element={<AdminOnly><AdminAi /></AdminOnly>} />
                 <Route path="/settings/admin/general" element={<AdminOnly><AdminGeneral /></AdminOnly>} />
+                <Route path="/settings/admin/helpers" element={<AdminOnly><AdminHelpers /></AdminOnly>} />
                 <Route path="/settings/admin/family" element={<AdminOnly><AdminFamily /></AdminOnly>} />
                 <Route path="/settings/admin/household" element={<Navigate to="/settings/admin/family" replace />} />
                 <Route path="/settings/admin/hosting" element={<AdminOnly><AdminHosting /></AdminOnly>} />

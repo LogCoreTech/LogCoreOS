@@ -366,6 +366,47 @@ class DynamicCORSMiddleware(BaseHTTPMiddleware):
         return origin in {o.strip() for o in allowed.split(",") if o.strip()}
 
 
+class HelperGateMiddleware:
+    """Deny by default for Guest (helper) accounts: on every /api route a Guest may only call what
+    their toggled sections allow (services/helper_sections.py). Not signed in, or not a Guest: untouched.
+    A pure ASGI middleware so it runs before any route and covers routes added later by modules."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+            from services import api_key_service, auth_service, helper_sections
+
+            headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
+            token = ""
+            for part in headers.get("cookie", "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == "lc_token":
+                    token = v
+            bearer = headers.get("authorization", "")
+            if not token and bearer.lower().startswith("bearer "):
+                token = bearer[7:].strip()
+            user = None
+            if token.startswith(api_key_service.KEY_PREFIX):
+                rec = api_key_service.authenticate(token)
+                user = auth_service.get_user_by_id(rec["user_id"]) if rec else None
+            elif token:
+                payload = auth_service.decode_token(token)
+                user = auth_service.get_user_by_id(payload["sub"]) if payload else None
+            if user and helper_sections.is_helper(user):
+                if not helper_sections.allowed(user, scope["method"], scope["path"]):
+                    resp = Response(
+                        content='{"detail":"Your account can only use the sections a parent switched on."}',
+                        status_code=403,
+                        media_type="application/json",
+                    )
+                    await resp(scope, receive, send)
+                    return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(HelperGateMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(DynamicCORSMiddleware)
 

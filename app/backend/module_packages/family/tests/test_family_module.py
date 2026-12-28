@@ -12,10 +12,10 @@ MOM = {"name": "Mom", "role": "admin", "feature_role": "member"}
 GUEST = {"name": "Gran", "role": "member", "feature_role": "guest"}
 
 
-def test_family_is_always_on_and_guests_get_it(brain):
+def test_family_is_always_on_and_guests_do_not_get_it(brain):
     assert MODULE.uninstallable is True
-    assert "family" in features_service.GUEST_ON
-    assert "family" not in features_service.get_effective_disabled("guest", [], user_name="Gran")
+    assert features_service.GUEST_ON == frozenset()  # deny by default (helper accounts)
+    assert "family" in features_service.get_effective_disabled("guest", [], user_name="Gran")
 
 
 def test_members_list_carries_family_roles(brain):

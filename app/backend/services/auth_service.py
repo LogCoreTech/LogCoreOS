@@ -200,7 +200,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def is_no_login(user: dict | None) -> bool:
-    return bool(user) and (bool(user.get("no_login")) or user.get("hashed_password") == NO_LOGIN_HASH)
+    return bool(user) and (bool(user.get("no_login")) or bool(user.get("helper_off")) or user.get("hashed_password") == NO_LOGIN_HASH)
 
 
 def hash_password(plain: str) -> str:
