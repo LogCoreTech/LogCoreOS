@@ -95,7 +95,8 @@ export default function BabyCard({ helper = false }) {
 
   const afterSave = async r => {
     setWaiting(pendingEntries().length)
-    const d = r === 'queued' ? null : takeDuplicate()
+    const t = r === 'queued' ? null : takeDuplicate()
+    const d = helper ? null : t // hiding the twin is a hide: refused for a helper
     setTwin(d)
     flash(r === 'queued' ? 'No connection: saved on this phone, will send when it is back' : 'Saved ✓')
     if (d) { clearTimeout(twinT.current); twinT.current = setTimeout(() => setTwin(null), 15000) }
@@ -199,7 +200,7 @@ export default function BabyCard({ helper = false }) {
         </div>
       )}
 
-      <FeedFlow s={s} night={night} BT={BT} pri={pri} sec={sec} acc={acc} onSaved={afterSave} setError={setError} load={load} />
+      <FeedFlow s={s} night={night} BT={BT} pri={pri} sec={sec} acc={acc} onSaved={afterSave} setError={setError} load={load} helper={helper} />
       <div className="grid grid-cols-3 gap-2 mt-2">
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'wet' })} className={`${BT} ${sec}`}>Wet</button>
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'dirty' })} className={`${BT} ${sec}`}>Dirty</button>

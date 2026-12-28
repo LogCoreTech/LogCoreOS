@@ -124,7 +124,8 @@ const ready = (f, breast, bottle) => {
   return !withBottle || f.outcome === 'refused' || Number(f.amount) > 0
 }
 
-export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, load }) {
+// `helper`: a helper (Guest) account can't change family settings (unit, Feeding from); the server refuses them.
+export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, load, helper = false }) {
   const unit = s.unit === 'oz' ? 'oz' : 'ml'  // the family's unit, kept on the server
   const [busy, setBusy] = useState(false)
   const [sheet, setSheet] = useState(null) // null | 'finish' | 'earlier'
@@ -231,7 +232,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
     }
   }, [boxKey])
 
-  const unitToggle = (
+  const unitToggle = helper ? null : (
     <button type="button" onClick={() => setUnit(unit === 'oz' ? 'ml' : 'oz')} className="min-h-[44px] px-3 text-sm underline text-charcoal-500" data-testid="unit-toggle">Amounts in {unit} (tap for {unit === 'oz' ? 'ml' : 'oz'}, for everyone)</button>
   )
   const panel = night ? 'bg-neutral-900' : 'bg-charcoal-100 dark:bg-charcoal-800'
@@ -330,6 +331,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
       <button type="button" data-testid="start-feed" disabled={busy} onClick={start}
         className={`w-full rounded-2xl font-bold text-2xl min-h-[84px] active:scale-[0.98] disabled:opacity-50 ${pri}`}>Start feed</button>
       <button type="button" data-testid="earlier-feed" onClick={startEarlier} className="w-full min-h-[44px] text-sm text-charcoal-500 underline">Log a feed that already happened</button>
+      {!helper && (
       <div data-testid="side-mode" role="group" aria-label="Feeding from" className="mt-1 flex items-center justify-center gap-1 text-sm text-charcoal-500">
         <span>Feeding from:</span>
         {[['both', 'Both'], ['L', 'Left only'], ['R', 'Right only']].map(([m, label]) => (
@@ -337,6 +339,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
             className={`min-h-[44px] px-2 rounded-lg ${sideMode === m ? 'font-bold text-orange-500 underline' : ''}`}>{label}</button>
         ))}
       </div>
+      )}
     </div>
   )
 }

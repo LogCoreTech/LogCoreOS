@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.12",
+      "date": "2026-12-27",
+      "highlights": [
+        "Helper accounts: invite a helper with a one-time link and switch on only what they may use (Settings > Admin > Helpers).",
+        "First section: Elora's care. A helper can log feeds, diapers and sleep and use the feed timer; every entry shows who added it.",
+        "A Guest account now sees nothing until a parent switches a section on. Switching a helper off blocks their login and keeps their entries."
+      ]
+    },
+    {
       "version": "0.13.11",
       "date": "2026-12-27",
       "highlights": [
