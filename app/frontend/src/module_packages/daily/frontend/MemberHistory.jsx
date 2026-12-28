@@ -273,9 +273,9 @@ export default function MemberHistory({ member = 'me', name = 'My', helper = fal
         {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full min-h-[44px] px-3 text-sm font-semibold ${kind === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>)}
         {!helper && <button type="button" aria-pressed={showHidden} onClick={() => setShowHidden(v => !v)} className={`rounded-full min-h-[44px] px-3 text-xs ${showHidden ? 'bg-orange-500 text-on-accent' : 'border border-dashed border-charcoal-400 text-charcoal-500'}`}>Show hidden</button>}
       </div>
-      <div className="grid grid-cols-3 gap-1.5">
-        {Object.entries(KINDS).filter(([k]) => !(helper && k === "document")).map(([k, [l]]) => <button key={k} type="button" className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] px-1 text-sm font-semibold break-words" onClick={() => setSheet({ t: 'add', kind: k })}>+ {l}</button>)}
-        {!helper && <button type="button" data-testid="print-export" className="col-span-3 rounded-xl bg-orange-500 text-on-accent min-h-[44px] text-sm font-bold" onClick={() => setSheet({ t: 'export' })}>Print / export for my doctor</button>}
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(8rem, 1fr))" }}>
+        {Object.entries(KINDS).filter(([k]) => !(helper && k === "document")).map(([k, [l]]) => <button key={k} type="button" className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] px-2 text-sm font-semibold" onClick={() => setSheet({ t: 'add', kind: k })}>+ {l}</button>)}
+        {!helper && <button type="button" data-testid="print-export" className="col-span-full rounded-xl bg-orange-500 text-on-accent min-h-[44px] text-sm font-bold" onClick={() => setSheet({ t: 'export' })}>Print / export for my doctor</button>}
       </div>
       {sheet?.t === 'add' && <AddSheet member={member} kind={sheet.kind} onDone={done} onCancel={() => setSheet(null)} />}
       {sheet?.t === 'row' && <RowSheet member={member} row={sheet.row} onDone={done} onCancel={() => setSheet(null)} />}
