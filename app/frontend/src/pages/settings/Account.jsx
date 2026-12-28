@@ -12,17 +12,10 @@ import SimpleFormModal from '../../components/SimpleFormModal'
 import TwoFactorSection from '../../components/settings/TwoFactorSection'
 import McpAccessSection from '../../components/settings/McpAccessSection'
 
-function detectTz() {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' }
-}
-
 export default function Account() {
   const { user, updateUserField } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
-  const [timezone, setTimezone] = useState('')
-  const [tzSaved, setTzSaved] = useState(false)
-  const [autoSyncTz, setAutoSyncTz] = useState(() => localStorage.getItem('lc_auto_tz') === 'true')
   const [exporting, setExporting] = useState(false)
   const [teamExport, setTeamExport] = useState(false) // old Team data is available to download
   const [exportingTeam, setExportingTeam] = useState(false)
@@ -50,21 +43,9 @@ export default function Account() {
 
   useEffect(() => {
     authApi.me().then(me => {
-      setTimezone(me.timezone || '')
       setEmail(me.email || '')
     })
   }, [])
-
-  async function saveTimezone() {
-    try {
-      await authApi.updateMe({ timezone })
-      updateUserField('timezone', timezone)
-      setTzSaved(true)
-      setTimeout(() => setTzSaved(false), 2000)
-    } catch (e) {
-      toast.error(e.message || 'Invalid timezone')
-    }
-  }
 
   function closeModal() {
     setModal(null)
@@ -173,47 +154,10 @@ export default function Account() {
       <div className="card p-5">
         <div className="flex items-center justify-between gap-3 mb-1">
           <h2 className="font-semibold">Timezone</h2>
-          {tzSaved && <span className="text-green-600 dark:text-green-400 text-sm">Saved ✓</span>}
         </div>
-        <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-3">
-          Used for due dates, task scoring, and morning digests. Set to your local zone.
+        <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-1">
+          Central (Chicago), set for the family. Every time in the app uses it.
         </p>
-        <div className="flex flex-wrap gap-2 mb-4">
-          <input
-            type="text"
-            value={timezone}
-            onChange={e => setTimezone(e.target.value)}
-            placeholder="e.g. America/Chicago"
-            className="input flex-1 min-w-[10rem]"
-          />
-          <div className="flex gap-2 shrink-0">
-            <button
-              onClick={() => { const tz = detectTz(); if (tz) setTimezone(tz) }}
-              className="btn-secondary px-3 whitespace-nowrap"
-            >
-              Detect
-            </button>
-            <button onClick={saveTimezone} className="btn-primary">Save</button>
-          </div>
-        </div>
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={autoSyncTz}
-            onChange={e => {
-              setAutoSyncTz(e.target.checked)
-              localStorage.setItem('lc_auto_tz', String(e.target.checked))
-            }}
-            className="accent-orange-500 w-4 h-4 mt-0.5 shrink-0"
-          />
-          <div>
-            <span className="text-sm font-medium">Auto-sync to device location</span>
-            <p className="text-xs text-charcoal-400 dark:text-charcoal-500 mt-0.5">
-              Automatically updates your timezone when you open the app from a different location.
-              Useful for travellers or shared devices.
-            </p>
-          </div>
-        </label>
       </div>
 
       {/* Your Brain */}

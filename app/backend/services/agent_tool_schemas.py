@@ -192,7 +192,7 @@ _USER_TOOLS: list[dict] = [
     },
     {
         "name": "update_timezone",
-        "description": "Update the user's timezone. Use an IANA timezone string, e.g. 'America/New_York', 'Europe/London', 'Asia/Tokyo'.",
+        "description": "Does nothing: the whole app is locked to America/Chicago (Central) for the family; the reply says so.",
         "input_schema": {
             "type": "object",
             "properties": {

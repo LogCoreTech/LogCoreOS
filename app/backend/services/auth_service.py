@@ -15,6 +15,7 @@ from config import settings
 from services import db
 from services.store import collection, documents, finance_docs, kv, user_kv
 from services.store import users as users_store
+from services.store.users import FAMILY_TIMEZONE
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 logger = logging.getLogger(__name__)
@@ -171,8 +172,8 @@ def personal_value(raw):
 
 
 def get_user_timezone(user_name: str) -> str:
-    user = get_user_by_name(user_name)
-    return (user or {}).get("timezone", "UTC")
+    """Always the family zone (one clock for the whole app), whatever is stored."""
+    return FAMILY_TIMEZONE
 
 
 def today_for_user(user_name: str) -> date:
@@ -207,31 +208,13 @@ def hash_password(plain: str) -> str:
     return pwd_context.hash(plain)
 
 
-def household_timezone() -> str:
-    """The household's timezone: the oldest admin's valid, non-UTC zone, else "UTC".
-    New accounts start with this so invited/helper/guest accounts don't show UTC times."""
-    admins = [u for u in users_store.list_all() if u.get("role") == "admin"]
-    admins.sort(key=lambda u: u.get("created_at") or "")
-    for u in admins:
-        tz = u.get("timezone")
-        if tz and tz != "UTC":
-            try:
-                ZoneInfo(tz)
-            except Exception:
-                continue
-            return tz
-    return "UTC"
-
-
 def create_user(
     email: str,
     password: str,
     name: str,
     role: str = "member",
-    timezone: str | None = None,
+    timezone: str = "UTC",
 ) -> dict:
-    if not timezone:
-        timezone = household_timezone()
     # Validate name — prevents path traversal and markdown injection
     if not _NAME_RE.match(name):
         raise ValueError(
@@ -253,7 +236,7 @@ def create_user(
         "name": name,
         "role": role,
         "hashed_password": hash_password(password),
-        "timezone": timezone,
+        "timezone": FAMILY_TIMEZONE,
         "created_at": datetime.now(ZoneInfo("UTC")).isoformat(),
     }
     try:

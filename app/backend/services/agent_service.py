@@ -389,17 +389,11 @@ def _execute_tool(name: str, inputs: dict, user: dict) -> Any:
                 return {"sent": sent}
 
             case "update_timezone":
-                from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-                try:
-                    ZoneInfo(inputs["timezone"])
-                except (ZoneInfoNotFoundError, KeyError):
-                    return {"error": f"Invalid timezone: {inputs['timezone']!r}"}
-                u = auth_service.get_user_by_name(user["name"])
-                if not u:
-                    return {"error": "User not found"}
-                auth_service.update_user(u["id"], {"timezone": inputs["timezone"]})
-                return {"ok": True, "timezone": inputs["timezone"]}
+                return {
+                    "ok": False,
+                    "timezone": "America/Chicago",
+                    "message": "Nothing changed: the whole app is locked to America/Chicago (Central) for the family.",
+                }
 
             case "propose_plan":
                 # Only ever reached via the resume path once approved — run_agent

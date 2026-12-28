@@ -131,33 +131,6 @@ export function AuthProvider({ children }) {
     })
   }
 
-  // Auto-sync timezone to the device's detected zone if the user has opted in.
-  // Deliberately keyed on user?.name (identity), not the full `user` object:
-  // this effect calls setUser() itself, and the full object also changes on
-  // every unrelated profile field update (theme, accent color, ...) — neither
-  // should re-trigger this check.
-  useEffect(() => {
-    if (!user) return
-    // Opted in: follow the device. Otherwise, once per browser, replace an
-    // unset ("UTC") account zone with the device's (invite/helper accounts
-    // start with none, so their local times showed in UTC).
-    const optedIn = localStorage.getItem('lc_auto_tz') === 'true'
-    const seedOnce = user.timezone === 'UTC' && localStorage.getItem('lc_tz_seeded') !== user.name
-    if (!optedIn && !seedOnce) return
-    if (seedOnce) localStorage.setItem('lc_tz_seeded', user.name)
-    const detected = _detectTz()
-    if (detected && detected !== user.timezone) {
-      authApi.updateMe({ timezone: detected })
-        .then(() => {
-          const updated = { ...user, timezone: detected }
-          localStorage.setItem('lc_user', JSON.stringify(updated))
-          setUser(updated)
-        })
-        .catch(() => {})
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.name])
-
   // Poll /me every 30 seconds so admin permission changes take effect live —
   // active modules on the same cadence, so a Restart Now elsewhere is picked
   // up without a manual reload. Keyed on user?.name so the interval is only

@@ -136,7 +136,8 @@ def update_user_by_admin(
     """Update user fields that admins control (timezone, etc.)."""
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
     if "timezone" in updates:
-        _validate_timezone(updates["timezone"])
+        # Locked to America/Chicago for the whole family; the stored zone never changes.
+        _validate_timezone(updates.pop("timezone"))
     if not updates:
         return {"ok": True}
     user = auth_service.update_user(user_id, updates)

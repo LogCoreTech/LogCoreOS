@@ -136,7 +136,8 @@ def update_me(
     """Update the current user's own profile fields."""
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
     if "timezone" in updates:
-        _validate_timezone(updates["timezone"])
+        # Locked to America/Chicago for the whole family; the stored zone never changes.
+        _validate_timezone(updates.pop("timezone"))
     if "accent_color" in updates:
         _validate_accent_color(updates["accent_color"])
     if "dark_mode" in updates:

@@ -105,10 +105,10 @@ def test_revoked_token_rejected(brain):
 
 def test_update_user(brain):
     user = auth_service.create_user("upd@example.com", "password123", "Update User")
-    updated = auth_service.update_user(user["id"], {"timezone": "America/New_York"})
-    assert updated["timezone"] == "America/New_York"
+    updated = auth_service.update_user(user["id"], {"role": "admin"})
+    assert updated["role"] == "admin"
     refetched = auth_service.get_user_by_id(user["id"])
-    assert refetched["timezone"] == "America/New_York"
+    assert refetched["role"] == "admin"
 
 
 def test_system_settings_persist(brain):
@@ -280,14 +280,21 @@ def test_delete_user_removes_everything_stored_under_the_name(brain):
         auth_service.delete_user(gone["id"])
 
 
-def test_new_accounts_start_with_household_timezone():
-    """Accounts made without a timezone (Add User, invite, helper/guest) get the
-    oldest admin's zone, not UTC (Andrea saw 12:19 AM instead of 6:19 PM)."""
-    assert auth_service.create_user("a@example.com", "password123", "Ann")["timezone"] == "UTC"
-    auth_service.create_user("boss@example.com", "password123", "Boss", role="admin", timezone="America/Chicago")
-    guest = auth_service.create_user("g@example.com", "password123", "Gus", role="guest")
-    assert guest["timezone"] == "America/Chicago"
-    assert auth_service.get_user_timezone("Gus") == "America/Chicago"
-    # an explicit zone still wins
-    other = auth_service.create_user("n@example.com", "password123", "Nina", timezone="Europe/London")
-    assert other["timezone"] == "Europe/London"
+def test_everyone_is_on_family_timezone():
+    """One clock for the family (owner 2026-12-28): a UTC or unset zone, or a
+    stored other zone, still reads as America/Chicago, and writes can't change it."""
+    ann = auth_service.create_user("a@example.com", "password123", "Ann")
+    assert ann["timezone"] == "America/Chicago"
+    assert auth_service.get_user_timezone("Ann") == "America/Chicago"
+    nina = auth_service.create_user("n@example.com", "password123", "Nina", timezone="Europe/London")
+    assert auth_service.get_user_by_name("Nina")["timezone"] == "America/Chicago"
+    # a row stored with UTC or no zone at all (old accounts) still reads as Chicago
+    from services import db
+    db.execute("UPDATE users SET data = data || '{\"timezone\": \"UTC\"}'::jsonb WHERE name = 'Ann'")
+    db.execute("UPDATE users SET data = data - 'timezone' WHERE name = 'Nina'")
+    assert auth_service.get_user_by_name("Ann")["timezone"] == "America/Chicago"
+    assert auth_service.get_user_by_name("Nina")["timezone"] == "America/Chicago"
+    assert auth_service.get_user_timezone("Nobody") == "America/Chicago"
+    out = auth_service.update_user(ann["id"], {"timezone": "Asia/Tokyo"})
+    assert out["timezone"] == "America/Chicago"
+    assert db.fetch_val("SELECT data ->> 'timezone' FROM users WHERE name = 'Ann'") == "UTC"
