@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.18 (2026-12-28, time zone locked to Chicago)
+
+- **Whole app locked to America/Chicago for every account (owner 2026-12-28).** Every account reads and shows times in Central time; the Account page shows "Central (Chicago), set for the family" read-only; the update-time-zone tool and PATCH change nothing; migration 0012 sets every stored zone to America/Chicago on start.
+
 ## 0.13.17 (2026-12-28, time zone fix)
 
 - **New accounts start in the household's time zone, not UTC.** Helper and invited accounts used to default to UTC, so a helper saw the baby's next feed as 12:19 AM when it was 6:19 PM. A new account now copies the oldest admin's time zone, and a signed-in account still on UTC gets the device's zone once. Test: `tests/test_auth_service.py`.

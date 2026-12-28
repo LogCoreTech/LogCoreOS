@@ -215,6 +215,14 @@
   },
   "whats_new": [
     {
+      "version": "0.13.18",
+      "date": "2026-12-28",
+      "highlights": [
+        "The whole app now runs on Central (Chicago) time for every account, so everyone sees the same feed and log times.",
+        "Settings > Account shows the time zone as read-only: Central (Chicago), set for the family."
+      ]
+    },
+    {
       "version": "0.13.17",
       "date": "2026-12-28",
       "highlights": [
