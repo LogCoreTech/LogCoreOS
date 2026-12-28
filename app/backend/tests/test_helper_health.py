@@ -143,3 +143,14 @@ def test_guest_health_only_gets_no_daily_rows(app_client, parent, monkeypatch):
     helper_sections.set_health_members(user["id"], ["baby"])
     assert c.get(f"{D}/baby/timeline?daily=true").status_code == 200
     assert seen == [False]
+
+
+def test_tabs_follow_switched_on_sections(app_client, parent):
+    """The Guest's tab bar is built from /auth/me helper.sections: only what is on, nothing she is denied."""
+    user, c = _helper_client(app_client, parent, ["baby_care", "health"])
+    assert c.get("/api/v1/auth/me").json()["helper"]["sections"] == ["baby_care", "health"]
+    helper_sections.set_sections(user["id"], ["health"])
+    assert c.get("/api/v1/auth/me").json()["helper"]["sections"] == ["health"]
+    # her one tab works, the section she lost is refused, and a page outside her tabs is refused
+    assert c.get(f"{D}/baby/summary").status_code == 403
+    assert c.get("/api/v1/tasks").status_code == 403

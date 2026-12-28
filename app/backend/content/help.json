@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.15",
+      "date": "2026-12-28",
+      "highlights": [
+        "A helper with more than one section now gets tabs along the bottom (Baby care, Health) to move between them.",
+        "Only the sections a parent switched on show as tabs; with just one, she sees that screen with no tab bar.",
+        "The Back button steps between tabs, and Health keeps its person chooser inside its tab."
+      ]
+    },
+    {
       "version": "0.13.14",
       "date": "2026-12-28",
       "highlights": [
