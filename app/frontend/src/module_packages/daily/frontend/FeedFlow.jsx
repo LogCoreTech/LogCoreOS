@@ -17,12 +17,13 @@ function mmss(ms) {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
 }
 
-const NEXT = 'ring-2 ring-offset-2 ring-orange-300 dark:ring-offset-charcoal-900' // the suggested next side
+// the suggested next side: a thick white ring with a dark gap (visible on the orange running button) plus a 'NEXT' tag
+const NEXT = 'ring-4 ring-offset-4 ring-charcoal-900 ring-offset-white dark:ring-white dark:ring-offset-charcoal-900'
 
 function Chip({ on, onClick, children, cls, testid, big, next }) {
   return (
     <button type="button" data-testid={testid} aria-pressed={on} onClick={onClick}
-      className={`rounded-xl font-bold ${big ? 'min-h-[60px] text-base min-[360px]:text-lg' : 'min-h-[52px] text-base'} px-1 min-[360px]:px-2 active:scale-[0.97] ${on ? cls.on : cls.off} ${next ? NEXT : ''}`} data-next={next ? 'true' : undefined}>{children}</button>
+      className={`relative rounded-xl font-bold ${big ? 'min-h-[60px] text-base min-[360px]:text-lg' : 'min-h-[52px] text-base'} px-1 min-[360px]:px-2 active:scale-[0.97] ${on ? cls.on : cls.off} ${next ? NEXT : ''}`} data-next={next ? 'true' : undefined}>{children}{next && <span data-testid="next-tag" className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-charcoal-900 text-white dark:bg-white dark:text-charcoal-900 px-2 text-[10px] leading-4 font-extrabold tracking-wider">NEXT</span>}</button>
   )
 }
 
@@ -142,6 +143,9 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const lastTm = useRef(null) // the timer this phone last saw running (its id, if it stops by itself)
   const [autoMsg, setAutoMsg] = useState('')
   const set = p => setF(x => ({ ...x, ...p }))
+  const nextSide = s.next_side ?? s.last_feed?.next_side
+  const sideMode = s.feed_side_mode || 'both'
+  const setSideMode = m => run(async () => { await daily.babySaveProfile({ feed_side_mode: m }); await load() })
   const cls = night ? { on: 'bg-amber-900 text-amber-50 ring-2 ring-amber-600', off: 'bg-neutral-800 text-amber-100' } : { on: 'bg-orange-500 text-on-accent', off: 'bg-charcoal-200 dark:bg-charcoal-700' }
   const setUnit = u => run(async () => { await daily.babySaveProfile({ feed_unit: u }); set({ amount: 0, left: 0 }); await load() })
 
@@ -207,7 +211,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const askAt = Math.max(10, limit - 10) // 'Still feeding?' shows 10 min before the auto-stop (never before minute 10)
   const still = tm && longMin >= askAt && (keepGoing === 0 || longMin >= keepGoing + 10) && !sheet
 
-  const startEarlier = () => { setF(blank()); setAgo(10); setESide(s.last_feed?.next_side || 'L'); setEMin(10); setSheet('earlier') }
+  const startEarlier = () => { setF(blank()); setAgo(10); setESide(nextSide || 'L'); setEMin(10); setSheet('earlier') }
   const saveEarlier = () => run(async () => {
     const isBottle = eSide === 'bottle'
     const at = new Date(Date.now() - ago * 60000).toISOString()
@@ -287,7 +291,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
         <div data-testid="auto-stop-hint" className="text-xs text-charcoal-500">Stops by itself at {limit} min</div>
         <div className="grid grid-cols-3 gap-2 mt-2" role="group" aria-label="Left, right or bottle">
           {['L', 'R', 'bottle'].map(t => (
-            <Chip key={t} big cls={cls} on={tm.type === t} next={s.last_feed?.next_side === t} testid={`type-${t}`} onClick={() => tm.type !== t && !busy && switchTo(t)}>
+            <Chip key={t} big cls={cls} on={tm.type === t} next={nextSide === t} testid={`type-${t}`} onClick={() => tm.type !== t && !busy && switchTo(t)}>
               {NAME[t]}
               <span className="block text-xs font-semibold opacity-80 tabular-nums">{live[t] ? mmss(live[t]) : '–'}</span>
             </Chip>
@@ -326,6 +330,13 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
       <button type="button" data-testid="start-feed" disabled={busy} onClick={start}
         className={`w-full rounded-2xl font-bold text-2xl min-h-[84px] active:scale-[0.98] disabled:opacity-50 ${pri}`}>Start feed</button>
       <button type="button" data-testid="earlier-feed" onClick={startEarlier} className="w-full min-h-[44px] text-sm text-charcoal-500 underline">Log a feed that already happened</button>
+      <div data-testid="side-mode" role="group" aria-label="Feeding from" className="mt-1 flex items-center justify-center gap-1 text-sm text-charcoal-500">
+        <span>Feeding from:</span>
+        {[['both', 'Both'], ['L', 'Left only'], ['R', 'Right only']].map(([m, label]) => (
+          <button key={m} type="button" disabled={busy} data-testid={`side-mode-${m}`} aria-pressed={sideMode === m} onClick={() => sideMode !== m && setSideMode(m)}
+            className={`min-h-[44px] px-2 rounded-lg ${sideMode === m ? 'font-bold text-orange-500 underline' : ''}`}>{label}</button>
+        ))}
+      </div>
     </div>
   )
 }

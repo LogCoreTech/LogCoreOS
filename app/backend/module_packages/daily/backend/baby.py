@@ -679,6 +679,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
     last_feed = None
     next_feed = None
     avg_gap = None
+    mode = feed_side_mode()
     if feeds:
         f = feeds[-1]
         mins = max(0.0, (t - at(f)).total_seconds() / 60)
@@ -694,8 +695,8 @@ def summary(user: str, now: datetime | None = None) -> dict:
             "ago_minutes": round(mins),
             "ago": _ago(mins),
             "by": f["by"],
-            # breast feeds alternate: suggest the other side next
-            "next_side": {"L": "R", "R": "L"}.get(f["side"]),
+            # breast feeds alternate: suggest the other side next (one-side mode: always that side)
+            "next_side": mode if mode != "both" else {"L": "R", "R": "L"}.get(f["side"]),
         }
         recent = feeds[-GAP_FEEDS:]
         gaps = [
@@ -811,6 +812,8 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "pumps_today": today_n(pumps),
         "pumped_oz_today": round(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start), 1),
         "unit": family_unit(),
+        "feed_side_mode": mode,
+        "next_side": mode if mode != "both" else (last_feed or {}).get("next_side"),
         "pumped_today_text": _total_text(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start)),
         "tummy_today_minutes": round(sum(e.get("minutes") or 0 for e in tummies if at(e) >= day_start)),
     }
@@ -874,7 +877,18 @@ def timer_view(timer: dict | None, t: datetime, user: str = "") -> dict | None:
     }
 
 
+def feed_side_mode() -> str:
+    """'both' (alternate L/R), 'L' or 'R' (one side for now). Family-wide, stored on the baby profile."""
+    from module_packages.daily.backend import baby_profile  # late: baby_profile -> baby_medical -> baby
+
+    m = baby_profile.get().get("feed_side_mode")
+    return m if m in ("L", "R") else "both"
+
+
 def _suggest_type(rows: list[dict]) -> str:
+    one = feed_side_mode()
+    if one != "both":
+        return one
     feeds = counted_feeds([x for x in rows if not x.get("hidden")])
     last = max(feeds, key=lambda x: x["at"]) if feeds else None
     return {"L": "R", "R": "L"}.get(last["side"], "L") if last else "L"

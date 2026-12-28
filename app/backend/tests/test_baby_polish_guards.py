@@ -22,7 +22,7 @@ def test_feed_timer_remembers_a_running_timer_and_suggests_the_other_side():
     # no copy; FeedFlow shows it, Stop opens the finish sheet, the card still suggests the other side.
     src, flow = card(), (D / "FeedFlow.jsx").read_text()
     assert "baby-feed-timer-v1" not in flow and "daily.timerStop" in flow and "stopped_at: stoppedAt" in flow
-    assert "lf?.next_side" in src and "Left' : 'Right'} next" in src
+    assert "lf?.next_side" in src and "s.next_side" in src and "Left' : 'Right'} next" in src
     assert "Stops by itself at {limit} min" in flow
 
 

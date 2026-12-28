@@ -56,6 +56,7 @@ MODULE = ModuleManifest(
         "edit_baby_entry",
         "get_baby_profile",
         "update_baby_profile",
+        "set_feed_side_mode",
         "create_birth_record",
         "log_temperature",
         "log_baby_weight",

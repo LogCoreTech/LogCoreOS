@@ -235,6 +235,11 @@ TOOL_SCHEMAS = [
         "input_schema": _obj(_PROFILE),
     },
     {
+        "name": "set_feed_side_mode",
+        "description": "Which breast the baby feeds from for now, for the whole family (both phones): both (alternate, default), L (left only) or R (right only). The next-side suggestion, ring and text follow it. Logged feeds are never changed.",
+        "input_schema": _obj({"mode": {"type": "string", "enum": ["both", "L", "R"]}}, ["mode"]),
+    },
+    {
         "name": "create_birth_record",
         "description": "Create the birth record and the baby's person in Contacts (name, birth_date, birth_time, place, weight, length, head, APGAR, blood type, delivery type, pediatrician, hospital, notes; any may be blank). Refuses if one exists.",
         "input_schema": _obj(_PROFILE),
@@ -537,6 +542,7 @@ def execute(name: str, inputs: dict, user: dict):
         "edit_baby_entry": lambda: baby.edit_entry(user, i.get("id"), **{k: v for k, v in i.items() if k != "id"}),
         "get_baby_profile": lambda: baby_profile.get(),
         "update_baby_profile": lambda: baby_profile.update(user, i),
+        "set_feed_side_mode": lambda: baby_profile.update(user, {"feed_side_mode": i.get("mode")}),
         "create_birth_record": lambda: baby_profile.create_birth_record(user, i),
         "log_temperature": lambda: baby_health.log_temp(user, i.get("value"), i.get("unit") or "F", at=i.get("at"), note=i.get("note") or "", method=i.get("method") or ""),
         "log_baby_weight": lambda: baby_health.log_weight(user, i.get("weight_oz"), i.get("lb"), i.get("oz"), on=i.get("on"), note=i.get("note") or ""),

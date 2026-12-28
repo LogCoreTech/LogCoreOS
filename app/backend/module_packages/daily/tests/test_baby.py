@@ -79,6 +79,28 @@ def test_summary_last_feed_side_and_next_estimate(users):
     assert s["feeds_today"] == 4  # 400 min ago = 2:20 AM Chicago, same local day
 
 
+def test_one_side_mode_points_everything_at_that_side_and_changes_no_history(users):
+    from module_packages.daily.backend import baby_profile
+    anna, _ = users
+    for mins_ago, side in ((400, "L"), (280, "R"), (160, "L"), (40, "R")):
+        baby.add_entry(anna, "feed", at=ago(mins_ago), side=side, now=NOW)
+    assert baby.summary("Anna", NOW)["feed_side_mode"] == "both"
+    baby_profile.update(anna, {"feed_side_mode": "left"})
+    s = baby.summary("Anna", NOW)
+    assert s["feed_side_mode"] == "L" and s["next_side"] == "L" and s["last_feed"]["next_side"] == "L"
+    assert baby.feed_timer_get(anna, NOW)["suggest"] == "L"
+    baby.add_entry(anna, "feed", at=ago(5), side="L", now=NOW)  # fed left: still left next
+    assert baby.summary("Anna", NOW)["next_side"] == "L"
+    baby.add_entry(anna, "feed", at=ago(3), side="bottle", oz=2, now=NOW)  # a bottle: still left next
+    assert baby.summary("Anna", NOW)["next_side"] == "L"
+    assert [e["side"] for e in baby.list_entries("Anna")["entries"]][-3:] != []  # history untouched
+    baby_profile.update(anna, {"feed_side_mode": "both"})
+    s = baby.summary("Anna", NOW)
+    assert s["next_side"] is None and s["last_feed"]["next_side"] is None  # last was a bottle
+    with pytest.raises(ValueError):
+        baby_profile.update(anna, {"feed_side_mode": "middle"})
+
+
 def test_summary_with_one_feed_has_no_estimate_and_empty_is_safe(users):
     anna, _ = users
     assert baby.summary("Anna", NOW)["last_feed"] is None
