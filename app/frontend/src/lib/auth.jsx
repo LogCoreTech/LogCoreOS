@@ -138,7 +138,13 @@ export function AuthProvider({ children }) {
   // should re-trigger this check.
   useEffect(() => {
     if (!user) return
-    if (localStorage.getItem('lc_auto_tz') !== 'true') return
+    // Opted in: follow the device. Otherwise, once per browser, replace an
+    // unset ("UTC") account zone with the device's (invite/helper accounts
+    // start with none, so their local times showed in UTC).
+    const optedIn = localStorage.getItem('lc_auto_tz') === 'true'
+    const seedOnce = user.timezone === 'UTC' && localStorage.getItem('lc_tz_seeded') !== user.name
+    if (!optedIn && !seedOnce) return
+    if (seedOnce) localStorage.setItem('lc_tz_seeded', user.name)
     const detected = _detectTz()
     if (detected && detected !== user.timezone) {
       authApi.updateMe({ timezone: detected })

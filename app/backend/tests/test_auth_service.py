@@ -278,3 +278,16 @@ def test_delete_user_removes_everything_stored_under_the_name(brain):
     assert [u["id"] for u in auth_service.all_users()] == [stays["id"]]
     with pytest.raises(ValueError, match="User not found"):
         auth_service.delete_user(gone["id"])
+
+
+def test_new_accounts_start_with_household_timezone():
+    """Accounts made without a timezone (Add User, invite, helper/guest) get the
+    oldest admin's zone, not UTC (Andrea saw 12:19 AM instead of 6:19 PM)."""
+    assert auth_service.create_user("a@example.com", "password123", "Ann")["timezone"] == "UTC"
+    auth_service.create_user("boss@example.com", "password123", "Boss", role="admin", timezone="America/Chicago")
+    guest = auth_service.create_user("g@example.com", "password123", "Gus", role="guest")
+    assert guest["timezone"] == "America/Chicago"
+    assert auth_service.get_user_timezone("Gus") == "America/Chicago"
+    # an explicit zone still wins
+    other = auth_service.create_user("n@example.com", "password123", "Nina", timezone="Europe/London")
+    assert other["timezone"] == "Europe/London"

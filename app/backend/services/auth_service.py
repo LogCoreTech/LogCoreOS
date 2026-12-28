@@ -207,13 +207,31 @@ def hash_password(plain: str) -> str:
     return pwd_context.hash(plain)
 
 
+def household_timezone() -> str:
+    """The household's timezone: the oldest admin's valid, non-UTC zone, else "UTC".
+    New accounts start with this so invited/helper/guest accounts don't show UTC times."""
+    admins = [u for u in users_store.list_all() if u.get("role") == "admin"]
+    admins.sort(key=lambda u: u.get("created_at") or "")
+    for u in admins:
+        tz = u.get("timezone")
+        if tz and tz != "UTC":
+            try:
+                ZoneInfo(tz)
+            except Exception:
+                continue
+            return tz
+    return "UTC"
+
+
 def create_user(
     email: str,
     password: str,
     name: str,
     role: str = "member",
-    timezone: str = "UTC",
+    timezone: str | None = None,
 ) -> dict:
+    if not timezone:
+        timezone = household_timezone()
     # Validate name — prevents path traversal and markdown injection
     if not _NAME_RE.match(name):
         raise ValueError(
