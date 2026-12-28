@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.13 (2026-12-28, invite link fix)
+
+- **Helper invite link opens its form (owner 2026-12-28).** A signed-out helper opening `/invite/<token>` was sent to the sign-in page before the form showed: the app's own `/auth/me` check on load got a 401 and `lib/api.js` bounced every 401 to `/login`. `/invite/` pages are now exempt from that bounce, and after "Save and continue" the helper is signed in straight away and lands on her own screen (Login only as the fallback).
+
 ## 0.13.12 (2026-12-27, helper accounts)
 
 - **Helper accounts.** The Guest role is now deny-by-default: a Guest sees nothing until a parent switches sections on (Settings > Admin > Helpers). First section built: Elora's care (feeds, diapers, sleep, feed timer). Jaylin's doses, Housework and Food are listed as "coming soon". Invite link per helper (one use, only a hash is stored), helper sets own email + password, parent can switch the account off (login refused, entries kept). Enforced on the server for every /api route (`services/helper_sections.py`, `HelperGateMiddleware` in `main.py`). Migration `m040_helper_sections` puts every existing Guest on all-sections-off and records how many it found. On the helper screen the family settings (oz/ml, Feeding from) and the "hide mine" duplicate offer are hidden, since the server refuses them for a helper.

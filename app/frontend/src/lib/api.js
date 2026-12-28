@@ -25,6 +25,11 @@ function sessionStillValid() {
 // An Error that also carries the HTTP status (callers like the baby offline queue classify by it).
 const httpError = (message, status) => Object.assign(new Error(message), { status })
 
+// Pages a signed-out person must be able to stay on: a 401 there (the app's own /me check on load,
+// the 30-second poll) never bounces to /login. The helper invite link was bounced before its form
+// could show (owner, 2026-12-28: "the invite link did not log her in, it asked her to sign in").
+const onPublicPage = () => /^\/invite\//.test(window.location.pathname)
+
 async function request(method, path, body, extraHeaders) {
   const res = await fetch(`${BASE}${path}`, {
     method,
@@ -38,6 +43,7 @@ async function request(method, path, body, extraHeaders) {
       const data = await res.json().catch(() => ({}))
       throw new Error(data.detail || 'Invalid credentials')
     }
+    if (onPublicPage()) throw httpError('Not signed in.', 401)
     // Verify before nuking the session — a lone 401 is often transient.
     if (path === '/auth/me' || !(await sessionStillValid())) {
       localStorage.removeItem('lc_user')
@@ -90,7 +96,7 @@ async function requestFile(method, path, file) {
   })
   if (res.status === 401) {
     localStorage.removeItem('lc_user')
-    if (!window.location.pathname.startsWith('/login')) window.location.href = '/login'
+    if (!window.location.pathname.startsWith('/login') && !onPublicPage()) window.location.href = '/login'
     throw httpError('Session expired. Please sign in again.', 401)
   }
   if (res.status === 204) return null

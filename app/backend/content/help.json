@@ -215,6 +215,13 @@
   },
   "whats_new": [
     {
+      "version": "0.13.13",
+      "date": "2026-12-28",
+      "highlights": [
+        "Helper invite links now open the sign-up form instead of the sign-in page, and the helper is signed in as soon as she saves her password."
+      ]
+    },
+    {
       "version": "0.13.12",
       "date": "2026-12-27",
       "highlights": [

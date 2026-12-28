@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { helpers } from '../lib/api'
+import { auth as authApi, helpers } from '../lib/api'
 
-// The page a helper opens from their invite link: set their own sign-in once, then go to Login.
+// The page a helper opens from their invite link: set their own sign-in once, then they are
+// signed in straight away (owner, 2026-12-28); the Login page is only the fallback.
 export default function InviteAccept() {
   const { token } = useParams()
   const navigate = useNavigate()
@@ -20,7 +21,13 @@ export default function InviteAccept() {
     setBusy(true); setError('')
     try {
       await helpers.accept(token, email.trim(), password)
-      navigate('/login', { replace: true })
+      try {
+        const result = await authApi.login(email.trim(), password)
+        if (result && result.totp_required) { navigate('/login', { replace: true }); return }
+        // A full load so the app reads the new session cookie and opens the helper screen.
+        window.location.replace('/')
+        return
+      } catch { navigate('/login', { replace: true }) }
     } catch (err) { setError(err.message || 'Could not save') } finally { setBusy(false) }
   }
 
