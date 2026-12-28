@@ -215,6 +215,17 @@
   },
   "whats_new": [
     {
+      "version": "0.13.16",
+      "date": "2026-12-28",
+      "highlights": [
+        "New accounts now start with an invite link: you pick the account type, send the link, and they set their own name and password.",
+        "A link works once and stops after 7 days; you can cancel it any time from the person's page.",
+        "Helper settings moved into Users & Roles: pick Guest when adding someone and tick what she can see, right in that form.",
+        "Each helper's sections and whose Health she can see are now on her own user page.",
+        "Health only offers what fits the person: Postpartum for a woman, the PSA lab for a man. Anything already saved still shows."
+      ]
+    },
+    {
       "version": "0.13.15",
       "date": "2026-12-28",
       "highlights": [

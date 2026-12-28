@@ -119,7 +119,7 @@ def test_switch_off_refuses_login_and_keeps_entries(app_client, parent):
 def test_invite_single_use_and_cannot_make_a_parent(app_client, parent):
     user, token = helper_sections.create_helper("Gran", parent)
     c = TestClient(app_client.app, base_url="https://testserver")
-    assert c.get(f"/api/v1/auth/helper-invite/{token}").json() == {"name": "Gran"}
+    assert c.get(f"/api/v1/auth/helper-invite/{token}").json() == {"name": "Gran", "can_rename": True}
     assert c.post("/api/v1/auth/helper-invite/wrong", json={"email": "a@example.com", "password": "password123"}).status_code == 400
     assert c.post(f"/api/v1/auth/helper-invite/{token}", json={"email": "a@example.com", "password": "short"}).status_code == 422
     assert c.post(f"/api/v1/auth/helper-invite/{token}", json={"email": "a@example.com", "password": "password123"}).status_code == 200

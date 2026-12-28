@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { admin as adminApi, features as featuresApi } from '../../../lib/api'
+import { helpers as helpersApi, features as featuresApi } from '../../../lib/api'
 import { contacts as contactsApi } from '../../../module_packages/contacts/frontend/api'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
+import HelperAccess from './HelperAccess'
+import InviteLink from './InviteLink'
 
-const BLANK_NEW_USER = { email: '', name: '', password: '', role: 'member', feature_role: 'guest' }
+const BLANK_NEW_USER = { name: '', role: 'member', feature_role: 'member' }
 
 export default function NewUser() {
   const navigate = useNavigate()
@@ -16,6 +18,9 @@ export default function NewUser() {
   const [availableContacts, setAvailableContacts] = useState([])
   const [contactQuery, setContactQuery] = useState('')
   const [selectedContact, setSelectedContact] = useState(null)
+  const [reg, setReg] = useState({ sections: [], members: [] })
+  const [picked, setPicked] = useState({ sections: [], members: [] })
+  const [made, setMade] = useState(null)
 
   useEffect(() => {
     featuresApi.get().then(fd => {
@@ -23,6 +28,7 @@ export default function NewUser() {
       if (fd.labels) setRoleLabels(fd.labels)
     }).catch(() => {})
     contactsApi.availableForLinking().then(setAvailableContacts).catch(() => {})
+    helpersApi.list().then(d => setReg({ sections: d.sections, members: d.members })).catch(() => {})
   }, [])
 
   const filteredContacts = (() => {
@@ -36,14 +42,15 @@ export default function NewUser() {
     setCreating(true)
     setError('')
     try {
-      const created = await adminApi.createUser({
-        ...newUser,
-        feature_role: newUser.feature_role || 'guest',
+      const guest = newUser.role === 'guest'
+      const r = await helpersApi.invite({
+        name: newUser.name.trim(), role: newUser.role, feature_role: newUser.feature_role || 'member',
+        sections: guest ? picked.sections : [], members: guest && picked.sections.includes('health') ? picked.members : [],
         contact_id: selectedContact?.id || null,
       })
-      navigate(`/settings/admin/users/${created.id}`)
+      setMade({ id: r.id, name: r.name, path: r.invite_path, expires: r.expires_at })
     } catch (err) {
-      setError(err.message || 'Failed to create user')
+      setError(err.message || 'Failed to make the invite')
     } finally {
       setCreating(false)
     }
@@ -53,7 +60,14 @@ export default function NewUser() {
     <div className="max-w-lg mx-auto space-y-6">
       <SettingsPageHeader title="Add User" backTo="/settings/admin/users" backLabel="Users & Roles" />
 
-      <form onSubmit={submitCreate} className="card p-5 space-y-3">
+      {made && (
+        <div className="space-y-3">
+          <InviteLink name={made.name} path={made.path} expiresAt={made.expires} />
+          <button type="button" className="btn-primary w-full" onClick={() => navigate(`/settings/admin/users/${made.id}`)}>Open {made.name}'s page</button>
+        </div>
+      )}
+
+      {!made && <form onSubmit={submitCreate} className="card p-5 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium mb-1">Full name</label>
@@ -80,6 +94,15 @@ export default function NewUser() {
           </div>
         </div>
 
+        {newUser.role === 'guest' ? (
+          <div data-testid="guest-setup" className="space-y-2">
+            <p className="text-xs font-medium">What can this helper see? Everything stays off unless you tick it.</p>
+            <HelperAccess name={newUser.name.trim()} registry={reg.sections} members={reg.members}
+              sections={picked.sections} healthMembers={picked.members}
+              onSection={id => setPicked(p => ({ ...p, sections: p.sections.includes(id) ? p.sections.filter(x => x !== id) : [...p.sections, id] }))}
+              onMember={id => setPicked(p => ({ ...p, members: p.members.includes(id) ? p.members.filter(x => x !== id) : [...p.members, id] }))} />
+          </div>
+        ) : (
         <div>
           <label className="block text-xs font-medium mb-1">Family Role</label>
           <select
@@ -91,6 +114,7 @@ export default function NewUser() {
           </select>
           <p className="text-xs text-charcoal-400 mt-1">A Parent can use everything, a Kid everything except contacts, homes and smart-home control (in money only their own book), a Guest only tasks, calendar and family items. You can fine-tune it after creating the account.</p>
         </div>
+        )}
 
         <div>
           <label className="block text-xs font-medium mb-1">Link to an existing contact (optional)</label>
@@ -129,38 +153,14 @@ export default function NewUser() {
           </p>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium mb-1">Email</label>
-          <input
-            type="email"
-            required
-            value={newUser.email}
-            onChange={e => setNewUser(u => ({ ...u, email: e.target.value }))}
-            placeholder="jane@example.com"
-            className="input text-sm"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium mb-1">Password</label>
-          <input
-            type="password"
-            required
-            minLength={8}
-            value={newUser.password}
-            onChange={e => setNewUser(u => ({ ...u, password: e.target.value }))}
-            placeholder="Min 8 characters"
-            className="input text-sm"
-            autoComplete="new-password"
-          />
-        </div>
+        <p className="text-xs text-charcoal-500">You make a link and send it. They open it and set their own name, email and password. It works once and stops after 7 days.</p>
 
         {error && <p className="text-sm text-red-500">{error}</p>}
 
         <button type="submit" disabled={creating} className="btn-primary w-full">
-          {creating ? 'Creating…' : 'Create User'}
+          {creating ? 'Making link…' : 'Make invite link'}
         </button>
-      </form>
+      </form>}
 
     </div>
   )

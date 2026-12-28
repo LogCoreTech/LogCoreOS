@@ -44,12 +44,16 @@ const KINDS = {
   document: ['Paper', null, []],
 }
 const FILTERS = [['', 'All'], ['vitals', 'Vitals'], ['lab', 'Labs'], ['condition', 'Conditions'], ['medicine', 'Medicines'], ['dose', 'Doses'], ['vaccine', 'Vaccines'], ['allergy', 'Allergies'], ['surgery', 'Surgery'], ['family_history', 'Family'], ['postpartum', 'Postpartum']]
+// Screen-only: hide items that only fit the other sex (server sends sex + sex_only; unknown sex shows everything).
+// Saved records are never filtered: they all still show in the list.
+const fits = (data, key) => { const only = data?.sex_only?.[key]; return !only || !data?.sex || only === data.sex }
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const Field = ({ label, children }) => <label className="block min-w-0 text-sm text-charcoal-500">{label}{children}</label>
 const Pick = ({ value, onChange, list, ...r }) => <select className={IN} value={value} onChange={e => onChange(e.target.value)} {...r}>{list.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
 
-function AddSheet({ member, kind, onDone, onCancel }) {
-  const [label, path, fields] = KINDS[kind]
+function AddSheet({ member, kind, data, onDone, onCancel }) {
+  const [label, path, fields0] = KINDS[kind]
+  const fields = fields0.map(x => (x.k === 'test' ? { ...x, opts: x.opts.filter(([v]) => fits(data, `lab:${v}`)) } : x))
   const [f, setF] = useState(() => Object.fromEntries(fields.filter(x => x.t === 'pick').map(x => [x.k, x.opts[0][0]])))
   const [file, setFile] = useState(null)
   const [at, setAt] = useState('')
@@ -270,14 +274,14 @@ export default function MemberHistory({ member = 'me', name = 'My', helper = fal
       </div>}
       <Medicines member={member} onChange={load} helper={helper} />
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter">
-        {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full min-h-[44px] px-3 text-sm font-semibold ${kind === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>)}
+        {FILTERS.filter(([k]) => fits(data, k)).map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full min-h-[44px] px-3 text-sm font-semibold ${kind === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>)}
         {!helper && <button type="button" aria-pressed={showHidden} onClick={() => setShowHidden(v => !v)} className={`rounded-full min-h-[44px] px-3 text-xs ${showHidden ? 'bg-orange-500 text-on-accent' : 'border border-dashed border-charcoal-400 text-charcoal-500'}`}>Show hidden</button>}
       </div>
       <div className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(8rem, 1fr))" }}>
-        {Object.entries(KINDS).filter(([k]) => !(helper && k === "document")).map(([k, [l]]) => <button key={k} type="button" className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] px-2 text-sm font-semibold" onClick={() => setSheet({ t: 'add', kind: k })}>+ {l}</button>)}
+        {Object.entries(KINDS).filter(([k]) => !(helper && k === "document") && fits(data, k)).map(([k, [l]]) => <button key={k} type="button" className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] px-2 text-sm font-semibold" onClick={() => setSheet({ t: 'add', kind: k })}>+ {l}</button>)}
         {!helper && <button type="button" data-testid="print-export" className="col-span-full rounded-xl bg-orange-500 text-on-accent min-h-[44px] text-sm font-bold" onClick={() => setSheet({ t: 'export' })}>Print / export for my doctor</button>}
       </div>
-      {sheet?.t === 'add' && <AddSheet member={member} kind={sheet.kind} onDone={done} onCancel={() => setSheet(null)} />}
+      {sheet?.t === 'add' && <AddSheet member={member} kind={sheet.kind} data={data} onDone={done} onCancel={() => setSheet(null)} />}
       {sheet?.t === 'row' && <RowSheet member={member} row={sheet.row} onDone={done} onCancel={() => setSheet(null)} />}
       {data.warning && <p className="rounded-xl border border-red-300 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 p-3 text-sm font-semibold">{data.warning}</p>}
       {err && <p className="text-sm text-red-500">{err}</p>}

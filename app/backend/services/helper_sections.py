@@ -12,7 +12,7 @@ off: login refused, everything they logged stays), `helper_invite` ({hash, creat
 import hashlib
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from services import auth_service, family_scope
 from services.store import users as users_store
@@ -260,33 +260,99 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+INVITE_DAYS = 7  # a link works for 7 days, once
+
+
+def _inv_pending(inv: dict | None) -> bool:
+    return bool(inv and inv.get("hash"))
+
+
+def invite_expires_at(inv: dict | None) -> datetime | None:
+    """When the link stops working. Links made before expiry existed count from their creation."""
+    if not inv:
+        return None
+    try:
+        if inv.get("expires_at"):
+            return datetime.fromisoformat(inv["expires_at"])
+        return datetime.fromisoformat(inv["created_at"]) + timedelta(days=INVITE_DAYS)
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def invite_live(inv: dict | None) -> bool:
+    exp = invite_expires_at(inv)
+    return _inv_pending(inv) and exp is not None and datetime.now(timezone.utc) < exp
+
+
+def create_invited(name: str, parent: dict, role: str = "guest", feature_role: str = "guest",
+                   sections: list[str] | None = None, members: list[str] | None = None,
+                   contact_id: str | None = None) -> tuple[dict, str]:
+    """A new account made by invite link: the parent picks the role first (a Guest also gets its sections and
+    Health people here); the person opens the link and sets their own name, email and password.
+    Until then the account has a throwaway email and a random password nobody knows."""
+    from services.features_service import normalize_role
+
+    if role not in ("admin", "member", "guest"):
+        raise ValueError("Unknown account type")
+    fr = "guest" if role == "guest" else normalize_role(feature_role)
+    tail = secrets.token_hex(4)
+    user = auth_service.create_user(
+        f"pending-{tail}@invite.example.com", secrets.token_urlsafe(24), name, role=role
+    )
+    if contact_id:
+        from services import contacts_service
+
+        try:
+            contacts_service.link_self_contact(contact_id, user["name"])
+        except ValueError:
+            contact_id = None
+    users_store.update(user["id"], {"feature_role": fr, "invite_keeps_name": bool(contact_id)})
+    if role == "guest":
+        users_store.update(user["id"], {"helper_sections": [], "enabled_modules": [], "helper_off": False})
+        try:
+            set_sections(user["id"], sections or [])
+            set_health_members(user["id"], members or [])
+        except ValueError:
+            users_store.delete(user["id"])  # never leave a half-made account behind
+            raise
+    token = _make_invite(user["id"], parent)
+    return auth_service.get_user_by_id(user["id"]), token
+
+
 def create_helper(name: str, parent: dict) -> tuple[dict, str]:
     """A new Guest account with nothing switched on, plus its one-time invite token."""
-    uid_tail = secrets.token_hex(4)
-    user = auth_service.create_user(
-        f"helper-{uid_tail}@helpers.example.com", secrets.token_urlsafe(24), name, role="guest"
-    )
-    token = new_invite(user["id"], parent)
-    users_store.update(
-        user["id"],
-        {"feature_role": "guest", "helper_sections": [], "enabled_modules": [], "helper_off": False},
-    )
-    return user, token
+    return create_invited(name, parent, role="guest")
 
 
 def new_invite(user_id: str, parent: dict) -> str:
-    """(Re)make the invite link token; the old one stops working. Only the hash is stored."""
-    _helper_or_error(user_id)
+    """(Re)make the invite link token; the old one stops working. Only the hash is stored. A helper can always
+    get a new link; any other account only while it has never signed in (it still holds an invite record)."""
+    u = auth_service.get_user_by_id(user_id)
+    if not u or not (is_helper(u) or u.get("helper_invite")):
+        raise ValueError("No invite can be made for this account")
+    return _make_invite(user_id, parent)
+
+
+def _make_invite(user_id: str, parent: dict) -> str:
     token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
     users_store.update(
         user_id,
-        {"helper_invite": {"hash": _hash(token), "created_at": datetime.now(timezone.utc).isoformat(), "by": parent["name"]}},
+        {"helper_invite": {"hash": _hash(token), "created_at": now.isoformat(),
+                           "expires_at": (now + timedelta(days=INVITE_DAYS)).isoformat(), "by": parent["name"]}},
     )
     return token
 
 
 def revoke_invite(user_id: str) -> None:
-    users_store.update(user_id, {"helper_invite": None})
+    u = auth_service.get_user_by_id(user_id)
+    if not u:
+        raise ValueError("No such account")
+    inv = u.get("helper_invite")
+    if inv is None and not is_helper(u):
+        raise ValueError("No invite to cancel")
+    # keep a marker so a never-used account can still get a fresh link later
+    users_store.update(user_id, {"helper_invite": {"hash": "", "revoked_at": datetime.now(timezone.utc).isoformat()}})
 
 
 def find_by_invite(token: str) -> dict | None:
@@ -295,25 +361,28 @@ def find_by_invite(token: str) -> dict | None:
     h = _hash(token)
     for u in users_store.list_all():
         inv = u.get("helper_invite")
-        if inv and secrets.compare_digest(inv.get("hash", ""), h) and is_helper(u):
-            return u
+        if inv and inv.get("hash") and secrets.compare_digest(inv["hash"], h):
+            return u if invite_live(inv) else None
     return None
 
 
-def accept_invite(token: str, email: str, password: str) -> dict:
-    """The helper opens the link and sets their own sign-in. Single use."""
+def accept_invite(token: str, email: str, password: str, name: str | None = None) -> dict:
+    """The person opens the link and sets their own name, email and password. Single use."""
     u = find_by_invite(token)
     if not u:
         raise ValueError("This invite link isn't valid any more.")
     if len(password or "") < 8:
         raise ValueError("Password must be at least 8 characters.")
+    fields = {"email": email.strip().lower(), "hashed_password": auth_service.hash_password(password), "helper_invite": None}
+    nm = (name or "").strip()
+    if nm and nm != u["name"] and not u.get("invite_keeps_name"):
+        if not auth_service._NAME_RE.match(nm):
+            raise ValueError("Name must be 1–60 characters: letters, numbers, spaces, apostrophes, hyphens, underscores.")
+        fields["name"] = nm
     try:
-        users_store.update(
-            u["id"],
-            {"email": email.strip().lower(), "hashed_password": auth_service.hash_password(password), "helper_invite": None},
-        )
-    except users_store.DuplicateUser:
-        raise ValueError("That email is already used.")
+        users_store.update(u["id"], fields)
+    except users_store.DuplicateUser as exc:
+        raise ValueError("That name is already taken." if getattr(exc, "field", "") == "name" else "That email is already used.")
     return auth_service.get_user_by_id(u["id"])
 
 
@@ -326,7 +395,8 @@ def list_helpers() -> list[dict]:
             "id": u["id"], "name": u["name"], "email": u.get("email", ""),
             "sections": u.get("helper_sections") or [], "health_members": u.get("helper_health_members") or [],
             "active": not u.get("helper_off"),
-            "invite_pending": bool(u.get("helper_invite")),
+            "invite_pending": invite_live(u.get("helper_invite")),
+            "invite_expires_at": (invite_expires_at(u.get("helper_invite")).isoformat() if invite_live(u.get("helper_invite")) else None),
             "created_at": u.get("created_at"),
         })
     return out

@@ -236,9 +236,17 @@ _ADMIN_USER_FIELDS = {
 
 @router.get("/admin/users")
 def admin_list_users(current_user: dict = Depends(require_admin)):
-    users = [
-        {k: v for k, v in u.items() if k in _ADMIN_USER_FIELDS} for u in auth_service.all_users()
-    ]
+    from services import helper_sections
+
+    users = []
+    for u in auth_service.all_users():
+        row = {k: v for k, v in u.items() if k in _ADMIN_USER_FIELDS}
+        inv = u.get("helper_invite")
+        row["invite_pending"] = helper_sections.invite_live(inv)
+        row["invite_expired"] = bool(inv and inv.get("hash") and not helper_sections.invite_live(inv))
+        exp = helper_sections.invite_expires_at(inv) if row["invite_pending"] else None
+        row["invite_expires_at"] = exp.isoformat() if exp else None
+        users.append(row)
     return {"users": users}
 
 

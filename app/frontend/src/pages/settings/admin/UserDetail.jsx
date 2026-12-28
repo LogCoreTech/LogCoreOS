@@ -6,6 +6,7 @@ import { useAuth } from '../../../lib/auth'
 import { ALL_MODULES } from '../../../lib/constants'
 import SettingsPageHeader from '../../../components/settings/SettingsPageHeader'
 import ConfirmDialog from '../../../components/ConfirmDialog'
+import UserHelperCard from './UserHelperCard'
 
 const ROLE_COLORS = {
   admin:  'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
@@ -309,6 +310,8 @@ export default function UserDetail() {
         </div>
         {isSelf && <p className="text-xs text-charcoal-400 mt-2">You cannot change your own account type.</p>}
       </div>
+
+      <UserHelperCard target={target} showAccess={target.role === 'guest' || (target.role !== 'admin' && target.feature_role === 'guest')} onChanged={load} />
 
       {target.role !== 'admin' && (
         <>

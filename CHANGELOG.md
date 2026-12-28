@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.16 (2026-12-28, invite links, helpers in Users & Roles, Health sex filter)
+
+- **Invite links for every new account (owner 2026-12-28).** Add User now makes a link instead of asking you to type a password: pick the account type first (a Guest also gets its sections and Health people there), send the link, and the person sets their own name, email and password. One use, stops after 7 days, cancel it from the user's page; a made link is only shown once (only its hash is stored). Existing accounts and helper links keep working (an older link counts 7 days from when it was made). A "New invite link" is only offered for a helper or an account that has not signed in yet. Tests: `tests/test_invites.py`.
+- **Helpers moved into Users & Roles.** The separate Helpers page is gone. Picking Guest in Add User opens the helper setup in the same form; a helper's sections, Health people, switch off/on and invite link are on that person's own user page.
+- **Health hides items that don't fit the person (screen only).** Postpartum (add button and filter chip) shows only for a woman; the PSA lab choice only for a man, from the sex in their Contacts record. Blank or unknown shows everything, and saved records are never hidden. Tests: `module_packages/daily/tests/test_member_sex_filter.py`.
+
 ## 0.13.15 (2026-12-28, helper tabs)
 
 - **Helper tabs (owner 2026-12-28: "make sure to consider how she will navigate on her view between the options. Make them show as separate tabs").** A helper with two or more sections switched on gets a bottom tab bar (Baby care, Health; a later Housework/Food is one more tab), same look as the main phone tabs. Only switched-on sections show; with one section there is no bar, just that screen. The open tab lives in the page address (#health), so the phone's Back button steps between tabs and a reload stays put. Health keeps its person chooser inside the tab (only the people a parent picked). No link leaves the tabs. Test: `tests/test_helper_health.py::test_tabs_follow_switched_on_sections`.

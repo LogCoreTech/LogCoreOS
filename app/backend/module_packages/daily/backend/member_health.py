@@ -648,6 +648,22 @@ def _row(r: dict) -> dict:
     return row
 
 
+# Screen-only filter: items that only fit one sex are not offered for the other. Saved records are never
+# touched or hidden by this. Key = a Health add-button / filter chip ("postpartum") or a lab test ("lab:psa").
+SEX_ONLY = {"postpartum": "female", "lab:psa": "male"}
+
+
+def sex_of(owner: str) -> str:
+    """"female", "male" or "" (unknown: show everything), from the person's own Contacts record."""
+    try:
+        from services import contacts_service
+
+        g = ((contacts_service.get_self_contact(owner) or {}).get("gender") or "").strip().lower()
+    except Exception:
+        return ""
+    return g if g in ("female", "male") else ""
+
+
 def timeline(viewer: dict, member: str | None = None, kinds: list[str] | None = None, include_hidden: bool = False,
              limit: int = 500, before: str | None = None) -> dict:
     """ONE list for a member, newest first. The baby's goes through her own timeline (all her old records
@@ -671,6 +687,7 @@ def timeline(viewer: dict, member: str | None = None, kinds: list[str] | None = 
     return {"member": owner, "rows": rows[:limit], "total": len(rows), "kinds": list(ADULT_TYPES),
             "blood_type": (get_blood_type(viewer, owner)["blood_type"]),
             "spouse_write": settings(owner)["spouse_write"], "is_owner": owner == viewer["name"],
+            "sex": sex_of(owner), "sex_only": SEX_ONLY,
             "warning": POSTPARTUM_WARNING if any(r["type"] == "postpartum" for r in _load(owner)) else ""}
 
 

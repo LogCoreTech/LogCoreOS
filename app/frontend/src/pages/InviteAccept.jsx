@@ -8,19 +8,21 @@ export default function InviteAccept() {
   const { token } = useParams()
   const navigate = useNavigate()
   const [name, setName] = useState(null)
+  const [myName, setMyName] = useState('')
+  const [canRename, setCanRename] = useState(true)
   const [bad, setBad] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => { helpers.inviteInfo(token).then(d => setName(d.name)).catch(() => setBad(true)) }, [token])
+  useEffect(() => { helpers.inviteInfo(token).then(d => { setName(d.name); setMyName(d.name); setCanRename(d.can_rename !== false) }).catch(() => setBad(true)) }, [token])
 
   async function submit(e) {
     e.preventDefault()
     setBusy(true); setError('')
     try {
-      await helpers.accept(token, email.trim(), password)
+      await helpers.accept(token, email.trim(), password, canRename ? myName.trim() : undefined)
       try {
         const result = await authApi.login(email.trim(), password)
         if (result && result.totp_required) { navigate('/login', { replace: true }); return }
@@ -41,7 +43,8 @@ export default function InviteAccept() {
         ) : (
           <form onSubmit={submit} className="space-y-3">
             <h1 className="text-lg font-bold">Welcome, {name}</h1>
-            <p className="text-sm text-charcoal-500">Pick the email and password you'll sign in with. You'll only see what the family switched on for you.</p>
+            <p className="text-sm text-charcoal-500">Check your name, then pick the email and password you'll sign in with.</p>
+            {canRename && <input type="text" required maxLength={60} autoComplete="name" placeholder="Your name" value={myName} onChange={e => setMyName(e.target.value)} className="w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3" />}
             <input type="email" required autoComplete="email" placeholder="Your email" value={email} onChange={e => setEmail(e.target.value)} className="w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3" />
             <input type="password" required minLength={8} autoComplete="new-password" placeholder="Password (8+ characters)" value={password} onChange={e => setPassword(e.target.value)} className="w-full rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-3 py-3" />
             {error && <p className="text-sm text-red-600">{error}</p>}

@@ -30,7 +30,6 @@ import Login from './pages/Login'
 import Setup from './pages/Setup'
 import Profile from './pages/Profile'
 import Help from './pages/Help'
-import AdminHelpers from './pages/settings/admin/Helpers'
 import InviteAccept from './pages/InviteAccept'
 import HelperHome from './pages/HelperHome'
 
@@ -120,7 +119,6 @@ export default function App() {
                 <Route path="/settings/admin/users/:userId/delete" element={<AdminOnly><AdminUserDeletionReview /></AdminOnly>} />
                 <Route path="/settings/admin/ai" element={<AdminOnly><AdminAi /></AdminOnly>} />
                 <Route path="/settings/admin/general" element={<AdminOnly><AdminGeneral /></AdminOnly>} />
-                <Route path="/settings/admin/helpers" element={<AdminOnly><AdminHelpers /></AdminOnly>} />
                 <Route path="/settings/admin/family" element={<AdminOnly><AdminFamily /></AdminOnly>} />
                 <Route path="/settings/admin/household" element={<Navigate to="/settings/admin/family" replace />} />
                 <Route path="/settings/admin/hosting" element={<AdminOnly><AdminHosting /></AdminOnly>} />

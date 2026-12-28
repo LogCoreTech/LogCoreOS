@@ -29,7 +29,7 @@ export default function Users() {
       <SettingsPageHeader title="Users & Roles" backTo="/settings/admin" backLabel="Admin Settings" />
 
       <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
-        <MenuRow icon={UserPlus} label="Add User" subtitle="Create a new account" to="/settings/admin/users/new" />
+        <MenuRow icon={UserPlus} label="Add User" subtitle="Make an invite link for a new account" to="/settings/admin/users/new" />
       </div>
 
       <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
@@ -47,7 +47,7 @@ export default function Users() {
                 </span>
               }
               label={u.name}
-              subtitle={u.email}
+              subtitle={u.invite_pending ? 'Invite link not used yet' : u.invite_expired ? 'Invite link expired' : u.email}
               to={`/settings/admin/users/${u.id}`}
               trailing={
                 <span className={`text-xs px-1.5 py-0.5 rounded font-medium shrink-0 ${ROLE_COLORS[u.role] || ROLE_COLORS.member}`}>
