@@ -316,6 +316,9 @@ def job_baby_medicine_reminders():
         from module_packages.daily.backend import baby_meds
 
         baby_meds.run_reminders()
+        from module_packages.daily.backend import member_meds
+
+        member_meds.run_reminders()
     except Exception:
         logger.exception("baby medicine reminders failed")
 

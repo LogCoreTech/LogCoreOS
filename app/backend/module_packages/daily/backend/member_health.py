@@ -33,8 +33,12 @@ BABY = "baby"
 # The ONE default for privacy. False = each grown-up's record is private to them until they flip their own
 # switch. Change this one line if the owner decides "both see both".
 DEFAULT_SHARE_WITH_SPOUSE = False
+# Owner 2026-12-27: this is a family-only app, so by default the other grown-up (and Altair on his key) may READ and
+# ADD / FIX / HIDE a grown-up's HEALTH records. The record owner can turn it off any time. Journal, notes and
+# everything outside health are never reachable through this switch.
+DEFAULT_SPOUSE_WRITE = True
 
-ADULT_TYPES = ("vitals", "lab", "condition", "surgery", "medicine", "allergy", "vaccine", "appointment",
+ADULT_TYPES = ("vitals", "lab", "condition", "surgery", "medicine", "dose", "allergy", "vaccine", "appointment",
                "family_history", "postpartum", "document")
 
 ADULT_LABS = {
@@ -66,6 +70,7 @@ EDITABLE = {
     "condition": ("at", "name", "status", "ended_on", "note"),
     "surgery": ("at", "name", "where", "note"),
     "medicine": ("at", "name", "dose", "why", "stopped_on", "note"),
+    "dose": ("at", "name", "dose", "note"),
     "allergy": ("at", "what", "reaction", "severity", "note"),
     "vaccine": ("at", "vaccine", "note"),
     "appointment": ("at", "title", "provider", "said", "note"),
@@ -103,7 +108,8 @@ def resolve(viewer: dict, member: str | None) -> str:
 
 def settings(owner: str) -> dict:
     s = user_kv.get(owner, SETTINGS_KEY, {}) or {}
-    return {"share_with_spouse": bool(s.get("share_with_spouse", DEFAULT_SHARE_WITH_SPOUSE))}
+    return {"share_with_spouse": bool(s.get("share_with_spouse", DEFAULT_SHARE_WITH_SPOUSE)),
+            "spouse_write": bool(s.get("spouse_write", DEFAULT_SPOUSE_WRITE))}
 
 
 def set_share(viewer: dict, share: bool, member: str | None = None) -> dict:
@@ -113,28 +119,46 @@ def set_share(viewer: dict, share: bool, member: str | None = None) -> dict:
         raise AccessDenied("Only the person themselves can change who sees their health record.")
     if family_scope.is_guest(viewer):
         raise AccessDenied("Guests have no health record here.")
-    user_kv.set(owner, SETTINGS_KEY, {"share_with_spouse": bool(share)})
+    user_kv.set(owner, SETTINGS_KEY, {**settings(owner), "share_with_spouse": bool(share)})
     return settings(owner)
 
 
-def can_read(viewer: dict, owner: str) -> bool:
+def set_spouse_write(viewer: dict, allow: bool) -> dict:
+    """'Let my spouse (and Altair on his key) add and fix my health history'. Only the owner flips it, on their own page."""
+    if family_scope.is_guest(viewer):
+        raise AccessDenied("Guests have no health record here.")
+    user_kv.set(viewer["name"], SETTINGS_KEY, {**settings(viewer["name"]), "spouse_write": bool(allow)})
+    return settings(viewer["name"])
+
+
+def _spouse_may_write(viewer: dict, owner: str) -> bool:
+    return (not family_scope.is_guest(viewer) and family_scope.is_parent(viewer)
+            and any(u["name"] == owner for u in _spouses_of(viewer["name"])) and settings(owner)["spouse_write"])
+
+
+def can_read(viewer: dict, owner: str, records: bool = True) -> bool:
+    """records=True: the health RECORDS (timeline, medicines). The sleep log and wearable data pass records=False and
+    keep the old rule (only the read-share switch), because the owner's order covered health records, not those."""
     if family_scope.is_guest(viewer):
         return False
     if owner == BABY or owner == viewer["name"]:
         return True
-    return family_scope.is_parent(viewer) and settings(owner)["share_with_spouse"]
+    if not family_scope.is_parent(viewer):
+        return False
+    st = settings(owner)
+    return st["share_with_spouse"] or (records and st["spouse_write"])
 
 
-def _need_read(viewer: dict, owner: str) -> None:
-    if not can_read(viewer, owner):
+def _need_read(viewer: dict, owner: str, records: bool = True) -> None:
+    if not can_read(viewer, owner, records):
         raise AccessDenied(f"{owner}'s health record is private.")
 
 
-def _need_write(viewer: dict, owner: str) -> None:
+def _need_write(viewer: dict, owner: str, records: bool = True) -> None:
     if family_scope.is_guest(viewer):
         raise AccessDenied("Guests can't add to a health record.")
-    if owner != BABY and owner != viewer["name"]:
-        raise AccessDenied("Only the person themselves can add to their own health record.")
+    if owner != BABY and owner != viewer["name"] and not (records and _spouse_may_write(viewer, owner)):
+        raise AccessDenied(f"{owner} has not let a spouse change their health record. Only they can.")
 
 
 def _need_add(viewer: dict, owner: str) -> None:
@@ -145,6 +169,8 @@ def _need_add(viewer: dict, owner: str) -> None:
         raise AccessDenied("Only a parent can add to another grown-up's health record.")
     if not any(u["name"] == owner for u in _spouses_of(viewer["name"])):
         raise AccessDenied(f"{owner} is not a grown-up in this family.")
+    if not _spouse_may_write(viewer, owner):
+        raise AccessDenied(f"{owner} has not let a spouse add to their health record. Only they can turn that on.")
 
 
 def stamp_for(viewer: dict, owner: str) -> str:
@@ -269,6 +295,15 @@ def clean_medicine(name, dose="", why="", stopped_on="", note="") -> dict:
     return f
 
 
+def clean_dose(name, dose="", note="") -> dict:
+    n = _s(name, 200)
+    if not n:
+        raise ValueError("A dose needs the medicine's name")
+    f = {"name": n, "dose": _s(dose, 100), "note": _s(note)}
+    no_ssn(*f.values())
+    return f
+
+
 def clean_adult_vaccine(vaccine, note="") -> dict:
     k = _key(vaccine)
     k = {"tdap": "tdap_td", "td": "tdap_td", "tetanus": "tdap_td", "hepb": "hep_b", "hepatitis_b": "hep_b",
@@ -364,6 +399,11 @@ def log_medicine(viewer, member=None, name="", dose="", why="", stopped_on="", n
     return _log(viewer, member, "medicine", clean_medicine(name, dose, why, stopped_on, note), at, now)
 
 
+def log_dose(viewer, member=None, name="", dose="", note="", at=None, now=None):
+    """One dose taken, at a time (default now). Shows on the timeline; the medicine view works out 'next due'."""
+    return _log(viewer, member, "dose", clean_dose(name, dose, note), at, now)
+
+
 def log_allergy(viewer, member=None, what="", reaction="", severity="unknown", note="", at=None, now=None):
     owner = resolve(viewer, member)
     if owner == BABY:
@@ -390,7 +430,7 @@ def log_postpartum(viewer, member=None, kind="", score=None, wording="", sys=Non
 
 ADD_FUNCS = {
     "vitals": log_vitals, "lab": log_lab, "condition": log_condition, "surgery": log_surgery, "medicine": log_medicine,
-    "allergy": log_allergy, "vaccine": log_vaccine, "appointment": log_appointment,
+    "dose": log_dose, "allergy": log_allergy, "vaccine": log_vaccine, "appointment": log_appointment,
     "family-history": log_family_history, "postpartum": log_postpartum,
 }
 
@@ -438,6 +478,8 @@ def edit_record(viewer: dict, record_id: str, member: str | None = None, **chang
                 continue
             ok = EDITABLE.get(r["type"], ())
             new = dict(r)
+            if viewer["name"] != owner:
+                new["edited_by"] = f"Edited by {viewer['name']}" + (" (via Altair)" if viewer.get("_api_key") else "")
             for k, v in changes.items():
                 if k not in ok or v is None:
                     continue
@@ -484,6 +526,8 @@ def _revalidate(n: dict, changes: dict | None = None) -> None:
         n.update(clean_surgery(n.get("name"), n.get("where", ""), n.get("note", "")))
     elif t == "medicine":
         n.update(clean_medicine(n.get("name"), n.get("dose", ""), n.get("why", ""), n.get("stopped_on", ""), n.get("note", "")))
+    elif t == "dose":
+        n.update(clean_dose(n.get("name"), n.get("dose", ""), n.get("note", "")))
     elif t == "allergy":
         n.update(baby_medical.clean_allergy(n.get("what"), n.get("reaction", ""), n.get("severity") or "unknown", n.get("note", "")))
     elif t == "vaccine":
@@ -547,6 +591,8 @@ def _row(r: dict) -> dict:
     elif ty == "medicine":
         title, value = r["name"], r.get("dose", "")
         detail = " · ".join(x for x in (r.get("why", ""), f'stopped {r["stopped_on"]}' if r.get("stopped_on") else "ongoing") if x)
+    elif ty == "dose":
+        title, value, detail = "Dose: " + r["name"], r.get("dose", ""), "taken"
     elif ty == "allergy":
         title, value = "Allergy / reaction", r["what"]
         detail = " · ".join(x for x in (r.get("reaction", ""), r.get("severity", "") if r.get("severity") != "unknown" else "") if x)
@@ -568,7 +614,7 @@ def _row(r: dict) -> dict:
     if r.get("note"):
         detail = " · ".join(x for x in (detail, r["note"]) if x)
     row = {"id": r["id"], "kind": ty, "source": "health", "ts": r.get("at", ""), "title": title, "value": value,
-           "detail": detail, "flag": flag, "by": r.get("by", ""), "added_by": r.get("added_by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
+           "detail": detail, "flag": flag, "by": r.get("by", ""), "added_by": r.get("added_by", ""), "edited_by": r.get("edited_by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
     if flag:
         row["ask_doctor"] = "Outside the range printed on the result. Ask your doctor." if r.get("range") else "Flagged result. Ask your doctor."
     return row
@@ -596,6 +642,7 @@ def timeline(viewer: dict, member: str | None = None, kinds: list[str] | None = 
     rows.sort(key=lambda r: baby_medical._ts(r["ts"]), reverse=True)
     return {"member": owner, "rows": rows[:limit], "total": len(rows), "kinds": list(ADULT_TYPES),
             "blood_type": (get_blood_type(viewer, owner)["blood_type"]),
+            "spouse_write": settings(owner)["spouse_write"], "is_owner": owner == viewer["name"],
             "warning": POSTPARTUM_WARNING if any(r["type"] == "postpartum" for r in _load(owner)) else ""}
 
 
@@ -612,7 +659,8 @@ def export_rows(viewer: dict, member: str | None = None) -> dict:
 
 def members_for(viewer: dict) -> list[dict]:
     """Whose history this person can open: the baby, themselves, and a grown-up who shared with them."""
-    out = [{"member": viewer["name"], "me": True, "share_with_spouse": settings(viewer["name"])["share_with_spouse"]},
+    out = [{"member": viewer["name"], "me": True, "share_with_spouse": settings(viewer["name"])["share_with_spouse"],
+            "spouse_write": settings(viewer["name"])["spouse_write"]},
            {"member": BABY, "me": False}]
     for u in _spouses_of(viewer["name"]):
         if can_read(viewer, u["name"]):

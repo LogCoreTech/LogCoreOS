@@ -15,7 +15,7 @@ const PRINT_CSS = `@media print {
   #member-history { position: absolute; left: 0; top: 0; width: 100%; background: #fff !important; color: #000 !important; padding: 12mm; }
   #member-history .no-print { display: none !important; }
 }`
-const ICONS = { vitals: '❤️', lab: '🩸', condition: '📋', surgery: '🏥', medicine: '💊', allergy: '⚠️', vaccine: '💉', appointment: '🩺', family_history: '🌳', postpartum: '🤱', document: '📄' }
+const ICONS = { vitals: '❤️', lab: '🩸', condition: '📋', surgery: '🏥', medicine: '💊', dose: '✅', allergy: '⚠️', vaccine: '💉', appointment: '🩺', family_history: '🌳', postpartum: '🤱', document: '📄' }
 const WHERE = [['visit', 'At a visit'], ['home cuff', 'Home cuff']]
 const LABS = [['a1c', 'A1C'], ['lipid_panel', 'Lipid panel'], ['cbc', 'CBC'], ['cmp', 'CMP'], ['tsh', 'Thyroid (TSH)'], ['vitamin_d', 'Vitamin D'], ['iron', 'Iron / ferritin'], ['psa', 'PSA'], ['other', 'Other']]
 const STATUS = [['active', 'Active'], ['resolved', 'Resolved']]
@@ -35,6 +35,7 @@ const KINDS = {
   condition: ['Condition', 'condition', [T('name', 'Condition, in the doctor\'s words'), P('status', 'Status', STATUS), D('ended_on', 'Ended on (if resolved)')]],
   surgery: ['Surgery', 'surgery', [T('name', 'What was done'), T('where', 'Where')]],
   medicine: ['Medicine', 'medicine', [T('name', 'Name'), T('dose', 'Dose'), T('why', 'Why'), D('stopped_on', 'Stopped on (blank = still taking)')]],
+  dose: ['Dose taken', 'dose', [T('name', 'Medicine'), T('dose', 'Amount')]],
   allergy: ['Allergy', 'allergy', [T('what', 'What was it'), T('reaction', 'Reaction'), P('severity', 'How bad', SEV)]],
   vaccine: ['Vaccine', 'vaccine', [P('vaccine', 'Vaccine', VACC)]],
   appointment: ['Visit', 'appointment', [T('title', 'Visit'), T('provider', 'Provider'), T('said', 'What the doctor said')]],
@@ -42,7 +43,7 @@ const KINDS = {
   postpartum: ['Postpartum', 'postpartum', [P('kind', 'What', PP), N('score', 'Score (a plain number from the clinic)', { onlyIf: f => f.kind === 'mood_screen' }), T('wording', 'The clinic\'s own words for the result', { onlyIf: f => f.kind === 'mood_screen' }), N('sys', 'Top number', { onlyIf: f => f.kind === 'bp_check' }), N('dia', 'Bottom number', { onlyIf: f => f.kind === 'bp_check' })]],
   document: ['Paper', null, []],
 }
-const FILTERS = [['', 'All'], ['vitals', 'Vitals'], ['lab', 'Labs'], ['condition', 'Conditions'], ['medicine', 'Medicines'], ['vaccine', 'Vaccines'], ['allergy', 'Allergies'], ['surgery', 'Surgery'], ['family_history', 'Family'], ['postpartum', 'Postpartum']]
+const FILTERS = [['', 'All'], ['vitals', 'Vitals'], ['lab', 'Labs'], ['condition', 'Conditions'], ['medicine', 'Medicines'], ['dose', 'Doses'], ['vaccine', 'Vaccines'], ['allergy', 'Allergies'], ['surgery', 'Surgery'], ['family_history', 'Family'], ['postpartum', 'Postpartum']]
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const Field = ({ label, children }) => <label className="block min-w-0 text-sm text-charcoal-500">{label}{children}</label>
 const Pick = ({ value, onChange, list, ...r }) => <select className={IN} value={value} onChange={e => onChange(e.target.value)} {...r}>{list.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -135,6 +136,55 @@ function RowSheet({ member, row, onDone, onCancel }) {
   )
 }
 
+const PLAN_BLANK = { name: '', amount: '', mode: 'times', times: '08:00, 20:00', every: '8' }
+const dueText = n => (n ? `${n.status === 'upcoming' ? 'next' : n.status === 'due' ? 'due now' : 'overdue'}: ${fmt(n.due_at)}` : 'no dose due')
+
+// The medicine view: plans with "next due", a one-tap "Took it", the doses taken lately, and a plan form.
+function Medicines({ member, onChange }) {
+  const [m, setM] = useState(null)
+  const [form, setForm] = useState(null)
+  const [msg, setMsg] = useState('')
+  const load = useCallback(() => daily.memberMeds(member).then(setM).catch(e => setMsg(e.message || 'Could not load')), [member])
+  useEffect(() => { load() }, [load])
+  const run = fn => async () => { try { setMsg(''); await fn(); await load(); onChange?.() } catch (e) { setMsg(e.message || 'Could not save') } }
+  const savePlan = run(async () => {
+    const b = { name: form.name, amount: form.amount }
+    if (form.mode === 'times') b.times = form.times.split(',').map(x => x.trim()).filter(Boolean)
+    else b.every_hours = Number(form.every)
+    await daily.memberPlanAdd(member, b)
+    setForm(null)
+  })
+  if (!m) return <p className="text-sm text-charcoal-500">{msg || 'Loading medicines…'}</p>
+  return (
+    <div className={BOX} data-testid="medicines">
+      <div className="font-bold">💊 Medicines and doses</div>
+      <p className="text-sm" data-testid="next-dose">{m.next ? `${m.next.name}${m.next.amount ? ` ${m.next.amount}` : ''} · ${dueText(m.next)}` : 'No dose plan yet.'}</p>
+      {m.plans.map(p => (
+        <div key={p.id} className="rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-2 text-sm space-y-1.5" data-testid="med-plan">
+          <div><b>{p.name}</b>{p.amount ? ` · ${p.amount}` : ''}<br /><span className="text-charcoal-500">{p.every_hours ? `every ${p.every_hours} h after the last dose` : `at ${p.times.join(', ')}`} · {dueText(p.next_due)}{p.added_by ? ` · ${p.added_by}` : ''}</span></div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="rounded-xl bg-orange-500 text-on-accent font-bold min-h-[44px]" onClick={run(() => daily.memberAdd(member, 'dose', { name: p.name, dose: p.amount }))}>Took it now</button>
+            <button type="button" className={GHOST} onClick={run(() => daily.memberPlanHide(member, p.id))}>Hide plan</button>
+          </div>
+        </div>
+      ))}
+      {m.recent_doses.length > 0 && <div className="text-sm"><b>Taken lately</b>{m.recent_doses.slice(0, 5).map(d => <div key={d.id} className="text-charcoal-500">{d.name}{d.dose ? ` ${d.dose}` : ''} · {fmt(d.at)}{d.added_by ? ` · ${d.added_by}` : ''}</div>)}</div>}
+      {form
+        ? (<div className="space-y-2" data-testid="plan-form">
+          <Field label="Medicine"><input className={IN} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></Field>
+          <Field label="Amount per dose"><input className={IN} value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></Field>
+          <Field label="When"><Pick value={form.mode} onChange={v => setForm({ ...form, mode: v })} list={[['times', 'At set times each day'], ['every', 'Every N hours after the last dose']]} /></Field>
+          {form.mode === 'times'
+            ? <Field label="Times (24-hour, comma between)"><input className={IN} value={form.times} onChange={e => setForm({ ...form, times: e.target.value })} /></Field>
+            : <Field label="Hours between doses"><input className={IN} inputMode="decimal" value={form.every} onChange={e => setForm({ ...form, every: e.target.value })} /></Field>}
+          <div className="grid grid-cols-2 gap-2"><button type="button" className={GHOST} onClick={() => setForm(null)}>Cancel</button><button type="button" className={BTN} onClick={savePlan}>Save plan</button></div>
+        </div>)
+        : <button type="button" className={GHOST + ' w-full'} onClick={() => setForm({ ...PLAN_BLANK })}>+ Dose plan with reminders</button>}
+      {msg && <p className="text-sm text-red-500">{msg}</p>}
+    </div>
+  )
+}
+
 function Export({ member, name, onClose }) {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
@@ -184,6 +234,7 @@ export default function MemberHistory({ member = 'me', name = 'My' }) {
   }, [member, kind, showHidden])
   useEffect(() => { load() }, [load])
   const done = () => { setSheet(null); load() }
+  const flipWrite = async () => { try { await daily.memberSpouseWrite(!data.spouse_write); load() } catch (e) { setErr(e.message) } }
   const flip = async () => { try { await daily.memberShare(!mine.share_with_spouse); load() } catch (e) { setErr(e.message) } }
   const setBlood = async v => { try { await daily.memberSetBlood(member, v); load() } catch (e) { setErr(e.message) } }
   if (sheet?.t === 'export') return <Export member={member} name={name} onClose={() => setSheet(null)} />
@@ -194,13 +245,22 @@ export default function MemberHistory({ member = 'me', name = 'My' }) {
         <Field label="Blood type (from your profile)">
           <Pick value={data.blood_type || ''} onChange={v => v && setBlood(v)} list={BLOOD_PICK} data-testid="pick-blood" />
         </Field>
-        {mine && (
+        {mine && data.is_owner && (
           <label className="flex items-center gap-3 min-h-[44px] text-sm" data-testid="share-switch">
             <input type="checkbox" className="h-6 w-6" checked={!!mine.share_with_spouse} onChange={flip} />
             <span><b>Share with spouse</b><br /><span className="text-charcoal-500">{mine.share_with_spouse ? 'Your spouse can read this history.' : 'Private: only you can see this history.'}</span></span>
           </label>
         )}
+        {data.is_owner ? (
+          <label className="flex items-center gap-3 min-h-[44px] text-sm" data-testid="write-switch">
+            <input type="checkbox" className="h-6 w-6" checked={!!data.spouse_write} onChange={flipWrite} />
+            <span><b>Let my spouse (and Altair on his key) add and fix my health history</b><br /><span className="text-charcoal-500">{data.spouse_write ? 'ON: they can read this page and add, fix or hide health records. Your journal and notes stay private.' : 'OFF: only you can read or change this history.'}</span></span>
+          </label>
+        ) : (
+          <p className="text-sm text-charcoal-500" data-testid="write-state">{name} lets you read and add to this history: {data.spouse_write ? 'yes' : 'no'}. Her journal and notes are never included.</p>
+        )}
       </div>
+      <Medicines member={member} onChange={load} />
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter">
         {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full min-h-[44px] px-3 text-sm font-semibold ${kind === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>)}
         <button type="button" aria-pressed={showHidden} onClick={() => setShowHidden(v => !v)} className={`rounded-full min-h-[44px] px-3 text-xs ${showHidden ? 'bg-orange-500 text-on-accent' : 'border border-dashed border-charcoal-400 text-charcoal-500'}`}>Show hidden</button>
@@ -220,7 +280,7 @@ export default function MemberHistory({ member = 'me', name = 'My' }) {
               <span className="text-xl leading-6" aria-hidden="true">{ICONS[r.kind] || '•'}</span>
               <span className="flex-1 min-w-0 text-sm">
                 <b className={r.flag ? 'text-red-500' : ''}>{r.title}</b>{r.value ? ` · ${r.value}` : ''}{r.hidden ? ' · hidden' : ''}
-                <br /><span className="text-charcoal-500">{fmt(r.ts)}{r.detail ? ` · ${r.detail}` : ''}</span>
+                <br /><span className="text-charcoal-500">{fmt(r.ts)}{r.detail ? ` · ${r.detail}` : ''}{r.added_by ? ` · ${r.added_by}` : ''}{r.edited_by ? ` · ${r.edited_by}` : ''}</span>
                 {r.flag && r.ask_doctor && <><br /><span className="text-red-500 font-semibold">{r.ask_doctor}</span></>}
               </span>
             </button>

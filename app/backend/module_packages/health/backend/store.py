@@ -303,7 +303,7 @@ def can_read(viewer: dict, member: str) -> bool:
     if member == viewer["name"]:
         return True
     from module_packages.daily.backend import member_health
-    return member_health.can_read(viewer, member)
+    return member_health.can_read(viewer, member, records=False)
 
 
 def summary(member: str, now: datetime | None = None, days: int = 7) -> dict:

@@ -243,6 +243,7 @@ def test_old_baby_records_read_through_the_member_timeline(anna, jaylin):
 
 def test_private_by_default_and_the_other_parent_is_refused_everywhere(anna, jaylin):
     assert member_health.DEFAULT_SHARE_WITH_SPOUSE is False
+    member_health.set_spouse_write(anna, False)  # her switch off = the old fully-private record
     mine = member_health.log_condition(anna, None, "Migraine", now=NOW)
     with pytest.raises(member_health.AccessDenied):
         member_health.timeline(jaylin, "Anna")
@@ -271,6 +272,7 @@ def test_private_by_default_and_the_other_parent_is_refused_everywhere(anna, jay
 def test_only_the_owner_edits_or_hides_a_grownups_record(anna, jaylin, guest):
     rec = member_health.log_condition(anna, None, "Migraine", now=NOW)
     assert "added_by" not in rec  # own login, own entry: no stamp
+    member_health.set_spouse_write(anna, False)
     member_health.set_share(anna, True)
     for fn in (lambda: member_health.edit_record(jaylin, rec["id"], "Anna", note="x"),
                lambda: member_health.set_hidden(jaylin, rec["id"], "Anna"),
@@ -280,12 +282,18 @@ def test_only_the_owner_edits_or_hides_a_grownups_record(anna, jaylin, guest):
     assert [r["value"] for r in member_health.timeline(anna, "me")["rows"]] == ["Migraine"]
 
 
-def test_spouse_adds_with_added_by_stamp_and_gets_no_read_access(anna, jaylin):
+def test_spouse_adds_with_added_by_stamp_and_switch_off_refuses(anna, jaylin):
+    member_health.set_spouse_write(anna, False)
+    with pytest.raises(member_health.AccessDenied):
+        member_health.log_condition(jaylin, "Anna", "Asthma", now=NOW)
+    member_health.set_spouse_write(anna, True)
     r = member_health.log_condition(jaylin, "Anna", "Asthma", now=NOW)
     assert r["by"] == "Jaylin" and r["added_by"] == "Added by Jaylin"
     row = member_health.timeline(anna, "me")["rows"][0]
     assert row["value"] == "Asthma" and row["added_by"] == "Added by Jaylin"
-    # adding opened nothing: still private to Jaylin
+    # with the switch on he can read it too; turning it off closes everything again
+    assert member_health.timeline(jaylin, "Anna")["total"] == 1
+    member_health.set_spouse_write(anna, False)
     with pytest.raises(member_health.AccessDenied):
         member_health.timeline(jaylin, "Anna")
     with pytest.raises(member_health.AccessDenied):
@@ -301,8 +309,9 @@ def test_agent_key_adds_for_the_parent_with_via_altair_stamp(anna, jaylin):
     assert own["added_by"] == "Added by Jaylin (via Altair)"
     rows = {r["value"]: r for r in member_health.timeline(anna, "me")["rows"]}
     assert rows["Eczema"]["added_by"] == "Added by Jaylin (via Altair)"
+    member_health.set_spouse_write(anna, False)
     with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(jaylin, "Anna")  # still no read
+        member_health.timeline(jaylin, "Anna")  # switch off: no read
 
 
 def test_baby_parent_add_keeps_working_and_key_stamps(anna, jaylin):
@@ -324,7 +333,8 @@ def test_guest_and_unknown_member_refused_on_add(anna, jaylin, guest):
 
 def test_share_switch_behaviour(anna, jaylin, guest):
     member_health.log_condition(anna, None, "Migraine", now=NOW)
-    assert member_health.settings("Anna") == {"share_with_spouse": False}
+    assert member_health.settings("Anna") == {"share_with_spouse": False, "spouse_write": True}
+    member_health.set_spouse_write(anna, False)
     # only the owner flips their own switch
     with pytest.raises(member_health.AccessDenied):
         member_health.set_share(jaylin, True, "Anna")
@@ -333,7 +343,7 @@ def test_share_switch_behaviour(anna, jaylin, guest):
         member_health.timeline(jaylin, "Anna")  # her own switch does not open his
     assert member_health.set_share(anna, True)["share_with_spouse"] is True
     assert [r["value"] for r in member_health.timeline(jaylin, "Anna")["rows"]] == ["Migraine"]
-    assert [m["member"] for m in member_health.members_for(jaylin)] == ["Jaylin", "baby", "Anna"]
+    assert [m["member"] for m in member_health.members_for(jaylin)] == ["Jaylin", "baby", "Anna", "Gus"]  # Gus: stored as a parent, only the fixture dict says guest
     with pytest.raises(member_health.AccessDenied):
         member_health.timeline(guest, "Anna")  # a guest never reads it, switch or not
     with pytest.raises(member_health.AccessDenied):
@@ -341,13 +351,14 @@ def test_share_switch_behaviour(anna, jaylin, guest):
     member_health.set_share(anna, False)  # back to private at once
     with pytest.raises(member_health.AccessDenied):
         member_health.timeline(jaylin, "Anna")
-    assert [m["member"] for m in member_health.members_for(jaylin)] == ["Jaylin", "baby"]
+    assert [m["member"] for m in member_health.members_for(jaylin)] == ["Jaylin", "baby", "Gus"]
     with pytest.raises(member_health.AccessDenied):
         member_health.set_share(guest, True)
 
 
 def test_the_default_is_one_config_value(anna, jaylin, monkeypatch):
     monkeypatch.setattr(member_health, "DEFAULT_SHARE_WITH_SPOUSE", True)  # the 'both see both' answer
+    monkeypatch.setattr(member_health, "DEFAULT_SPOUSE_WRITE", False)
     member_health.log_condition(anna, None, "Migraine", now=NOW)
     assert member_health.timeline(jaylin, "Anna")["total"] == 1
     member_health.set_share(anna, False)  # her own explicit choice still wins over the default
@@ -404,6 +415,7 @@ def test_adult_document_stays_private_and_opens_for_the_owner(anna, jaylin):
         member_health.add_document(anna, None, b"not a pdf", "application/pdf", "x", now=NOW)
     path, mime = member_health.document_file(anna, None, d["id"])
     assert path is not None and mime == "application/pdf"
+    member_health.set_spouse_write(anna, False)
     with pytest.raises(member_health.AccessDenied):
         member_health.document_file(jaylin, "Anna", d["id"])
 

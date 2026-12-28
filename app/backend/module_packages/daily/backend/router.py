@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from module_packages.daily.backend import baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, service, sleep_log
+from module_packages.daily.backend import baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
 from routers.auth import require_module
 from services import family_scope
 from services.rate_limiter import rate_limit
@@ -481,6 +481,36 @@ def member_list(user: dict = Depends(_not_guest)):
 @router.put("/member/share")
 def member_share(body: ShareBody, user: dict = Depends(_not_guest)):
     return _run_member(member_health.set_share, user, body.share_with_spouse)
+
+
+class SpouseWriteBody(BaseModel):
+    allow: bool
+
+
+@router.put("/member/spouse-write")
+def member_spouse_write(body: SpouseWriteBody, user: dict = Depends(_not_guest)):
+    return _run_member(member_health.set_spouse_write, user, body.allow)
+
+
+@router.get("/member/{member}/medicines")
+def member_medicines(member: str, user: dict = Depends(_not_guest)):
+    return _run_member(member_meds.view, user, member)
+
+
+@router.post("/member/{member}/medicines/plans")
+def member_med_plan_add(member: str, body: dict, user: dict = Depends(_not_guest)):
+    _check_body(body, {"name", "amount", "times", "every_hours", "start_on", "end_on", "note"})
+    return _run_member(member_meds.add_plan, user, member, **body)
+
+
+@router.post("/member/{member}/medicines/plans/{plan_id}/hide")
+def member_med_plan_hide(member: str, plan_id: str, user: dict = Depends(_not_guest)):
+    return _run_member(member_meds.set_plan_hidden, user, member, plan_id, True)
+
+
+@router.post("/member/{member}/medicines/plans/{plan_id}/restore")
+def member_med_plan_restore(member: str, plan_id: str, user: dict = Depends(_not_guest)):
+    return _run_member(member_meds.set_plan_hidden, user, member, plan_id, False)
 
 
 @router.get("/member/{member}/timeline")

@@ -68,11 +68,11 @@ def _doc(subject):
 
 
 def _need_read(viewer, subject):
-    member_health._need_read(viewer, subject)
+    member_health._need_read(viewer, subject, records=False)
 
 
 def _need_write(viewer, subject):
-    member_health._need_write(viewer, subject)
+    member_health._need_write(viewer, subject, records=False)
 
 
 # -- devices ------------------------------------------------------------------------------------------------

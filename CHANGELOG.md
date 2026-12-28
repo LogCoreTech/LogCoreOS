@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## Unreleased (master, after 0.13.10)
+
+- **Grown-up medicines (owner 2026-12-27).** A grown-up's History page gets a medicine view: dose plans (set times like 08:00 and 20:00, or every N hours after the last dose) with "next due" and a push reminder to that person only, a one-tap "Took it now", and a new "Dose taken" record on the timeline. New record type `dose`, new module file `member_meds.py`, routes `/daily/member/{m}/medicines[/plans]`, MCP tools `log_member_dose`, `add_member_medicine_plan`, `get_member_medicines`, `hide_member_medicine_plan`.
+- **Spouse can add and fix health records.** New per-person switch "Let my spouse (and Altair on his key) add and fix my health history", ON by default, the owner can turn it off any time (`PUT /daily/member/spouse-write`, tool `set_health_spouse_write`). While on, the other grown-up and his key can read, add, edit and hide HEALTH records only; every record shows "Added by" and edits show "Edited by". Journal, notes and the brain files are never reachable through it. Switch off = the old fully private record.
+
 ## 0.13.10 (release, branches hidden-purge-30d + medicine plans)
 
 - **Baby medicine dose plans (owner, 2026-12-26: vitamin K / Natal K schedule).** A plan is a name plus dated doses (`baby_meds.py`, own key `baby_med_plans_v1`). A job every 15 minutes pushes each due dose once to every non-guest parent from the plan hour (default 9:00) until 9 PM. Logging the medicine (`log_medicine`, same name, within 3 days) ticks the nearest planned dose; hiding that entry frees the dose, restoring ticks it again. The Baby card shows a "next:" line (orange when due, red when missed) and Health > Health has a Medicine schedule box with done / due / missed / later per dose. Routes `/api/v1/daily/baby/medicine-plans` (+ hide, restore), MCP tools `add_baby_medicine_plan`, `get_baby_medicine_plan`, `hide_baby_medicine_plan`. Loader data `daily/data/natal_k_plan.json`. 9 new tests.
