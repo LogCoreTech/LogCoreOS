@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.17 (2026-12-28, time zone fix)
+
+- **New accounts start in the household's time zone, not UTC.** Helper and invited accounts used to default to UTC, so a helper saw the baby's next feed as 12:19 AM when it was 6:19 PM. A new account now copies the oldest admin's time zone, and a signed-in account still on UTC gets the device's zone once. Test: `tests/test_auth_service.py`.
+
 ## 0.13.16 (2026-12-28, invite links, helpers in Users & Roles, Health sex filter)
 
 - **Invite links for every new account (owner 2026-12-28).** Add User now makes a link instead of asking you to type a password: pick the account type first (a Guest also gets its sections and Health people there), send the link, and the person sets their own name, email and password. One use, stops after 7 days, cancel it from the user's page; a made link is only shown once (only its hash is stored). Existing accounts and helper links keep working (an older link counts 7 days from when it was made). A "New invite link" is only offered for a helper or an account that has not signed in yet. Tests: `tests/test_invites.py`.

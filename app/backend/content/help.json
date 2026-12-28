@@ -215,6 +215,14 @@
   },
   "whats_new": [
     {
+      "version": "0.13.17",
+      "date": "2026-12-28",
+      "highlights": [
+        "New accounts now start in your household's time zone, so a helper sees the baby's feed times the same as you do.",
+        "Accounts that were still on UTC pick up the device's time zone the next time they open the app."
+      ]
+    },
+    {
       "version": "0.13.16",
       "date": "2026-12-28",
       "highlights": [
