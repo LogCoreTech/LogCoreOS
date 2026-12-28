@@ -215,6 +215,16 @@
   },
   "whats_new": [
     {
+      "version": "0.13.11",
+      "date": "2026-12-27",
+      "highlights": [
+        "The feed timer now shows which side is next with a bolder ring and a NEXT tag.",
+        "New family setting \"Feeding from\": Both, Left only or Right only.",
+        "Parents can track their own medicines: set dose times (or every N hours), get a reminder when one is due, and tap \"Took it now\".",
+        "Your spouse can add and fix your health records while your switch allows it (on by default, you can turn it off any time). Journal and notes stay private."
+      ]
+    },
+    {
       "version": "0.13.10",
       "date": "2026-12-26",
       "highlights": [

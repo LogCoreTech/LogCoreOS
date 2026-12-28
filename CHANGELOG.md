@@ -6,7 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## Unreleased (master, after 0.13.10)
+## Unreleased
+
+## 0.13.11 (2026-12-27, ring v2 + grown-up medicines)
+
+- **Baby feed ring (owner 2026-12-27).** The feed timer rings the side that is next (bolder ring plus a NEXT tag). New family setting "Feeding from: Both / Left only / Right only" (profile field `feed_side_mode`, shown as `next_side` / `feed_side_mode` in the summary, MCP `set_feed_side_mode`). With one side only, that side is always next.
 
 - **Grown-up medicines (owner 2026-12-27).** A grown-up's History page gets a medicine view: dose plans (set times like 08:00 and 20:00, or every N hours after the last dose) with "next due" and a push reminder to that person only, a one-tap "Took it now", and a new "Dose taken" record on the timeline. New record type `dose`, new module file `member_meds.py`, routes `/daily/member/{m}/medicines[/plans]`, MCP tools `log_member_dose`, `add_member_medicine_plan`, `get_member_medicines`, `hide_member_medicine_plan`.
 - **Spouse can add and fix health records.** New per-person switch "Let my spouse (and Altair on his key) add and fix my health history", ON by default, the owner can turn it off any time (`PUT /daily/member/spouse-write`, tool `set_health_spouse_write`). While on, the other grown-up and his key can read, add, edit and hide HEALTH records only; every record shows "Added by" and edits show "Edited by". Journal, notes and the brain files are never reachable through it. Switch off = the old fully private record.
