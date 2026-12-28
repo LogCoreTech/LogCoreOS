@@ -140,7 +140,7 @@ def test_parent_screen_api_and_kid_cannot(app_client, parent):
     assert c.put(f"/api/v1/auth/admin/helpers/{uid}/sections", json={"sections": ["baby_care"]}).status_code == 200
     assert c.put(f"/api/v1/auth/admin/helpers/{uid}/sections", json={"sections": ["bogus"]}).status_code == 400
     h = c.get("/api/v1/auth/admin/helpers").json()
-    assert h["helpers"][0]["sections"] == ["baby_care"] and len(h["sections"]) == 4
+    assert h["helpers"][0]["sections"] == ["baby_care"] and len(h["sections"]) == 5
     kid = auth_service.create_user("kid@example.com", "password123", "Kid")
     auth_service.update_user(kid["id"], {"feature_role": "kid"})
     k = _login(TestClient(app_client.app, base_url="https://testserver"), "kid@example.com", "password123")

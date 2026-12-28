@@ -274,6 +274,8 @@ All env vars are defined in `app/backend/config.py` via Pydantic Settings and re
 
 ## Known Gotchas
 
+**Signed-out pages must be listed in `onPublicPage()` (2026-12-28, 0.13.13):** `lib/api.js` sends every 401 to `/login`, and the `/auth/me` check that runs on load gets a 401 for anyone who isn't signed in. So a page meant for signed-out people (like `/invite/<token>`) gets bounced before it can show, unless its path matches `onPublicPage()`. Test such a page with `/me` answering 401 (see ALTAIR `projects/bailey-home/helper-accounts/invite-check.cjs`).
+
 **Removed API routes answer 200, not 404 (2026-11-29):** any unknown `/api/v1/...` path falls through to the SPA and returns the app's HTML with a 200. When confirming a route is gone (after a removal or on a live instance), check the `content-type` (HTML = gone) rather than the status code.
 
 **Installing unreleased `master` on one instance (2026-11-29):** `UPDATE_CHANNEL=edge bash docker/update.sh` once, on that box; the env var only affects that run. The instance's cron updater stays on the release channel and treats the older release tag as already contained, so it won't roll back. Back up `brain/` + `docker/.env` first, and don't use Admin → Updates → Resync on that instance until the next release.

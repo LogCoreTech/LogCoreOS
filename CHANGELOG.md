@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.14 (2026-12-28, helper Health section)
+
+- **Helper Health section (owner 2026-12-28: "add medical tracking and stuff as part of the options and picker for one or multiple household members").** New toggle next to Elora's care in Settings > Admin > Helpers. When on, the parent ticks one or more people (Elora, each grown-up, any child account); the helper sees a person chooser and the same health screens (history, health, growth, visits; medicines and doses for grown-ups), read and add only (no edit, hide, sleep, documents or settings). Enforced on the server by the Guest gate (`helper_sections.allowed`, path-based per person) and again inside `member_health` / `baby._can_write`: Health off, or a person not picked = 403 on every health route. A grown-up's record also needs that grown-up's own switch ("Let a helper see and add to my health", `PUT /daily/member/helper-health`, default off, only the grown-up can flip it); the parent's picker shows "Waits for <name> to allow". Records a helper adds show "Added by <name>". Parent API: `PUT /auth/admin/helpers/{id}/health-members`; `GET /auth/admin/helpers` also returns `members`. daily module 1.3.4. Tests: `tests/test_helper_health.py`.
+
 ## 0.13.13 (2026-12-28, invite link fix)
 
 - **Helper invite link opens its form (owner 2026-12-28).** A signed-out helper opening `/invite/<token>` was sent to the sign-in page before the form showed: the app's own `/auth/me` check on load got a 401 and `lib/api.js` bounced every 401 to `/login`. `/invite/` pages are now exempt from that bounce, and after "Save and continue" the helper is signed in straight away and lands on her own screen (Login only as the fallback).

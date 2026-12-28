@@ -21,6 +21,10 @@ class SectionsBody(BaseModel):
     sections: list[str]
 
 
+class MembersBody(BaseModel):
+    members: list[str]
+
+
 class ActiveBody(BaseModel):
     active: bool
 
@@ -36,7 +40,8 @@ def _err(exc: ValueError) -> HTTPException:
 
 @router.get("/admin/helpers")
 def list_helpers(current_user: dict = Depends(require_admin)):
-    return {"helpers": helper_sections.list_helpers(), "sections": helper_sections.registry_view()}
+    return {"helpers": helper_sections.list_helpers(), "sections": helper_sections.registry_view(),
+            "members": helper_sections.pickable_members()}
 
 
 @router.post("/admin/helpers", status_code=201)
@@ -56,6 +61,16 @@ def set_sections(user_id: str, req: SectionsBody, current_user: dict = Depends(r
     except ValueError as exc:
         raise _err(exc)
     audit_log.record(current_user, "helper.sections", user_id, {"sections": out["helper_sections"]})
+    return out
+
+
+@router.put("/admin/helpers/{user_id}/health-members")
+def set_health_members(user_id: str, req: MembersBody, current_user: dict = Depends(require_admin), _rl: None = Depends(_admin_limit)):
+    try:
+        out = helper_sections.set_health_members(user_id, req.members)
+    except ValueError as exc:
+        raise _err(exc)
+    audit_log.record(current_user, "helper.health_members", user_id, {"members": out["health_members"]})
     return out
 
 

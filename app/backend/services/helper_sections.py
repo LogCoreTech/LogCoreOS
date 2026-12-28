@@ -36,6 +36,14 @@ SECTIONS: dict[str, dict] = {
             ("POST", r"/api/v1/daily/baby/sleep"),
         ],
     },
+    "health": {
+        "title": "Health",
+        "covers": "Health timeline, temps, medicines and doses, symptoms, appointments, vaccines, growth and labs, for the people you pick.",
+        "can_do": "See and add records for the picked people only. Can't edit or hide, or see anyone you didn't pick. A grown-up's record also needs that grown-up's own OK.",
+        "modules": ["daily"],
+        "built": True,
+        "routes": [],  # decided per person in _health_allowed below
+    },
     "jaylin_meds": {
         "title": "Jaylin's doses",
         "covers": "Due doses only, never history.",
@@ -72,6 +80,24 @@ ALWAYS = [
 
 _NOT_BUILT = "That section isn't built yet."
 
+# Health routes a helper with the Health section may call. Baby routes need Elora ("baby") picked; the
+# /member/<name>/ routes need that person picked (and, for a grown-up, their own OK). Read and add only: no
+# edit, hide, share or settings routes, no documents, no sleep.
+_D = r"/api/v1/daily"
+HEALTH_BABY = [
+    ("GET", _D + r"/baby/(health|health/records|medicine-plans|growth|vaccines|timeline)"),
+    ("POST", _D + r"/baby/health/[^/]+"),
+    ("POST", _D + r"/baby/medicine-plans"),
+    ("POST", _D + r"/baby/vaccines/[^/]+/done"),
+]
+HEALTH_MEMBER = [
+    ("GET", _D + r"/member/(?P<member>[^/]+)/(timeline|medicines)"),
+    ("POST", _D + r"/member/(?P<member>[^/]+)/health/[^/]+"),
+    ("POST", _D + r"/member/(?P<member>[^/]+)/medicines/plans"),
+]
+HEALTH_LIST = ("GET", _D + r"/member")  # the picker list; the server only returns the picked people
+BABY = "baby"
+
 
 def is_helper(user: dict) -> bool:
     """A Guest account (deny-by-default). Admins are never helpers."""
@@ -88,6 +114,57 @@ def has(user: dict, section: str) -> bool:
     return is_helper(user) and not user.get("helper_off") and section in sections_of(user)
 
 
+def _norm_member(raw: str) -> str:
+    r = (raw or "").strip().lower()
+    return BABY if r in (BABY, "the baby") else r
+
+
+def picked_members(user: dict) -> list[str]:
+    """What the parent ticked for this helper ("baby" = Elora, else an account name). Not yet the effective list."""
+    return [m for m in user.get("helper_health_members") or [] if isinstance(m, str)]
+
+
+def grownup_consent(name: str) -> bool:
+    """A grown-up's health is private to them: a helper only gets it once that grown-up switched it on themselves.
+    A non-parent family account (a child) can be picked by a parent directly."""
+    u = auth_service.get_user_by_name(name)
+    if u is None or family_scope.is_guest(u):
+        return False
+    if not family_scope.is_parent(u):
+        return True
+    from module_packages.daily.backend import member_health
+
+    return bool(member_health.settings(u["name"])["helper_health"])
+
+
+def health_members(user: dict) -> list[str]:
+    """The people whose health this helper may see and add to right now: picked AND (Elora, or consent given)."""
+    if not has(user, "health"):
+        return []
+    return [m for m in picked_members(user) if m == BABY or grownup_consent(m)]
+
+
+def health_ok(user: dict, owner: str) -> bool:
+    """May this helper see/add health for `owner` ("baby" or an account name)?"""
+    want = _norm_member(owner)
+    return any(_norm_member(m) == want for m in health_members(user))
+
+
+def _health_allowed(user: dict, method: str, path: str) -> bool:
+    if not has(user, "health"):
+        return False
+    if method == HEALTH_LIST[0] and re.fullmatch(HEALTH_LIST[1], path):
+        return True
+    for m, p in HEALTH_BABY:
+        if m == method and re.fullmatch(p, path):
+            return health_ok(user, BABY)
+    for m, p in HEALTH_MEMBER:
+        hit = re.fullmatch(p, path) if m == method else None
+        if hit:
+            return health_ok(user, hit.group("member"))
+    return False
+
+
 def allowed(user: dict, method: str, path: str) -> bool:
     """May this Guest call this route? False unless an ALWAYS or toggled-section route matches."""
     if user.get("helper_off"):
@@ -97,7 +174,9 @@ def allowed(user: dict, method: str, path: str) -> bool:
         rules += SECTIONS[sid]["routes"]
     method = method.upper()
     path = path.rstrip("/") or "/"
-    return any(m == method and re.fullmatch(p, path) for m, p in rules)
+    if any(m == method and re.fullmatch(p, path) for m, p in rules):
+        return True
+    return _health_allowed(user, method, path)
 
 
 def modules_for(sections: list[str]) -> list[str]:
@@ -137,6 +216,38 @@ def set_sections(user_id: str, sections: list[str]) -> dict:
     # modules the sections need are switched on for the account; everything else stays on the Guest default (off)
     users_store.update(u["id"], {"helper_sections": clean, "enabled_modules": modules_for(clean)})
     return {"id": u["id"], "helper_sections": clean}
+
+
+def pickable_members() -> list[dict]:
+    """Who a parent can tick for Health: Elora, then every grown-up / child account (not Guests)."""
+    from module_packages.daily.backend import baby_profile
+
+    try:
+        baby_name = (baby_profile.get() or {}).get("name") or "Elora"
+    except Exception:
+        baby_name = "Elora"
+    out = [{"id": BABY, "name": baby_name, "kind": "baby", "consent": True}]
+    for u in auth_service.all_users():
+        if family_scope.is_guest(u):
+            continue
+        adult = family_scope.is_parent(u)
+        out.append({"id": u["name"], "name": u["name"], "kind": "adult" if adult else "child",
+                    "consent": grownup_consent(u["name"])})
+    return out
+
+
+def set_health_members(user_id: str, members: list[str]) -> dict:
+    """Parent ticks the people this helper may see. A grown-up can be ticked before they allow it: it just waits."""
+    u = _helper_or_error(user_id)
+    ok = {m["id"] for m in pickable_members()}
+    clean: list[str] = []
+    for m in members:
+        if m not in ok:
+            raise ValueError(f"Unknown family member '{m}'")
+        if m not in clean:
+            clean.append(m)
+    users_store.update(u["id"], {"helper_health_members": clean})
+    return {"id": u["id"], "health_members": clean}
 
 
 def set_active(user_id: str, active: bool) -> dict:
@@ -213,7 +324,8 @@ def list_helpers() -> list[dict]:
             continue
         out.append({
             "id": u["id"], "name": u["name"], "email": u.get("email", ""),
-            "sections": u.get("helper_sections") or [], "active": not u.get("helper_off"),
+            "sections": u.get("helper_sections") or [], "health_members": u.get("helper_health_members") or [],
+            "active": not u.get("helper_off"),
             "invite_pending": bool(u.get("helper_invite")),
             "created_at": u.get("created_at"),
         })

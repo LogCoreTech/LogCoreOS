@@ -37,6 +37,8 @@ DEFAULT_SHARE_WITH_SPOUSE = False
 # ADD / FIX / HIDE a grown-up's HEALTH records. The record owner can turn it off any time. Journal, notes and
 # everything outside health are never reachable through this switch.
 DEFAULT_SPOUSE_WRITE = True
+# A helper (Guest) only gets a grown-up's health once that grown-up switches this on for themselves.
+DEFAULT_HELPER_HEALTH = False
 
 ADULT_TYPES = ("vitals", "lab", "condition", "surgery", "medicine", "dose", "allergy", "vaccine", "appointment",
                "family_history", "postpartum", "document")
@@ -109,7 +111,8 @@ def resolve(viewer: dict, member: str | None) -> str:
 def settings(owner: str) -> dict:
     s = user_kv.get(owner, SETTINGS_KEY, {}) or {}
     return {"share_with_spouse": bool(s.get("share_with_spouse", DEFAULT_SHARE_WITH_SPOUSE)),
-            "spouse_write": bool(s.get("spouse_write", DEFAULT_SPOUSE_WRITE))}
+            "spouse_write": bool(s.get("spouse_write", DEFAULT_SPOUSE_WRITE)),
+            "helper_health": bool(s.get("helper_health", DEFAULT_HELPER_HEALTH))}
 
 
 def set_share(viewer: dict, share: bool, member: str | None = None) -> dict:
@@ -131,6 +134,26 @@ def set_spouse_write(viewer: dict, allow: bool) -> dict:
     return settings(viewer["name"])
 
 
+def set_helper_health(viewer: dict, allow: bool) -> dict:
+    """'Let a helper I'm picked for see and add to my health history'. Only the grown-up themselves flips it."""
+    if family_scope.is_guest(viewer):
+        raise AccessDenied("Guests have no health record here.")
+    user_kv.set(viewer["name"], SETTINGS_KEY, {**settings(viewer["name"]), "helper_health": bool(allow)})
+    return settings(viewer["name"])
+
+
+def _helper_ok(viewer: dict, owner: str) -> bool:
+    from services import helper_sections
+
+    return helper_sections.health_ok(viewer, owner)
+
+
+def _helper_members(viewer: dict) -> list[str]:
+    from services import helper_sections
+
+    return helper_sections.health_members(viewer)
+
+
 def _spouse_may_write(viewer: dict, owner: str) -> bool:
     return (not family_scope.is_guest(viewer) and family_scope.is_parent(viewer)
             and any(u["name"] == owner for u in _spouses_of(viewer["name"])) and settings(owner)["spouse_write"])
@@ -140,7 +163,7 @@ def can_read(viewer: dict, owner: str, records: bool = True) -> bool:
     """records=True: the health RECORDS (timeline, medicines). The sleep log and wearable data pass records=False and
     keep the old rule (only the read-share switch), because the owner's order covered health records, not those."""
     if family_scope.is_guest(viewer):
-        return False
+        return records and _helper_ok(viewer, owner)
     if owner == BABY or owner == viewer["name"]:
         return True
     if not family_scope.is_parent(viewer):
@@ -162,10 +185,15 @@ def _need_write(viewer: dict, owner: str, records: bool = True) -> None:
 
 
 def _need_add(viewer: dict, owner: str) -> None:
-    """Adding: the person themselves, either parent for the baby, or the other parent for a grown-up (stamped)."""
+    """Adding: the person themselves, either parent for the baby, or the other parent for a grown-up (stamped).
+    A helper: only for the people picked for them (and allowed, for a grown-up)."""
+    if family_scope.is_guest(viewer):
+        if _helper_ok(viewer, owner):
+            return
+        raise AccessDenied("You can only add to the health records a parent picked for you.")
     if owner == BABY or owner == viewer["name"]:
         return _need_write(viewer, owner)
-    if family_scope.is_guest(viewer) or not family_scope.is_parent(viewer):
+    if not family_scope.is_parent(viewer):
         raise AccessDenied("Only a parent can add to another grown-up's health record.")
     if not any(u["name"] == owner for u in _spouses_of(viewer["name"])):
         raise AccessDenied(f"{owner} is not a grown-up in this family.")
@@ -626,7 +654,7 @@ def timeline(viewer: dict, member: str | None = None, kinds: list[str] | None = 
     read as before); a grown-up's is built here. Refuses someone else's private record."""
     owner = resolve(viewer, member)
     _need_read(viewer, owner)
-    include_hidden = bool(include_hidden) and (owner == BABY or owner == viewer["name"])  # hidden rows stay the owner's
+    include_hidden = bool(include_hidden) and (owner == BABY or owner == viewer["name"]) and not family_scope.is_guest(viewer)  # hidden rows stay the owner's
     if owner == BABY:
         out = baby_medical.timeline(viewer["name"], kinds, False, include_hidden, limit, before)
         return {"member": BABY, **out}
@@ -658,9 +686,17 @@ def export_rows(viewer: dict, member: str | None = None) -> dict:
 
 
 def members_for(viewer: dict) -> list[dict]:
-    """Whose history this person can open: the baby, themselves, and a grown-up who shared with them."""
+    """Whose history this person can open: the baby, themselves, and a grown-up who shared with them.
+    A helper gets only the people picked for them."""
+    if family_scope.is_guest(viewer):
+        from module_packages.daily.backend import baby_profile
+
+        return [{"member": m, "me": False, "helper": True,
+                 "label": ((baby_profile.get() or {}).get("name") or "Baby") if m == BABY else m}
+                for m in _helper_members(viewer)]
     out = [{"member": viewer["name"], "me": True, "share_with_spouse": settings(viewer["name"])["share_with_spouse"],
-            "spouse_write": settings(viewer["name"])["spouse_write"]},
+            "spouse_write": settings(viewer["name"])["spouse_write"],
+            "helper_health": settings(viewer["name"])["helper_health"]},
            {"member": BABY, "me": False}]
     for u in _spouses_of(viewer["name"]):
         if can_read(viewer, u["name"]):

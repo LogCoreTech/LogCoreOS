@@ -55,6 +55,26 @@ export default function Helpers() {
                   <input type="checkbox" className="mt-1 w-5 h-5" disabled={!s.built} checked={h.sections.includes(s.id)} onChange={() => toggle(h, s.id)} />
                   <span className="text-sm"><b>{s.title}</b>{!s.built && ' (coming soon)'}<br /><span className="text-charcoal-500">{s.covers} {s.can_do}</span></span>
                 </label>
+                {s.id === 'health' && h.sections.includes('health') && (
+                  <fieldset className="ml-8 mt-2 space-y-1" data-testid="health-picker">
+                    <legend className="text-xs text-charcoal-500">Whose health can {h.name} see and add to? Tick one or more.</legend>
+                    {(data.members || []).map(m => {
+                      const on = (h.health_members || []).includes(m.id)
+                      const waits = on && m.kind === 'adult' && !m.consent
+                      return (
+                        <label key={m.id} className="flex gap-3 items-start min-h-[44px]">
+                          <input type="checkbox" className="mt-1 w-5 h-5" checked={on}
+                            onChange={() => run(() => api.setHealthMembers(h.id, on ? h.health_members.filter(x => x !== m.id) : [...(h.health_members || []), m.id]))} />
+                          <span className="text-sm"><b>{m.name}</b>
+                            {m.kind === 'adult' && <span className="text-charcoal-500"> · private until {m.name} allows it</span>}
+                            {waits && <><br /><span className="text-orange-600 font-semibold">Waits for {m.name} to allow</span></>}
+                            {on && m.kind === 'adult' && m.consent && <><br /><span className="text-green-700 font-semibold">{m.name} allowed it</span></>}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </fieldset>
+                )}
               </li>
             ))}
           </ul>

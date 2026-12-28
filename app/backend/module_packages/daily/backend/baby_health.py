@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from module_packages.daily.backend import baby, baby_growth, baby_meds, baby_medical, baby_profile, baby_vaccines, retention
-from services import contacts_service
+from services import contacts_service, family_scope
 from services.file_service import user_path
 from services.store import user_kv
 from services.store.scoped import FAMILY_STORE
@@ -94,6 +94,8 @@ def _add(user: dict, rtype: str, fields: dict, now: datetime | None, at: str | N
     rec["at"] = _iso(baby._parse(at, user["name"], "at")) if at else _iso(t)
     if user.get("_api_key"):  # an agent key (Altair) did it for this parent
         rec["added_by"] = f"Added by {user['name']} (via Altair)"
+    elif family_scope.is_guest(user):  # a helper
+        rec["added_by"] = f"Added by {user['name']}"
 
     def mutate(cur):
         cur = cur or {"records": []}

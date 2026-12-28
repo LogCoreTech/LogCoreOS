@@ -333,7 +333,7 @@ def test_guest_and_unknown_member_refused_on_add(anna, jaylin, guest):
 
 def test_share_switch_behaviour(anna, jaylin, guest):
     member_health.log_condition(anna, None, "Migraine", now=NOW)
-    assert member_health.settings("Anna") == {"share_with_spouse": False, "spouse_write": True}
+    assert member_health.settings("Anna") == {"share_with_spouse": False, "spouse_write": True, "helper_health": False}
     member_health.set_spouse_write(anna, False)
     # only the owner flips their own switch
     with pytest.raises(member_health.AccessDenied):

@@ -284,7 +284,9 @@ function FirstsTab({ h, reload }) {
   )
 }
 
-export default function BabyHealth() {
+// `helper`: a helper (Guest) sees and adds history, health, growth and visits only (the server refuses the rest).
+const HELPER_TABS = ['history', 'health', 'growth', 'visits']
+export default function BabyHealth({ helper = false }) {
   const [tab, setTab] = useState('history')
   const [h, setH] = useState(null)
   const [g, setG] = useState(null)
@@ -297,8 +299,8 @@ export default function BabyHealth() {
   if (!h || !g || !v) return <p className="mt-3 text-charcoal-500">{err || 'Loading…'}</p>
   return (
     <div data-testid="baby-health" className="mt-3 space-y-3">
-      <div className="grid grid-cols-4 gap-1" role="tablist">
-        {TABS.map(([k, label]) => (
+      <div className={`grid gap-1 ${helper ? "grid-cols-4" : "grid-cols-4"}`} role="tablist">
+        {TABS.filter(([k]) => !helper || HELPER_TABS.includes(k)).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`rounded-xl py-2 text-sm font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{label}</button>
         ))}

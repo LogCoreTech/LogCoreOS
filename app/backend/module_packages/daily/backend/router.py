@@ -22,7 +22,7 @@ def _not_guest(user: dict = Depends(_require)) -> dict:
     """The baby log is family-only: guests get 403 on reads as well as writes, except a helper
     with the Elora's care section switched on (the route allow-list in helper_sections.py is the
     outer gate; this is the second check)."""
-    if family_scope.is_guest(user) and not helper_sections.has(user, "baby_care"):
+    if family_scope.is_guest(user) and not (helper_sections.has(user, "baby_care") or helper_sections.has(user, "health")):
         raise HTTPException(status_code=403, detail="Guests can't see the baby log.")
     return user
 
@@ -315,6 +315,7 @@ def baby_health_get(user: dict = Depends(_not_guest)):
 @router.get("/baby/health/records")
 def baby_health_records(type: str | None = None, include_hidden: bool = False, limit: int = 100,
                         user: dict = Depends(_not_guest)):
+    include_hidden = include_hidden and not family_scope.is_guest(user)  # a helper never sees removed records
     return _run(baby_health.list_records, type, include_hidden, limit)
 
 
@@ -417,6 +418,8 @@ def baby_photo_get(record_id: str, index: int, user: dict = Depends(_not_guest))
 def baby_timeline(kinds: str | None = None, daily: bool = False, include_hidden: bool = False, limit: int = 500,
                   before: str | None = None, user: dict = Depends(_not_guest)):
     """Newest first from birth. `kinds` = comma list of row kinds; `daily` adds feeds, diapers and sleep."""
+    if family_scope.is_guest(user):  # a helper never sees removed records or the daily feeds/diapers/sleep
+        include_hidden = daily = False
     ks = [k for k in (kinds or "").split(",") if k.strip()]
     return _run(baby_medical.timeline, user["name"], [k.strip() for k in ks] or None, daily, include_hidden,
                 max(1, min(limit, 5000)), before)
@@ -489,6 +492,15 @@ class SpouseWriteBody(BaseModel):
     allow: bool
 
 
+class HelperHealthBody(BaseModel):
+    allow: bool
+
+
+@router.put("/member/helper-health")
+def member_helper_health(body: HelperHealthBody, user: dict = Depends(_not_guest)):
+    return _run_member(member_health.set_helper_health, user, body.allow)
+
+
 @router.put("/member/spouse-write")
 def member_spouse_write(body: SpouseWriteBody, user: dict = Depends(_not_guest)):
     return _run_member(member_health.set_spouse_write, user, body.allow)
@@ -518,6 +530,7 @@ def member_med_plan_restore(member: str, plan_id: str, user: dict = Depends(_not
 @router.get("/member/{member}/timeline")
 def member_timeline(member: str, kinds: str | None = None, include_hidden: bool = False, limit: int = 500,
                     before: str | None = None, user: dict = Depends(_not_guest)):
+    include_hidden = include_hidden and not family_scope.is_guest(user)
     ks = [k.strip() for k in (kinds or "").split(",") if k.strip()]
     return _run_member(member_health.timeline, user, member, ks or None, include_hidden, max(1, min(limit, 5000)), before)
 

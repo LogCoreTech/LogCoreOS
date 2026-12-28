@@ -180,6 +180,7 @@ export const helpers = {
   list:        ()            => get('/auth/admin/helpers'),
   create:      (name)        => post('/auth/admin/helpers', { name }),
   setSections: (id, sections) => put(`/auth/admin/helpers/${id}/sections`, { sections }),
+  setHealthMembers: (id, members) => put(`/auth/admin/helpers/${id}/health-members`, { members }),
   setActive:   (id, active)  => put(`/auth/admin/helpers/${id}/active`, { active }),
   newInvite:   (id)          => post(`/auth/admin/helpers/${id}/invite`, {}),
   inviteInfo:  (token)       => get(`/auth/helper-invite/${token}`),

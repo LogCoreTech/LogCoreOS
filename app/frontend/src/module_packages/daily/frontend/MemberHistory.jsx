@@ -140,7 +140,7 @@ const PLAN_BLANK = { name: '', amount: '', mode: 'times', times: '08:00, 20:00',
 const dueText = n => (n ? `${n.status === 'upcoming' ? 'next' : n.status === 'due' ? 'due now' : 'overdue'}: ${fmt(n.due_at)}` : 'no dose due')
 
 // The medicine view: plans with "next due", a one-tap "Took it", the doses taken lately, and a plan form.
-function Medicines({ member, onChange }) {
+function Medicines({ member, onChange, helper = false }) {
   const [m, setM] = useState(null)
   const [form, setForm] = useState(null)
   const [msg, setMsg] = useState('')
@@ -164,7 +164,7 @@ function Medicines({ member, onChange }) {
           <div><b>{p.name}</b>{p.amount ? ` · ${p.amount}` : ''}<br /><span className="text-charcoal-500">{p.every_hours ? `every ${p.every_hours} h after the last dose` : `at ${p.times.join(', ')}`} · {dueText(p.next_due)}{p.added_by ? ` · ${p.added_by}` : ''}</span></div>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="rounded-xl bg-orange-500 text-on-accent font-bold min-h-[44px]" onClick={run(() => daily.memberAdd(member, 'dose', { name: p.name, dose: p.amount }))}>Took it now</button>
-            <button type="button" className={GHOST} onClick={run(() => daily.memberPlanHide(member, p.id))}>Hide plan</button>
+            {!helper && <button type="button" className={GHOST} onClick={run(() => daily.memberPlanHide(member, p.id))}>Hide plan</button>}
           </div>
         </div>
       ))}
@@ -215,7 +215,8 @@ function Export({ member, name, onClose }) {
   )
 }
 
-export default function MemberHistory({ member = 'me', name = 'My' }) {
+// `helper`: a helper (Guest) reads and adds only; no settings, edit, hide or print (the server refuses them).
+export default function MemberHistory({ member = 'me', name = 'My', helper = false }) {
   const [data, setData] = useState(null)
   const [mine, setMine] = useState(null)
   const [kind, setKind] = useState('')
@@ -235,13 +236,14 @@ export default function MemberHistory({ member = 'me', name = 'My' }) {
   useEffect(() => { load() }, [load])
   const done = () => { setSheet(null); load() }
   const flipWrite = async () => { try { await daily.memberSpouseWrite(!data.spouse_write); load() } catch (e) { setErr(e.message) } }
+  const flipHelper = async () => { try { await daily.memberHelperHealth(!mine.helper_health); load() } catch (e) { setErr(e.message) } }
   const flip = async () => { try { await daily.memberShare(!mine.share_with_spouse); load() } catch (e) { setErr(e.message) } }
   const setBlood = async v => { try { await daily.memberSetBlood(member, v); load() } catch (e) { setErr(e.message) } }
   if (sheet?.t === 'export') return <Export member={member} name={name} onClose={() => setSheet(null)} />
   if (!data) return <p className="mt-3 text-charcoal-500">{err || 'Loading…'}</p>
   return (
     <div className="space-y-3" data-testid="member-history">
-      <div className={BOX}>
+      {!helper && <div className={BOX}>
         <Field label="Blood type (from your profile)">
           <Pick value={data.blood_type || ''} onChange={v => v && setBlood(v)} list={BLOOD_PICK} data-testid="pick-blood" />
         </Field>
@@ -249,6 +251,12 @@ export default function MemberHistory({ member = 'me', name = 'My' }) {
           <label className="flex items-center gap-3 min-h-[44px] text-sm" data-testid="share-switch">
             <input type="checkbox" className="h-6 w-6" checked={!!mine.share_with_spouse} onChange={flip} />
             <span><b>Share with spouse</b><br /><span className="text-charcoal-500">{mine.share_with_spouse ? 'Your spouse can read this history.' : 'Private: only you can see this history.'}</span></span>
+          </label>
+        )}
+        {mine && data.is_owner && (
+          <label className="flex items-center gap-3 min-h-[44px] text-sm" data-testid="helper-switch">
+            <input type="checkbox" className="h-6 w-6" checked={!!mine.helper_health} onChange={flipHelper} />
+            <span><b>Let a helper see and add to my health</b><br /><span className="text-charcoal-500">{mine.helper_health ? 'ON: a helper a parent picked for my health can read this page and add records.' : 'OFF: a helper can\'t see my health, even if a parent picked me.'}</span></span>
           </label>
         )}
         {data.is_owner ? (
@@ -259,15 +267,15 @@ export default function MemberHistory({ member = 'me', name = 'My' }) {
         ) : (
           <p className="text-sm text-charcoal-500" data-testid="write-state">{name} lets you read and add to this history: {data.spouse_write ? 'yes' : 'no'}. Her journal and notes are never included.</p>
         )}
-      </div>
-      <Medicines member={member} onChange={load} />
+      </div>}
+      <Medicines member={member} onChange={load} helper={helper} />
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter">
         {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full min-h-[44px] px-3 text-sm font-semibold ${kind === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>)}
-        <button type="button" aria-pressed={showHidden} onClick={() => setShowHidden(v => !v)} className={`rounded-full min-h-[44px] px-3 text-xs ${showHidden ? 'bg-orange-500 text-on-accent' : 'border border-dashed border-charcoal-400 text-charcoal-500'}`}>Show hidden</button>
+        {!helper && <button type="button" aria-pressed={showHidden} onClick={() => setShowHidden(v => !v)} className={`rounded-full min-h-[44px] px-3 text-xs ${showHidden ? 'bg-orange-500 text-on-accent' : 'border border-dashed border-charcoal-400 text-charcoal-500'}`}>Show hidden</button>}
       </div>
       <div className="grid grid-cols-3 gap-1.5">
-        {Object.entries(KINDS).map(([k, [l]]) => <button key={k} type="button" className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] px-1 text-sm font-semibold break-words" onClick={() => setSheet({ t: 'add', kind: k })}>+ {l}</button>)}
-        <button type="button" data-testid="print-export" className="col-span-3 rounded-xl bg-orange-500 text-on-accent min-h-[44px] text-sm font-bold" onClick={() => setSheet({ t: 'export' })}>Print / export for my doctor</button>
+        {Object.entries(KINDS).filter(([k]) => !(helper && k === "document")).map(([k, [l]]) => <button key={k} type="button" className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] px-1 text-sm font-semibold break-words" onClick={() => setSheet({ t: 'add', kind: k })}>+ {l}</button>)}
+        {!helper && <button type="button" data-testid="print-export" className="col-span-3 rounded-xl bg-orange-500 text-on-accent min-h-[44px] text-sm font-bold" onClick={() => setSheet({ t: 'export' })}>Print / export for my doctor</button>}
       </div>
       {sheet?.t === 'add' && <AddSheet member={member} kind={sheet.kind} onDone={done} onCancel={() => setSheet(null)} />}
       {sheet?.t === 'row' && <RowSheet member={member} row={sheet.row} onDone={done} onCancel={() => setSheet(null)} />}
@@ -276,7 +284,7 @@ export default function MemberHistory({ member = 'me', name = 'My' }) {
       <ul className="divide-y divide-charcoal-200 dark:divide-charcoal-800" data-testid="timeline-rows">
         {data.rows.map(r => (
           <li key={r.id}>
-            <button type="button" onClick={() => setSheet({ t: 'row', row: r })} className={`w-full text-left py-2.5 flex gap-2 items-start min-h-[44px] ${r.hidden ? 'opacity-50' : ''}`}>
+            <button type="button" onClick={() => !helper && setSheet({ t: 'row', row: r })} className={`w-full text-left py-2.5 flex gap-2 items-start min-h-[44px] ${r.hidden ? 'opacity-50' : ''}`}>
               <span className="text-xl leading-6" aria-hidden="true">{ICONS[r.kind] || '•'}</span>
               <span className="flex-1 min-w-0 text-sm">
                 <b className={r.flag ? 'text-red-500' : ''}>{r.title}</b>{r.value ? ` · ${r.value}` : ''}{r.hidden ? ' · hidden' : ''}

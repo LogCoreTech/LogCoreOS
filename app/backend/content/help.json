@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.14",
+      "date": "2026-12-28",
+      "highlights": [
+        "Helpers can now get a Health section: a parent switches it on and ticks whose health the helper may see and add to (Elora, Anthony, Jaylin or anyone added later).",
+        "A grown-up's health stays private: picking a grown-up does nothing until that grown-up turns on \"Let a helper see and add to my health\" on their own health page.",
+        "A helper sees and adds records only for the people picked; every other person's health is refused by the server. Records they add show \"Added by <name>\"."
+      ]
+    },
+    {
       "version": "0.13.13",
       "date": "2026-12-28",
       "highlights": [

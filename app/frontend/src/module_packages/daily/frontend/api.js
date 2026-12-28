@@ -63,6 +63,7 @@ export const daily = {
   memberRestore: (m, id)        => post(`/daily/member/${encodeURIComponent(m)}/records/${encodeURIComponent(id)}/restore`, {}),
   memberShare: share_with_spouse => put('/daily/member/share', { share_with_spouse }),
   memberSpouseWrite: allow      => put('/daily/member/spouse-write', { allow }),
+  memberHelperHealth: allow     => put('/daily/member/helper-health', { allow }),
   memberMeds: m                 => get(`/daily/member/${encodeURIComponent(m)}/medicines`),
   memberPlanAdd: (m, body)      => post(`/daily/member/${encodeURIComponent(m)}/medicines/plans`, body),
   memberPlanHide: (m, id)       => post(`/daily/member/${encodeURIComponent(m)}/medicines/plans/${encodeURIComponent(id)}/hide`, {}),

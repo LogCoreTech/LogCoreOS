@@ -100,7 +100,7 @@ def _can_write(user: dict) -> None:
     if family_scope.is_guest(user):
         from services import helper_sections
 
-        if not helper_sections.has(user, "baby_care"):
+        if not (helper_sections.has(user, "baby_care") or helper_sections.health_ok(user, "baby")):
             raise ValueError("Guests can't add to the baby log.")
 
 
