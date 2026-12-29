@@ -108,7 +108,8 @@ export default function Layout() {
         <OfflineBanner />
         <WhatsNewBanner />
         <WelcomeBackPopup />
-        {canUseModule('daily', user, activeModuleIds) && <RunningFeedBar />}
+        {canUseModule('daily', user, activeModuleIds) && pathname !== '/' && <RunningFeedBar />}
+        {/* Today ("/") already shows the feed timer card, so the bar would repeat it. */}
 
         {/* The single scroller. Its bottom padding clears the phone tab bar.
             Each page fills the width ([&>*]:w-full: a page root like

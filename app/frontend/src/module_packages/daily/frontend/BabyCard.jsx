@@ -239,8 +239,8 @@ export default function BabyCard({ helper = false }) {
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'both' })} className={`${BT} ${sec} text-sm`}>Wet + dirty</button>
       </div>
       </>}
-      <div className="grid grid-cols-3 gap-2 mt-2">
-        <button type="button" disabled={busy} onClick={toggleSleep} className={`${BT} ${asleep ? (night ? 'bg-green-900 text-green-100' : 'bg-green-700 text-white') : sec}`}>{asleep ? 'Wake' : 'Sleep'}</button>
+      <div className={`grid ${night ? 'grid-cols-2' : 'grid-cols-3'} gap-2 mt-2`}>
+        {!night && <button type="button" disabled={busy} onClick={toggleSleep} className={`${BT} ${asleep ? (night ? 'bg-green-900 text-green-100' : 'bg-green-700 text-white') : sec}`}>{asleep ? 'Wake' : 'Sleep'}</button>}
         <button type="button" disabled={busy} onClick={add({ kind: 'pump', side: 'both' })} className={`${BT} ${sec}`}>Pump</button>
         <button type="button" disabled={busy} onClick={add({ kind: 'tummy', minutes: 5 })} className={`${BT} ${sec} text-sm`}>Tummy 5 min</button>
       </div>
