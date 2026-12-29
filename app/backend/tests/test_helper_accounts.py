@@ -158,3 +158,26 @@ def test_migration_counts_existing_guests(brain, parent):
         u = auth_service.get_user_by_id(gid)
         assert u["helper_sections"] == [] and u["enabled_modules"] == []
     assert auth_service.get_user_by_id(parent["id"]).get("helper_sections") is None
+
+
+def test_access_overview_and_stop_all(app_client, parent):
+    """One Sharing & Access page: helpers + activity, and one Stop all access that keeps what they logged."""
+    from module_packages.daily.backend import baby
+
+    helper_c = _helper_client(app_client, parent, sections=("baby_care",))[1]
+    helper = next(h for h in helper_sections.list_helpers() if h["name"] == "Gran")
+    baby.add_entry(auth_service.get_user_by_id(helper["id"]), "diaper", diaper="wet")
+    admin = TestClient(app_client.app, base_url="https://testserver")
+    _login(admin, "mom@example.com", "password123")
+    r = admin.get("/api/v1/auth/admin/access-overview")
+    assert r.status_code == 200
+    body = r.json()
+    assert [h["name"] for h in body["helpers"]] == ["Gran"] and body["helpers"][0]["active"] is True
+    assert any(a["who"] == "Gran" and "diaper" in a["text"] for a in body["activity"])
+    assert helper_c.get("/api/v1/auth/admin/access-overview").status_code in (401, 403)  # a helper can't open it
+    r = admin.post(f"/api/v1/auth/admin/helpers/{helper['id']}/stop-all")
+    assert r.status_code == 200 and r.json()["active"] is False
+    after = next(h for h in helper_sections.list_helpers() if h["id"] == helper["id"])
+    assert after["active"] is False and after["sections"] == ["baby_care"]  # ticks kept, sign-in off
+    assert any(x["by"] == "Gran" for x in baby._load())  # entries stay
+    assert admin.post("/api/v1/auth/admin/helpers/nope/stop-all").status_code == 400

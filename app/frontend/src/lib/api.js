@@ -178,6 +178,8 @@ export const search = {
 
 export const helpers = {
   list:        ()            => get('/auth/admin/helpers'),
+  overview:    ()            => get('/auth/admin/access-overview'),
+  stopAll:     (id)          => post(`/auth/admin/helpers/${id}/stop-all`, {}),
   invite:      (body)        => post('/auth/admin/invites', body),
   revoke:      (userId)      => del(`/auth/admin/users/${userId}/invite`),
   setSections: (id, sections) => put(`/auth/admin/helpers/${id}/sections`, { sections }),

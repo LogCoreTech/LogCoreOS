@@ -794,7 +794,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
         newborn = newborn_block(rows, t, tz, baby_profile.get())
     except Exception:
         newborn = None
-    return {
+    card = {
         "now": _iso(t),
         "newborn": newborn,
         "last_feed": last_feed,
@@ -820,6 +820,13 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "pumped_today_text": _total_text(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start)),
         "tummy_today_minutes": round(sum(e.get("minutes") or 0 for e in tummies if at(e) >= day_start)),
     }
+    try:
+        from module_packages.daily.backend import baby_alerts
+
+        card["handoff"] = baby_alerts.handoff(card)
+    except Exception:  # the hand-off line is a bonus: never break the card
+        card["handoff"] = None
+    return card
 
 
 # -- the open feed timer (on the server, so both phones see it) --------------------

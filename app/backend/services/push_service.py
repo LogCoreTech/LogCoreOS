@@ -338,7 +338,7 @@ def _encrypt_payload(subscription: dict, plaintext: bytes) -> bytes:
 # ── High-level send ────────────────────────────────────────────────────────────
 
 
-def send_push(user_name: str, title: str, body: str, url: str = "/") -> bool:
+def send_push(user_name: str, title: str, body: str, url: str = "/", actions: list | None = None, tag: str | None = None) -> bool:
     """
     Send a Web Push notification to every device subscribed for user_name.
     One device's failure (expired subscription, unreachable relay, etc.)
@@ -351,11 +351,11 @@ def send_push(user_name: str, title: str, body: str, url: str = "/") -> bool:
     # A list comprehension, not any(<generator>) — any() short-circuits on
     # the first True, which would silently skip sending to every device
     # after the first one that succeeds.
-    results = [_send_to_one(user_name, sub, title, body, url) for sub in subs]
+    results = [_send_to_one(user_name, sub, title, body, url, actions, tag) for sub in subs]
     return any(results)
 
 
-def _send_to_one(user_name: str, sub: dict, title: str, body: str, url: str) -> bool:
+def _send_to_one(user_name: str, sub: dict, title: str, body: str, url: str, actions: list | None = None, tag: str | None = None) -> bool:
     # Everything below — JWT building, payload encryption, and the actual
     # send — is wrapped in one try/except. Previously only the urlopen() call
     # was guarded, so a malformed/legacy subscription (bad p256dh/auth
@@ -372,7 +372,12 @@ def _send_to_one(user_name: str, sub: dict, title: str, body: str, url: str) -> 
         endpoint = sub["endpoint"]
         jwt = _build_vapid_jwt(private_key, endpoint)
 
-        payload = json.dumps({"title": title, "body": body, "url": url}).encode()
+        msg = {"title": title, "body": body, "url": url}
+        if actions:  # [{"action": id, "title": label, "post": "/api/v1/...", "body": {...}}]: buttons in the notification
+            msg["actions"] = actions
+        if tag:
+            msg["tag"] = tag
+        payload = json.dumps(msg).encode()
         encrypted = _encrypt_payload(sub, payload)
 
         req = urllib.request.Request(

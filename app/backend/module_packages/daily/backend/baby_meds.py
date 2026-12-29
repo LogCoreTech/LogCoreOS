@@ -9,6 +9,8 @@ JSON value in the family store (key "baby_med_plans_v1"). Nothing is deleted
   given. Hiding that record frees the dose; restoring it ticks again.
 - A dose is `done`, `due` (today), `upcoming` (later) or `missed` (an earlier
   day, not ticked; a late log still ticks it inside the window).
+- A reminder push has Given / Skip buttons; one follow-up push goes out FOLLOWUP_MINUTES later if the
+  dose is still neither given nor skipped, then it stops (`respond()` handles the two buttons).
 - `run_reminders()` (scheduler, every 15 min) pushes each due dose once to every
   non-guest account, from the plan's hour on the dose day (local time of the
   family) until 21:00 local. It never sends outside that window.
@@ -29,6 +31,7 @@ logger = logging.getLogger("logcore.baby_meds")
 KEY = "baby_med_plans_v1"
 MATCH_DAYS = 3  # a dose given up to 3 days early or late still ticks the planned one
 LAST_HOUR = 21  # no reminder after 9 PM local
+FOLLOWUP_MINUTES = 30  # one gentle follow-up if the push got no answer, then no more
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -181,6 +184,8 @@ def untick(record_id: str) -> None:
 def dose_status(d: dict, today: date) -> str:
     if d.get("done_record_id"):
         return "done"
+    if d.get("skipped_at"):
+        return "skipped"  # the parent tapped Skip: not missed, not asked again
     on = date.fromisoformat(d["on"])
     return "due" if on == today else "upcoming" if on > today else "missed"
 
@@ -231,6 +236,37 @@ def view(user_name: str = "", now=None) -> dict:
     return {"plans": out, "next": next_dose}
 
 
+def respond(user: dict, plan_id: str, on: str, result: str, now=None) -> dict:
+    """The Given / Skip buttons of the reminder push. Given logs the medicine (which ticks the dose);
+    Skip marks that day's dose skipped (kept, shown as skipped, never asked again). Idempotent."""
+    baby._can_write(user)
+    if result not in ("given", "skip"):
+        raise ValueError("result must be given or skip")
+    plan = next((p for p in _plans() if p["id"] == plan_id), None)
+    dose = next((d for d in (plan or {}).get("doses", []) if d["on"] == on), None)
+    if not plan or not dose:
+        raise ValueError("No such dose")
+    if dose.get("done_record_id") or dose.get("skipped_at"):
+        return {"ok": True, "state": "already_answered"}
+    if result == "given":
+        from module_packages.daily.backend import baby_health
+
+        baby_health.log_medicine(user, plan["name"], dose=dose.get("amount") or "", now=now)
+        return {"ok": True, "state": "given"}
+
+    def mutate(cur):
+        for p in (cur or {"plans": []})["plans"]:
+            if p["id"] == plan_id:
+                for d in p["doses"]:
+                    if d["on"] == on and not d.get("done_record_id"):
+                        d["skipped_at"] = _iso(_now(now))
+                        d["skipped_by"] = user["name"]
+        return cur
+
+    user_kv.update(FAMILY_STORE, KEY, mutate, {"plans": []})
+    return {"ok": True, "state": "skipped"}
+
+
 # -- reminders ----------------------------------------------------------------
 
 
@@ -246,7 +282,7 @@ def run_reminders(now=None, notify=None) -> int:
         tz = baby._tz(users[0]["name"])  # the family shares one clock; the first account sets it
         local = t.astimezone(tz)
         today = local.date().isoformat()
-        sending: list[tuple[str, dict]] = []
+        sending: list[tuple[str, dict, str, bool]] = []  # (name, dose, plan id, is_followup)
 
         def mutate(cur):
             for p in (cur or {"plans": []})["plans"]:
@@ -255,19 +291,31 @@ def run_reminders(now=None, notify=None) -> int:
                 if (local.hour, local.minute) < (p.get("hour", 9), p.get("minute", 0)) or local.hour >= LAST_HOUR:
                     continue
                 for d in p["doses"]:
-                    if d["on"] == today and not d.get("done_record_id") and not d.get("reminded_at"):
+                    if d["on"] != today or d.get("done_record_id") or d.get("skipped_at"):
+                        continue
+                    if not d.get("reminded_at"):
                         d["reminded_at"] = _iso(t)
-                        sending.append((p["name"], dict(d)))
+                        sending.append((p["name"], dict(d), p["id"], False))
+                    elif not d.get("followup_at") and t - datetime.fromisoformat(d["reminded_at"]) >= timedelta(minutes=FOLLOWUP_MINUTES):
+                        d["followup_at"] = _iso(t)
+                        sending.append((p["name"], dict(d), p["id"], True))
             return cur
 
         user_kv.update(FAMILY_STORE, KEY, mutate, {"plans": []})
         if notify is None:
             from services.suggestions_service import notify_user as notify
-        for name, d in sending:
+        for name, d, plan_id, follow in sending:
             body = f"{d['amount']} today" if d["amount"] else "due today"
+            if follow:
+                body = f"Still waiting: {body}. Last reminder."
+            post = f"/api/v1/daily/baby/medicine-plans/{plan_id}/dose"
+            actions = [
+                {"action": "given", "title": "Given", "post": post, "body": {"on": d["on"], "result": "given"}},
+                {"action": "skip", "title": "Skip today", "post": post, "body": {"on": d["on"], "result": "skip"}},
+            ]
             for u in users:
                 try:
-                    notify(u["name"], f"💊 Baby's {name}", body, source="baby_medicine", url="/")
+                    notify(u["name"], f"💊 Baby's {name}", body, source="baby_medicine", url="/", push_actions=actions, tag=f"med-{plan_id}-{d['on']}")
                 except Exception:
                     logger.exception("medicine reminder to %s failed", u["name"])
         return len(sending)

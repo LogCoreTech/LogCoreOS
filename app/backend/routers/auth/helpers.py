@@ -56,6 +56,23 @@ def list_helpers(current_user: dict = Depends(require_admin)):
             "members": helper_sections.pickable_members()}
 
 
+@router.get("/admin/access-overview")
+def access_overview(current_user: dict = Depends(require_admin)):
+    """One page: every helper with what they can reach, plus the last 7 days of who added what."""
+    return {"helpers": helper_sections.list_helpers(), "sections": helper_sections.registry_view(),
+            "members": helper_sections.pickable_members(), "activity": helper_sections.activity()}
+
+
+@router.post("/admin/helpers/{user_id}/stop-all")
+def stop_all_access(user_id: str, current_user: dict = Depends(require_admin), _rl: None = Depends(_admin_limit)):
+    try:
+        out = helper_sections.stop_all(user_id)
+    except ValueError as exc:
+        raise _err(exc)
+    audit_log.record(current_user, "helper.stop_all", helper_sections.auth_service.get_user_by_id(user_id)["name"], {})
+    return out
+
+
 @router.post("/admin/helpers", status_code=201)
 def create_helper(req: NewHelper, current_user: dict = Depends(require_admin), _rl: None = Depends(_admin_limit)):
     try:

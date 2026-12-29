@@ -85,7 +85,7 @@ def test_next_line(users, plan):
 
 def test_reminders_fire_once_to_both_parents_in_the_window(users, plan):
     sent = []
-    notify = lambda u, t, b, source="", url="/": sent.append((u, t, b))  # noqa: E731
+    notify = lambda u, t, b, source="", url="/", **kw: sent.append((u, t, b))  # noqa: E731
     assert baby_meds.run_reminders(utc(2027, 1, 1, 14, 59), notify) == 0  # 8:59 AM: too early
     assert baby_meds.run_reminders(utc(2026, 12, 31, 15), notify) == 0  # not a dose day
     assert baby_meds.run_reminders(utc(2027, 1, 1, 15, 0), notify) == 1
@@ -97,7 +97,7 @@ def test_reminders_fire_once_to_both_parents_in_the_window(users, plan):
 def test_no_reminder_when_already_given_or_late_at_night_or_hidden(users, plan):
     anna, _ = users
     sent = []
-    notify = lambda u, t, b, source="", url="/": sent.append(u)  # noqa: E731
+    notify = lambda u, t, b, source="", url="/", **kw: sent.append(u)  # noqa: E731
     baby_health.log_medicine(anna, "Natal K", "4 drops", at="2027-01-01T08:00", now=utc(2027, 1, 1, 14))
     assert baby_meds.run_reminders(utc(2027, 1, 1, 16), notify) == 0  # given before the reminder
     assert baby_meds.run_reminders(utc(2027, 1, 9, 4), notify) == 0  # 10 PM Jan 8 local: past 9 PM

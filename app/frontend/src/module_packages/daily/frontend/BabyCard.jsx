@@ -22,6 +22,22 @@ function Stat({ label, children, night }) {
   )
 }
 
+// Tell the other parent's phone when one of us logs (default off: a push at 3 AM is noise unless you want it).
+function PushSetting() {
+  const [mode, setMode] = useState(null)
+  useEffect(() => { daily.pushSetting().then(r => setMode(r.mode)).catch(() => {}) }, [])
+  if (!mode) return null
+  const pick = async m => { setMode(m); try { await daily.savePushSetting(m) } catch { /* shown again on reload */ } }
+  return (
+    <label className="mt-2 flex items-center justify-between gap-2 text-sm">
+      <span className="text-charcoal-500">Push the other parent when I log</span>
+      <select data-testid="push-mode" value={mode} onChange={e => pick(e.target.value)} className="min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2 font-semibold">
+        <option value="off">Off</option><option value="feeds">Feeds</option><option value="all">All logs</option>
+      </select>
+    </label>
+  )
+}
+
 const BTN = 'rounded-xl font-bold text-base py-3 min-h-[48px] active:scale-[0.97] disabled:opacity-50'
 const NIGHT_KEY = 'baby-night-v1'
 const NIGHT_NEXT = { off: 'on', on: 'auto', auto: 'off' }
@@ -147,6 +163,21 @@ export default function BabyCard({ helper = false }) {
         <button type="button" data-testid="night-toggle" onClick={cycleNight} aria-label={`Night mode ${nightMode}. Tap to change`} className={`min-h-[44px] px-3 rounded-xl text-sm font-semibold ${night ? 'bg-neutral-800 text-amber-100' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{NIGHT_LABEL[nightMode]}</button>
       </div>
       {error && <p className="text-sm text-red-500 mb-2">{error}</p>}
+      {s.handoff && (
+        <div data-testid="handoff" className={`mb-2 rounded-xl px-3 py-2 ${night ? 'bg-neutral-900' : 'bg-orange-50 dark:bg-charcoal-800'}`}>
+          <div className="text-[11px] tracking-widest uppercase text-charcoal-500">Hand-off</div>
+          <div className="text-lg font-bold leading-tight">{s.handoff.head}</div>
+          {s.handoff.sub && <div className="text-sm text-charcoal-500">{s.handoff.sub}</div>}
+        </div>
+      )}
+      {night && <div data-testid="night-buttons" className="mb-2">
+        <FeedFlow s={s} night={night} BT={BT} pri={pri} sec={sec} acc={acc} onSaved={afterSave} setError={setError} load={load} helper={helper} />
+      <div className="grid grid-cols-3 gap-2 mt-2">
+        <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'wet' })} className={`${BT} ${sec}`}>Wet</button>
+        <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'dirty' })} className={`${BT} ${sec}`}>Dirty</button>
+        <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'both' })} className={`${BT} ${sec} text-sm`}>Wet + dirty</button>
+      </div>
+      </div>}
       <div className="grid grid-cols-2 gap-2">
         <Stat night={night} label="Last feed">
           {lf ? <>{lf.ago} ago<div className={`text-sm font-semibold ${acc}`}>{lf.label}{s.last_attempt && <span className="block text-xs font-semibold text-charcoal-500">Then: {s.last_attempt.label} · {s.last_attempt.ago} ago</span>}</div></> : '—'}
@@ -200,11 +231,15 @@ export default function BabyCard({ helper = false }) {
         </div>
       )}
 
+      {!night && <>
       <FeedFlow s={s} night={night} BT={BT} pri={pri} sec={sec} acc={acc} onSaved={afterSave} setError={setError} load={load} helper={helper} />
       <div className="grid grid-cols-3 gap-2 mt-2">
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'wet' })} className={`${BT} ${sec}`}>Wet</button>
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'dirty' })} className={`${BT} ${sec}`}>Dirty</button>
         <button type="button" disabled={busy} onClick={add({ kind: 'diaper', diaper: 'both' })} className={`${BT} ${sec} text-sm`}>Wet + dirty</button>
+      </div>
+      </>}
+      <div className="grid grid-cols-3 gap-2 mt-2">
         <button type="button" disabled={busy} onClick={toggleSleep} className={`${BT} ${asleep ? (night ? 'bg-green-900 text-green-100' : 'bg-green-700 text-white') : sec}`}>{asleep ? 'Wake' : 'Sleep'}</button>
         <button type="button" disabled={busy} onClick={add({ kind: 'pump', side: 'both' })} className={`${BT} ${sec}`}>Pump</button>
         <button type="button" disabled={busy} onClick={add({ kind: 'tummy', minutes: 5 })} className={`${BT} ${sec} text-sm`}>Tummy 5 min</button>
@@ -225,6 +260,7 @@ export default function BabyCard({ helper = false }) {
         {!helper && <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] py-2.5 text-sm font-semibold">Baby profile</button>}
       </div>
       {!helper && <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>}
+      {!helper && <PushSetting />}
       <div ref={panelRef} className="scroll-mt-16">
         {panel === 'health' && <BabyHealth />}
         {panel === 'form' && <BabyForm entry={editing} unit={s.unit === 'oz' ? 'oz' : 'ml'} onDone={r => { setPanel(''); setEditing(null); afterSave(r || 'saved') }} />}

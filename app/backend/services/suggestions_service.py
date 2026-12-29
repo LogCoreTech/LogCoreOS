@@ -219,6 +219,8 @@ def notify_user(
     source: str = "system",
     action: dict | None = None,
     url: str = "/",
+    push_actions: list | None = None,
+    tag: str | None = None,
 ) -> None:
     """In-app notification (optionally actionable) + push channels, best-effort.
     Unlike _deliver, the in-app entry can carry an `action` (e.g. open_asset) and
@@ -228,7 +230,10 @@ def notify_user(
         from services.push_service import get_subscriptions, send_push
 
         if get_subscriptions(user_name):
-            send_push(user_name, title, body, url=url)
+            if push_actions or tag:
+                send_push(user_name, title, body, url=url, actions=push_actions, tag=tag)
+            else:
+                send_push(user_name, title, body, url=url)
     except Exception:  # push delivery must never break the write path
         pass
 

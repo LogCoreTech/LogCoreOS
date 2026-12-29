@@ -25,7 +25,9 @@ self.addEventListener('push', e => {
       body: data.body,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      data: { url: data.url },
+      tag: data.tag || undefined,
+      actions: (data.actions || []).slice(0, 2).map(a => ({ action: a.action, title: a.title })),
+      data: { url: data.url, actions: data.actions || [] },
     })
   )
 })
@@ -33,6 +35,16 @@ self.addEventListener('push', e => {
 self.addEventListener('notificationclick', e => {
   e.notification.close()
   const url = e.notification.data?.url || '/'
+  // A button in the notification (Given / Skip / Stop now): send it from here, no app opening needed.
+  const act = (e.notification.data?.actions || []).find(a => a.action === e.action)
+  if (act && act.post) {
+    e.waitUntil(
+      fetch(act.post, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(act.body || {}) })
+        .then(r => { if (!r.ok) return clients.openWindow(url) })
+        .catch(() => clients.openWindow(url))
+    )
+    return
+  }
   e.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(all => {
       const existing = all.find(c => new URL(c.url).pathname !== '/login')

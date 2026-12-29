@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from module_packages.daily.backend import baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
+from module_packages.daily.backend import baby_alerts, baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
 from routers.auth import require_module
 from services import family_scope, helper_sections
 from services.rate_limiter import rate_limit
@@ -191,7 +191,25 @@ def baby_entries(
 
 @router.post("/baby/entries")
 def baby_add(body: BabyBody, user: dict = Depends(_require)):
-    return _run(baby.add_entry, user, **body.model_dump())
+    e = _run(baby.add_entry, user, **body.model_dump())
+    if e.get("kind") in ("feed", "diaper", "sleep", "pump", "tummy"):
+        label = baby.feed_label(e) if e["kind"] == "feed" else (f"{e['diaper']} diaper" if e["kind"] == "diaper" else e["kind"].capitalize())
+        baby_alerts.after_log(user, e["kind"], label)
+    return e
+
+
+class PushMode(BaseModel):
+    mode: str
+
+
+@router.get("/baby/push-setting")
+def baby_push_get(user: dict = Depends(_not_guest)):
+    return {"mode": baby_alerts.push_mode()}
+
+
+@router.put("/baby/push-setting")
+def baby_push_put(body: PushMode, user: dict = Depends(_not_guest)):
+    return _run(baby_alerts.set_push_mode, user, body.mode)
 
 
 class TimerStart(BaseModel):
@@ -239,7 +257,10 @@ def feed_timer_switch(body: TimerSwitch, user: dict = Depends(_require)):
 
 @router.post("/baby/feed-timer/stop")
 def feed_timer_stop(body: TimerStop, user: dict = Depends(_require)):
-    return _run(baby.feed_timer_stop, user, **body.model_dump())
+    r = _run(baby.feed_timer_stop, user, **body.model_dump())
+    if r.get("state") == "stopped":
+        baby_alerts.after_log(user, "feed", r["entry"].get("label") or "Feed")
+    return r
 
 
 @router.post("/baby/feed-timer/cancel")
@@ -364,6 +385,17 @@ def baby_med_plans(user: dict = Depends(_not_guest)):
 def baby_med_plan_add(body: dict, user: dict = Depends(_require)):
     return _run(baby_meds.add_plan, user, body.get("name"), body.get("doses") or [],
                 body.get("hour", 9), body.get("minute", 0), body.get("note") or "")
+
+
+class DoseAnswer(BaseModel):
+    on: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    result: str
+
+
+@router.post("/baby/medicine-plans/{plan_id}/dose")
+def baby_med_dose(plan_id: str, body: DoseAnswer, user: dict = Depends(_not_guest)):
+    """The Given / Skip buttons in the medicine push."""
+    return _run(baby_meds.respond, user, plan_id, body.on, body.result)
 
 
 @router.post("/baby/medicine-plans/{plan_id}/hide")

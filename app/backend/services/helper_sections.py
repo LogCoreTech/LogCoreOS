@@ -344,6 +344,42 @@ def _make_invite(user_id: str, parent: dict) -> str:
     return token
 
 
+def stop_all(user_id: str) -> dict:
+    """The one 'Stop all access' button: switch the helper off (sign-in refused) and cancel any open invite link.
+    Their ticks stay saved (switching on again restores them) and everything they logged stays, marked with their name."""
+    u = _helper_or_error(user_id)
+    users_store.update(u["id"], {"helper_off": True})
+    if invite_live(u.get("helper_invite")):
+        revoke_invite(u["id"])
+    return {"id": u["id"], "active": False}
+
+
+def activity(days: int = 7, limit: int = 30) -> list[dict]:
+    """Who added what and who changed access, newest first: baby entries by helper accounts plus the access changes
+    parents made. Read-only; the data is already stamped when it is written."""
+    from module_packages.daily.backend import baby
+    from services import audit_log
+
+    names = {u["name"] for u in auth_service.all_users() if is_helper(u)}
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows: list[dict] = []
+    try:
+        for e in baby._load():
+            if e.get("by") in names and (e.get("created_at") or e["at"]) >= since:
+                what = baby.feed_label(e) if e["kind"] == "feed" else (f"{e['diaper']} diaper" if e["kind"] == "diaper" else e["kind"])
+                rows.append({"at": e.get("created_at") or e["at"], "who": e["by"], "text": f"added {what}"})
+    except Exception:
+        pass
+    labels = {"helper.sections": "changed what {t} can reach", "helper.health_members": "changed whose health {t} can reach",
+              "helper.active": "switched {t}'s access", "helper.stop_all": "stopped all access for {t}",
+              "invite.create": "made an invite link for {t}", "invite.revoke": "cancelled an invite link"}
+    for a in audit_log.list_entries(200):
+        if a["action"] in labels and a["at"] >= since:
+            rows.append({"at": a["at"], "who": a["actor"]["name"] or "A parent", "text": labels[a["action"]].format(t=a["target"])})
+    rows.sort(key=lambda r: r["at"], reverse=True)
+    return rows[:limit]
+
+
 def revoke_invite(user_id: str) -> None:
     u = auth_service.get_user_by_id(user_id)
     if not u:
