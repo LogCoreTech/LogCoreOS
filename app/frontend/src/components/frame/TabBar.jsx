@@ -27,7 +27,7 @@ export default function TabBar({ onMore, canUse = () => true }) {
   return (
     <nav
       aria-label="Main"
-      className="min-[900px]:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/90 dark:bg-charcoal-950/90 backdrop-blur border-t border-charcoal-200 dark:border-charcoal-800 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+      className="min-[900px]:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-charcoal-950 border-t border-charcoal-200 dark:border-charcoal-800 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
     >
       <div className="flex">
         {shown.map(area => {
