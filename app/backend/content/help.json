@@ -215,6 +215,18 @@
   },
   "whats_new": [
     {
+      "version": "0.13.20",
+      "date": "2026-12-29",
+      "highlights": [
+        "The baby card shows a hand-off line: who fed last, which side, and how long ago.",
+        "Optional push to the other parent when one of you logs a feed or diaper (off by default).",
+        "Medicine reminders now have Given and Skip buttons right on the notification.",
+        "New Sharing & access page: see who can reach what and switch it off in one place.",
+        "Night mode has bigger buttons and less on screen.",
+        "The bottom tab bar is solid, so text no longer shows through it."
+      ]
+    },
+    {
       "version": "0.13.19",
       "date": "2026-12-28",
       "highlights": [

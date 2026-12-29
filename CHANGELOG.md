@@ -8,6 +8,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.20 (2026-12-29, baby features from the app study + solid tab bar)
+
+- **Hand-off line on the baby card**: one line for the other parent ("Jaylin fed Left 12 min · 1h 05m ago").
+- **Partner push (setting, default off; off / feeds / all)**: when one parent logs, the other parent's phone gets "Jaylin logged: Fed Left 12 min". Never to the person who logged, never to a Guest.
+- **Running-feed bar and forgotten-timer nudge**: a running feed shows a bar on other pages; a timer still running after 25 min gets one push with "Stop now". (The timer itself is being removed in the next release, owner 2026-12-29.)
+- **Medicine reminders get Given / Skip buttons** on the push.
+- **Sharing & access page** (Settings > Admin): everyone with access, their sections on/off, one "Stop all access" per person, last 7 days of who added what.
+- **Night mode**: bigger buttons, no Sleep button; the running-feed bar is hidden on Today (the timer card shows it).
+- **Solid bottom tab bar** (light and dark): text no longer shows through it.
+- daily module 1.3.6. Tests: `module_packages/daily/tests/test_baby_s986.py`, `tests/test_helper_accounts.py`.
+
 ## 0.13.19 (2026-12-28, iPhone scroll fix)
 
 - **Helper (Guest) accounts can scroll again (the likely cause of the 2026-12-28 report).** `HelperHome.jsx` and `InviteAccept.jsx` sat outside the app's one scroller with `min-h-screen` inside the locked body, so a helper's whole app could not scroll on any phone. Both now use their own `h-full overflow-y-auto` wrapper; the regression test bans `min-h-screen` in every .jsx.
