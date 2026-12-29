@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.22 (2026-12-29, feed sheet polish)
+
+### Changed
+- "Then a bottle" is a 52 px row with a 32 px box (easier one-handed at 320 and 390 px).
+- Tag buttons scroll clear of the floating Save bar.
+- "Started at" is hour / minute / AM-PM dropdowns instead of a time input that showed seconds.
+
 ## 0.13.21 (2026-12-29, no feed timer + typed feed fields)
 
 ### Changed
