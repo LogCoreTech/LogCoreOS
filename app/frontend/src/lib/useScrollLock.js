@@ -26,8 +26,9 @@ function lock() {
 function unlock() {
   lockCount = Math.max(0, lockCount - 1)
   if (lockCount === 0) {
-    const main = document.querySelector('main')
-    if (main) main.style.overflow = previousOverflow || ''
+    // Re-query AND clear every <main>: if the node was replaced while locked,
+    // a stale inline overflow:hidden must never survive the last unlock.
+    document.querySelectorAll('main').forEach(m => { m.style.overflow = previousOverflow || '' })
     previousOverflow = null
   }
 }

@@ -1,0 +1,15 @@
+const { webkit, devices } = require('/usr/local/lib/node_modules/playwright')
+const fs=require('fs'),path=require('path'); const [dist,out]=[process.argv[2],process.argv[3]]
+const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.png':'image/png','.json':'application/json'}
+;(async()=>{const b=await webkit.launch();const ctx=await b.newContext({...devices['iPhone 14 Pro Max'],viewport:{width:430,height:300}});const page=await ctx.newPage()
+await page.route('**/*',r=>{const u=new URL(r.request().url())
+ if(u.pathname.startsWith('/api/v1/auth/me'))return r.fulfill({json:{id:1,name:'Andrea',role:'member',feature_role:'guest',timezone:'America/Chicago',disabled_modules:[],must_change_password:true}})
+ if(u.pathname.startsWith('/api/'))return r.fulfill({json:{}})
+ let f=path.join(dist,u.pathname==='/'?'index.html':u.pathname);if(!fs.existsSync(f)||fs.statSync(f).isDirectory())f=path.join(dist,'index.html')
+ r.fulfill({body:fs.readFileSync(f),contentType:mime[path.extname(f)]||'text/html'})})
+await page.goto('http://x.test/',{waitUntil:'networkidle'});await page.waitForTimeout(500)
+const sc=()=>[...document.querySelectorAll('div')].find(d=>getComputedStyle(d).overflowY==='auto')
+await page.screenshot({path:out+'-top.png'})
+const r=await page.evaluate(()=>{const s=[...document.querySelectorAll('div')].find(d=>getComputedStyle(d).overflowY==='auto');const f=document.querySelector('form');if(s)s.scrollTop=500;else document.scrollingElement.scrollTop=500;return {formBottom:Math.round(f.getBoundingClientRect().bottom),vh:innerHeight,scroller:!!s,scrollTop:s?s.scrollTop:0}})
+console.log(out,JSON.stringify(r))
+await page.screenshot({path:out+'-scrolled.png'});await b.close()})()

@@ -30,7 +30,8 @@ export default function ForcePasswordChange() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-page p-4">
+    <div className="h-full overflow-y-auto bg-page" data-testid="scroll-screen">
+    <div className="min-h-full flex items-center justify-center p-4">
       <form onSubmit={submit} className="card p-6 w-full max-w-sm space-y-4">
         <div>
           <h1 className="page-title text-xl">Set a new password</h1>
@@ -72,6 +73,7 @@ export default function ForcePasswordChange() {
           {saving ? 'Saving…' : 'Set Password'}
         </button>
       </form>
+    </div>
     </div>
   )
 }

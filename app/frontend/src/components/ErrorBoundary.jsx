@@ -20,7 +20,8 @@ export default class ErrorBoundary extends Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-page p-4">
+        <div className="h-full overflow-y-auto bg-page" data-testid="scroll-screen">
+        <div className="min-h-full flex items-center justify-center p-4">
           <div className="card p-6 max-w-sm w-full text-center">
             <TriangleAlert className="w-8 h-8 mx-auto mb-3 text-orange-500" strokeWidth={1.75} aria-hidden="true" />
             <h2 className="font-display font-semibold text-lg mb-2">Something went wrong</h2>
@@ -39,6 +40,7 @@ export default class ErrorBoundary extends Component {
               </button>
             </div>
           </div>
+        </div>
         </div>
       )
     }
