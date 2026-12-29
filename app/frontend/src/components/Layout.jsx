@@ -6,7 +6,6 @@ import { areaForPath, canUseModule, workspace } from '../lib/areas'
 import WhatsNewBanner from './WhatsNewBanner'
 import WelcomeBackPopup from './WelcomeBackPopup'
 import OfflineBanner from './OfflineBanner'
-import RunningFeedBar from '../module_packages/daily/frontend/RunningFeedBar'
 import GlobalSearch from './GlobalSearch'
 import TopBar from './frame/TopBar'
 import Sidebar from './frame/Sidebar'
@@ -108,8 +107,6 @@ export default function Layout() {
         <OfflineBanner />
         <WhatsNewBanner />
         <WelcomeBackPopup />
-        {canUseModule('daily', user, activeModuleIds) && pathname !== '/' && <RunningFeedBar />}
-        {/* Today ("/") already shows the feed timer card, so the bar would repeat it. */}
 
         {/* The single scroller. Its bottom padding clears the phone tab bar.
             Each page fills the width ([&>*]:w-full: a page root like
