@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.19",
+      "date": "2026-12-28",
+      "highlights": [
+        "Fixed: helper accounts could not scroll their pages. They scroll again.",
+        "Fixed: on iPhones with the newest iOS, pages would not scroll. Pages scroll again.",
+        "The set-a-new-password and error screens now scroll on small screens."
+      ]
+    },
+    {
       "version": "0.13.18",
       "date": "2026-12-28",
       "highlights": [

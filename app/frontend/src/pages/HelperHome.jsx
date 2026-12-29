@@ -70,7 +70,7 @@ export default function HelperHome() {
   const [tab, go] = useTab(shown.map(t => t.id))
   const multi = shown.length > 1
   return (
-    <div className="min-h-screen bg-charcoal-50 dark:bg-charcoal-950">
+    <div className="h-full overflow-y-auto bg-charcoal-50 dark:bg-charcoal-950" data-testid="scroll-screen">
       <header className="flex items-center justify-between px-4 py-3 border-b border-charcoal-200 dark:border-charcoal-800">
         <span className="font-bold">Hi {user.name}</span>
         <button onClick={logout} className="text-sm underline text-charcoal-500 min-h-[44px] px-2">Sign out</button>

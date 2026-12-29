@@ -34,7 +34,8 @@ export default function InviteAccept() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-charcoal-50 dark:bg-charcoal-950">
+    <div className="h-full overflow-y-auto bg-charcoal-50 dark:bg-charcoal-950" data-testid="scroll-screen">
+    <div className="min-h-full flex items-center justify-center p-4">
       <div className="w-full max-w-sm card p-5 space-y-4">
         {bad ? (
           <p className="text-sm">This invite link isn't valid any more. Ask the family for a new one.</p>
@@ -52,6 +53,7 @@ export default function InviteAccept() {
           </form>
         )}
       </div>
+    </div>
     </div>
   )
 }

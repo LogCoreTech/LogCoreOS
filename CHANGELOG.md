@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.19 (2026-12-28, iPhone scroll fix)
+
+- **Helper (Guest) accounts can scroll again (the likely cause of the 2026-12-28 report).** `HelperHome.jsx` and `InviteAccept.jsx` sat outside the app's one scroller with `min-h-screen` inside the locked body, so a helper's whole app could not scroll on any phone. Both now use their own `h-full overflow-y-auto` wrapper; the regression test bans `min-h-screen` in every .jsx.
+- **Pages scroll again on newer iPhones (iOS 26, which reports itself as 18.6+).** Reported 2026-12-28: every page froze on an iPhone 16 Pro Max on iOS 26.5 (taps worked). New `lib/iosShell.js` sets `html.ios-26` at start; under it the body scrolls instead of an inner `<main>` inside a locked page; scroll lock and pull-to-refresh follow the real scroller; heights use dvh. Force on/off for testing: `localStorage.lc_ios26 = '1' / '0'`.
+- **Set-a-new-password and error screens scroll** (`h-full overflow-y-auto` instead of `min-h-screen`); the scroll lock clears every `<main>` on the last unlock. Test: `tests/test_frontend_no_unscrollable_screens.py`.
+
 ## 0.13.18 (2026-12-28, time zone locked to Chicago)
 
 - **Whole app locked to America/Chicago for every account (owner 2026-12-28).** Every account reads and shows times in Central time; the Account page shows "Central (Chicago), set for the family" read-only; the update-time-zone tool and PATCH change nothing; migration 0012 sets every stored zone to America/Chicago on start.
