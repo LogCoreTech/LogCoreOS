@@ -25,4 +25,18 @@ def test_standalone_screens_have_scroll_wrapper():
 
 def test_scroll_lock_clears_all_mains_on_last_unlock():
     text = (SRC / "lib" / "useScrollLock.js").read_text()
-    assert "querySelectorAll('main')" in text
+    assert "querySelectorAll('main, body')" in text
+
+
+def test_ios26_shell_class_and_css():
+    """iOS 26 installed apps: body scrolls under html.ios-26 (reported 2026-12-28)."""
+    css = (SRC / "index.css").read_text()
+    assert "html.ios-26 body" in css and "overflow-y: auto" in css and "100dvh" in css
+    assert "html.ios-26 main#main-content" in css
+    js = (SRC / "lib" / "iosShell.js").read_text()
+    assert "classList.toggle('ios-26'" in js and "getScroller" in js
+    assert "applyIosShellClass()" in (SRC / "main.jsx").read_text()
+    lock = (SRC / "lib" / "useScrollLock.js").read_text()
+    assert "getScroller()" in lock and "main, body" in lock
+    layout = (SRC / "components" / "Layout.jsx").read_text()
+    assert "app-shell" in layout and "app-col" in layout

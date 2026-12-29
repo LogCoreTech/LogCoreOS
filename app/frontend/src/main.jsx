@@ -2,6 +2,8 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
+import { applyIosShellClass } from './lib/iosShell.js'
+applyIosShellClass()
 // A private layer's brand colors (an optional '@layer/brand/theme.css').
 import.meta.glob('@layer/brand/theme.css', { eager: true })
 import { applyAccentColor, applyDarkMode, applyBackground, applyDensity, applyCornerStyle, getSystemDarkPreference } from './lib/theme.js'

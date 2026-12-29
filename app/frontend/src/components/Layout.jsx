@@ -85,7 +85,7 @@ export default function Layout() {
     >
       Skip to content
     </a>
-    <div className="flex h-full overflow-hidden">
+    <div className="app-shell flex h-full overflow-hidden">
       <Sidebar
         areas={areas}
         other={other}
@@ -95,7 +95,7 @@ export default function Layout() {
         userName={user?.name}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="app-col flex-1 flex flex-col min-w-0 overflow-hidden">
         <TopBar
           userName={user?.name}
           onPages={() => setMenu('pages')}

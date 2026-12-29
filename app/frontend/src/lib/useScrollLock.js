@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { getScroller } from './iosShell'
 
 // Real bug reported 2026-09-05: confirmation dialogs "attach to whatever
 // page they're on" instead of staying fixed, and the background keeps
@@ -15,7 +16,7 @@ let lockCount = 0
 let previousOverflow = null
 
 function lock() {
-  const main = document.querySelector('main')
+  const main = getScroller() // body under html.ios-26, else <main>
   if (lockCount === 0 && main) {
     previousOverflow = main.style.overflow
     main.style.overflow = 'hidden'
@@ -28,7 +29,7 @@ function unlock() {
   if (lockCount === 0) {
     // Re-query AND clear every <main>: if the node was replaced while locked,
     // a stale inline overflow:hidden must never survive the last unlock.
-    document.querySelectorAll('main').forEach(m => { m.style.overflow = previousOverflow || '' })
+    document.querySelectorAll('main, body').forEach(m => { m.style.overflow = previousOverflow || '' })
     previousOverflow = null
   }
 }

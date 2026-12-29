@@ -422,3 +422,20 @@ html.compact .btn-ghost   { @apply px-2 py-1.5 text-sm; }
     color: rgb(var(--accent-500));
   }
 }
+
+
+/* iOS 26 installed web apps: an inner scroller inside a locked html/body won't
+   scroll (reported 2026-12-28). html.ios-26 is set by lib/iosShell.js only on
+   iOS 26+; there the BODY is the scroller and <main> is a plain block. Heights
+   use dvh so the page is capped to the visible area under the new toolbar. */
+html.ios-26 { height: 100dvh; min-height: 100dvh; overflow: hidden; }
+html.ios-26 body {
+  position: fixed; inset: 0; height: 100dvh;
+  overflow-x: hidden; overflow-y: auto;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;
+}
+html.ios-26 #root { height: auto; min-height: 100%; }
+html.ios-26 .app-shell { height: auto; min-height: 100dvh; overflow: visible; }
+html.ios-26 .app-col { overflow: visible; }
+html.ios-26 .app-col > header { position: sticky; top: 0; }
+html.ios-26 main#main-content { flex: none; overflow: visible; }

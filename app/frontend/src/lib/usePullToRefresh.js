@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { getScroller } from './iosShell'
 
 // Pull-to-refresh (item #32's other half, 2026-09-04 UX Polish Batch — the
 // diff-based refresh fix itself already shipped; this is the mobile-only
@@ -42,9 +43,11 @@ export default function usePullToRefresh(onRefresh, { threshold = 70, containerR
     if (!enabled) return
     const main = containerRef?.current || document.querySelector('main')
     if (!main) return
+    // Under html.ios-26 the body scrolls, so main.scrollTop is always 0.
+    const scrollEl = () => (containerRef?.current ? main : getScroller() || main)
 
     function onTouchStart(e) {
-      if (refreshingRef.current || main.scrollTop > 0) {
+      if (refreshingRef.current || scrollEl().scrollTop > 0) {
         activeRef.current = false
         return
       }
