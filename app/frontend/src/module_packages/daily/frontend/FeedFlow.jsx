@@ -65,8 +65,8 @@ function Fields({ breast, bottle, f, set, unit, cls, chips }) {
             <Chip cls={cls} on={f.outcome === 'none'} onClick={() => set({ outcome: 'none' })} testid="oc-none">Didn’t latch</Chip>
           </div>
           {!bottle && (
-            <label className="mt-2 flex items-center gap-3 min-h-[52px] text-base font-semibold">
-              <input type="checkbox" className="w-6 h-6" checked={f.thenBottle} onChange={e => set({ thenBottle: e.target.checked })} data-testid="then-bottle" />
+            <label className="mt-2 flex items-center gap-3 min-h-[52px] py-1 text-base font-semibold cursor-pointer">
+              <input type="checkbox" className="w-8 h-8 shrink-0" checked={f.thenBottle} onChange={e => set({ thenBottle: e.target.checked })} data-testid="then-bottle" />
               Then a bottle
             </label>
           )}
@@ -117,6 +117,28 @@ function body(f, breast, bottle, unit) {
 
 const pad = n => String(n).padStart(2, '0')
 const clockOf = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+// Hour / minute / AM-PM pickers: always hours and minutes only (a native time input shows seconds on some browsers)
+function ClockPick({ value, onChange, on }) {
+  const [h24, m] = value.split(':').map(Number)
+  const pm = h24 >= 12
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12
+  const put = (h, mm, p) => onChange(`${pad((h % 12) + (p ? 12 : 0))}:${pad(mm)}`)
+  const box = `min-h-[52px] min-w-0 flex-1 rounded-xl px-1 text-lg min-[360px]:text-xl font-bold tabular-nums bg-charcoal-100 dark:bg-charcoal-800 text-charcoal-900 dark:text-white border-2 ${on ? 'border-orange-500' : 'border-transparent'}`
+  return (
+    <span data-testid="exact-time" data-value={value} className="flex items-center gap-1 w-full min-[360px]:w-auto min-[360px]:flex-1">
+      <select aria-label="Start hour" data-testid="exact-hour" value={h12} onChange={e => put(Number(e.target.value), m, pm)} className={box}>
+        {[...Array(12)].map((_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+      </select>
+      <span className="font-bold">:</span>
+      <select aria-label="Start minute" data-testid="exact-minute" value={m} onChange={e => put(h12, Number(e.target.value), pm)} className={box}>
+        {[...Array(60)].map((_, i) => <option key={i} value={i}>{pad(i)}</option>)}
+      </select>
+      <select aria-label="AM or PM" data-testid="exact-ampm" value={pm ? 'pm' : 'am'} onChange={e => put(h12, m, e.target.value === 'pm')} className={box}>
+        <option value="am">AM</option><option value="pm">PM</option>
+      </select>
+    </span>
+  )
+}
 // "14:05" typed in the exact-time picker -> the Date of that clock time today (yesterday if it is still ahead of now)
 function atClock(hhmm, nowMs) {
   const [h, m] = String(hhmm).split(':').map(Number)
@@ -211,10 +233,9 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
             <Chip key={m} cls={cls} on={!exact && qAgo === m} onClick={() => { setQAgo(m); setExact('') }} testid={`qago-${m}`}><span className="block text-sm leading-tight">{label}</span></Chip>
           ))}
         </div>
-        <label className="mt-2 flex items-center justify-between gap-3 min-h-[52px] text-base font-semibold">
+        <label className="mt-2 flex flex-col min-[360px]:flex-row min-[360px]:items-center gap-1 min-[360px]:gap-3 min-h-[52px] text-base font-semibold">
           <span>Started at</span>
-          <input type="time" step="60" data-testid="exact-time" aria-label="Exact start time" value={exact || clockOf(st)} onChange={e => setExact(e.target.value)}
-            className={`min-h-[52px] rounded-xl px-3 text-xl font-bold tabular-nums ${exact ? cls.on : cls.off}`} />
+          <ClockPick value={exact || clockOf(st)} onChange={setExact} on={!!exact} />
         </label>
         <div data-testid="start-readout" className="text-xs text-charcoal-500">Saves as started {clockOf(st)}{st.getDate() !== new Date(nowMs).getDate() ? ' yesterday' : ''}{!isBottle ? `, ${Number(eMin) || 0} min on the breast` : ''}.</div>
         <div className="flex justify-end">{unitToggle}</div>

@@ -8,7 +8,7 @@ export function FeedNotes({ note, tags, onNote, onTags, cls }) {
   const off = cls ? cls.off : 'bg-charcoal-200 dark:bg-charcoal-700'
   const act = cls ? cls.on : 'bg-orange-500 text-on-accent'
   return (
-    <div data-testid="feed-notes" className="mt-3">
+    <div data-testid="feed-notes" className="mt-3 scroll-mb-44 min-[900px]:scroll-mb-4">
       <div className="text-xs tracking-widest uppercase text-charcoal-500 mb-1">Note (optional)</div>
       <div className="grid grid-cols-2 gap-2">
         {FEED_TAGS.map(([k, l]) => (
