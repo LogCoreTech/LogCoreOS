@@ -29,7 +29,7 @@ function Amount({ label, value, setValue, unit, cls, chips, step: stepProp, test
   const step = stepProp || (unit === 'ml' ? 1 : 0.25)
   const n = Number(value) || 0
   const set = v => setValue(Math.max(0, Math.round(v * 100) / 100))
-  const type = e => { const t = e.target.value.replace(',', '.'); if (/^\d*\.?\d*$/.test(t)) setValue(t === '' ? 0 : t) }
+  const type = e => { const t = e.target.value.replace(',', '.'); if ((unit === 'min' ? /^\d*$/ : /^\d*\.?\d*$/).test(t)) setValue(t === '' ? 0 : t) }
   return (
     <div className="mt-2">
       <div className="text-xs tracking-widest uppercase text-charcoal-500 mb-1">{label}</div>
@@ -42,8 +42,8 @@ function Amount({ label, value, setValue, unit, cls, chips, step: stepProp, test
       <div className="grid grid-cols-[64px_1fr_64px] gap-2 items-center mt-1.5">
         <button type="button" aria-label={`Less ${label}`} data-testid={`${testid}-minus`} onClick={() => set(n - step)} className={`min-h-[56px] rounded-xl text-xl font-bold ${cls.off}`}>−{step}</button>
         <label className="flex items-baseline justify-center gap-1 min-w-0">
-          <input aria-label={`${label} (${unit})`} data-testid={testid} inputMode="decimal" value={value === 0 ? '0' : value} onChange={type} onFocus={e => e.target.select()}
-            className="w-full min-w-0 min-h-[44px] text-center text-3xl font-bold tabular-nums bg-transparent" />
+          <input aria-label={`${label} (${unit})`} data-testid={testid} inputMode={unit === 'min' ? 'numeric' : 'decimal'} placeholder="type it" value={value === 0 ? '0' : value} onChange={type} onFocus={e => e.target.select()}
+            className="w-full min-w-0 min-h-[56px] text-center text-3xl font-bold tabular-nums bg-transparent rounded-xl border-2 border-charcoal-300 dark:border-charcoal-600" />
           <span className="text-base font-semibold text-charcoal-500">{unit}</span>
         </label>
         <button type="button" aria-label={`More ${label}`} data-testid={`${testid}-plus`} onClick={() => set(n + step)} className={`min-h-[56px] rounded-xl text-xl font-bold ${cls.off}`}>+{step}</button>
@@ -216,7 +216,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
           <input type="time" step="60" data-testid="exact-time" aria-label="Exact start time" value={exact || clockOf(st)} onChange={e => setExact(e.target.value)}
             className={`min-h-[52px] rounded-xl px-3 text-xl font-bold tabular-nums ${exact ? cls.on : cls.off}`} />
         </label>
-        <div data-testid="start-readout" className="text-xs text-charcoal-500">Saves as started {clockOf(st)}{!isBottle ? `, ${Number(eMin) || 0} min on the breast` : ''}.</div>
+        <div data-testid="start-readout" className="text-xs text-charcoal-500">Saves as started {clockOf(st)}{st.getDate() !== new Date(nowMs).getDate() ? ' yesterday' : ''}{!isBottle ? `, ${Number(eMin) || 0} min on the breast` : ''}.</div>
         <div className="flex justify-end">{unitToggle}</div>
         <div className="grid grid-cols-3 gap-2 mt-2 sticky bottom-0 z-10 -mx-3 px-3 pt-2 pb-2 rounded-b-xl bg-white dark:bg-charcoal-900">
           <button type="button" onClick={() => setOpen(false)} className={`${BT} ${sec} text-sm`}>Back</button>

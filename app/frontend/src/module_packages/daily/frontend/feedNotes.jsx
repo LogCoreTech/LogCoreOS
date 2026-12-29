@@ -18,7 +18,7 @@ export function FeedNotes({ note, tags, onNote, onTags, cls }) {
       </div>
       <input aria-label="Feed note" data-testid="feed-note" value={note || ''} onChange={e => onNote(e.target.value)} maxLength={300}
         placeholder="Anything else, e.g. fell asleep at 10 ml"
-        className="mt-2 w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 min-h-[44px] text-base" />
+        className="mt-2 w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 min-h-[52px] text-base" />
     </div>
   )
 }
