@@ -39,14 +39,14 @@ function Amount({ label, value, setValue, unit, cls, chips, step: stepProp, test
             className={`min-h-[44px] rounded-xl text-base font-bold ${n === c ? cls.on : cls.off}`}>{c}</button>
         ))}
       </div>
-      <div className="grid grid-cols-[64px_1fr_64px] gap-2 items-center mt-1.5">
-        <button type="button" aria-label={`Less ${label}`} data-testid={`${testid}-minus`} onClick={() => set(n - step)} className={`min-h-[56px] rounded-xl text-xl font-bold ${cls.off}`}>−{step}</button>
-        <label className="flex items-baseline justify-center gap-1 min-w-0">
+      <div className="grid grid-cols-[56px_1fr_56px] min-[360px]:grid-cols-[64px_1fr_64px] gap-2 items-start mt-1.5">
+        <button type="button" aria-label={`Less ${label}`} data-testid={`${testid}-minus`} onClick={() => set(n - step)} className={`min-h-[56px] rounded-xl text-lg min-[360px]:text-xl font-bold ${cls.off}`}>−{step}</button>
+        <label className="flex flex-col items-center min-w-0">
           <input aria-label={`${label} (${unit})`} data-testid={testid} inputMode={unit === 'min' ? 'numeric' : 'decimal'} placeholder="type it" value={value === 0 ? '0' : value} onChange={type} onFocus={e => e.target.select()}
-            className="w-full min-w-0 min-h-[56px] text-center text-3xl font-bold tabular-nums bg-transparent rounded-xl border-2 border-charcoal-300 dark:border-charcoal-600" />
-          <span className="text-base font-semibold text-charcoal-500">{unit}</span>
+            className="w-full min-w-0 min-h-[56px] text-center text-3xl font-bold tabular-nums px-1 bg-transparent rounded-xl border-2 border-charcoal-300 dark:border-charcoal-600" />
+          <span className="text-sm font-semibold text-charcoal-500 leading-5">{unit}</span>
         </label>
-        <button type="button" aria-label={`More ${label}`} data-testid={`${testid}-plus`} onClick={() => set(n + step)} className={`min-h-[56px] rounded-xl text-xl font-bold ${cls.off}`}>+{step}</button>
+        <button type="button" aria-label={`More ${label}`} data-testid={`${testid}-plus`} onClick={() => set(n + step)} className={`min-h-[56px] rounded-xl text-lg min-[360px]:text-xl font-bold ${cls.off}`}>+{step}</button>
       </div>
     </div>
   )
@@ -218,7 +218,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
         </label>
         <div data-testid="start-readout" className="text-xs text-charcoal-500">Saves as started {clockOf(st)}{st.getDate() !== new Date(nowMs).getDate() ? ' yesterday' : ''}{!isBottle ? `, ${Number(eMin) || 0} min on the breast` : ''}.</div>
         <div className="flex justify-end">{unitToggle}</div>
-        <div className="grid grid-cols-3 gap-2 mt-2 sticky bottom-0 z-10 -mx-3 px-3 pt-2 pb-2 rounded-b-xl bg-white dark:bg-charcoal-900">
+        <div className="grid grid-cols-3 gap-2 mt-2 sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] min-[900px]:bottom-0 z-10 -mx-3 px-3 pt-2 pb-2 rounded-b-xl bg-white dark:bg-charcoal-900">
           <button type="button" onClick={() => setOpen(false)} className={`${BT} ${sec} text-sm`}>Back</button>
           <button type="button" data-testid="feed-save" disabled={busy || !ready || (!isBottle && !(Number(eMin) > 0))} onClick={save} className={`${BT} col-span-2 ${pri}`}>Save</button>
         </div>
