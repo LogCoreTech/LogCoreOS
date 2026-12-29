@@ -8,6 +8,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.21 (2026-12-29, no feed timer + typed feed fields)
+
+### Changed
+- No feed timer for anyone (owner's call): one "Log a feed" sheet with side, minutes per side, "Then a bottle", amount, when (chips + exact "Started at" picker; a time later than now saves as last night), outcome, tags and a free note. The running-feed bar and 25-minute nudge are gone; the server's timer routes stay for old data.
+- Typed fields beside every quick chip (amount, minutes, start time); a chip fills its field, typing clears the chip. The number box uses the full middle column at 320 px with the unit under it.
+
+### Fixed
+- The feed sheet's Save bar now floats above the tab bar instead of behind it, so the note box is never covered.
+
 ## 0.13.20 (2026-12-29, baby features from the app study + solid tab bar)
 
 - **Hand-off line on the baby card**: one line for the other parent ("Jaylin fed Left 12 min · 1h 05m ago").

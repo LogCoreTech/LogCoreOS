@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.21",
+      "date": "2026-12-29",
+      "highlights": [
+        "No more feed timer for anyone: one Log a feed screen for every feed.",
+        "Type your own amount, minutes per side and exact start time next to the quick buttons; a time later than now saves as last night.",
+        "Free note box on every feed, and the Save bar stays above the tab bar."
+      ]
+    },
+    {
       "version": "0.13.20",
       "date": "2026-12-29",
       "highlights": [

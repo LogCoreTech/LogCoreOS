@@ -17,13 +17,14 @@ FRONT = Path(__file__).resolve().parents[2] / "frontend" / "src"
 card = lambda: (D / "BabyCard.jsx").read_text()
 
 
-def test_feed_timer_remembers_a_running_timer_and_suggests_the_other_side():
-    # 0.13.9: the timer lives on the server (it survives a closed app and stops by itself), so the phone keeps
-    # no copy; FeedFlow shows it, Stop opens the finish sheet, the card still suggests the other side.
+def test_no_feed_timer_one_log_sheet_still_suggests_the_other_side():
+    # 0.13.21 (owner 2026-12-29: "remove the timer for all of us"): FeedFlow never starts or stops a timer and the
+    # phone keeps no timer copy; one 'Log a feed' sheet; the card and the sheet still suggest the other side.
     src, flow = card(), (D / "FeedFlow.jsx").read_text()
-    assert "baby-feed-timer-v1" not in flow and "daily.timerStop" in flow and "stopped_at: stoppedAt" in flow
+    assert "baby-feed-timer-v1" not in flow
+    assert "daily.timerStart" not in flow and "daily.timerStop" not in flow
     assert "lf?.next_side" in src and "s.next_side" in src and "Left' : 'Right'} next" in src
-    assert "Stops by itself at {limit} min" in flow
+    assert "next_side" in flow
 
 
 def test_details_form_scrolls_into_view_and_log_it_stays_on_screen():
