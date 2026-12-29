@@ -4,6 +4,8 @@ import { newEntryId } from './babyUtil'
 import { saveEntry } from './babyQueue'
 import { amountBody } from './feedUnit'
 import { FeedNotes } from './feedNotes'
+import { useAuth } from '../../../lib/auth'
+import { shownAmount } from './feedUnit'
 
 // The feed flow (round 2): ONE big Start feed button. Left / Right / Bottle are choices on the running
 // timer. Stop opens a finish sheet that depends on the type. The timer lives on the server, so the
@@ -11,6 +13,12 @@ import { FeedNotes } from './feedNotes'
 // server after the limit (45 min, set in the baby profile) and is saved marked 'stopped automatically'.
 
 const NAME = { L: 'Left', R: 'Right', bottle: 'Bottle' }
+
+// Family-only: these two helpers get a "Log a feed" button instead of the feed timer (owner 2026-12-29: "No timer
+// seems better"; they kept forgetting to stop it and add details). Anthony and the other parent keep the timer.
+const NO_TIMER = ['andrea', 'jaylin']
+const LAST_KEY = 'baby-last-bottle-v1' // { amt, unit, milk } of the last bottle logged on this phone
+const readLast = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY)) || {} } catch { return {} } }
 
 function mmss(ms) {
   const t = Math.max(0, Math.floor(ms / 1000))
@@ -29,7 +37,7 @@ function Chip({ on, onClick, children, cls, testid, big, next }) {
 
 // amount control in the family's unit: quick chips, -1 / +1 (oz: 0.25) and a number that can be typed exactly
 const CHIPS = { ml: [5, 10, 15, 20, 30], oz: [0.5, 1, 2, 3, 4] }
-function Amount({ label, value, setValue, unit, cls }) {
+function Amount({ label, value, setValue, unit, cls, chips }) {
   const step = unit === 'ml' ? 1 : 0.25
   const n = Number(value) || 0
   const set = v => setValue(Math.max(0, Math.round(v * 100) / 100))
@@ -38,7 +46,7 @@ function Amount({ label, value, setValue, unit, cls }) {
     <div className="mt-2">
       <div className="text-xs tracking-widest uppercase text-charcoal-500 mb-1">{label}</div>
       <div className="grid grid-cols-5 gap-1.5" role="group" aria-label={`${label} quick amounts`}>
-        {CHIPS[unit].map(c => (
+        {(chips || CHIPS[unit]).map(c => (
           <button key={c} type="button" data-testid={`chip-${c}`} aria-pressed={n === c} onClick={() => set(c)}
             className={`min-h-[44px] rounded-xl text-base font-bold ${n === c ? cls.on : cls.off}`}>{c}</button>
         ))}
@@ -127,8 +135,10 @@ const ready = (f, breast, bottle) => {
 // `helper`: a helper (Guest) account can't change family settings (unit, Feeding from); the server refuses them.
 export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, load, helper = false }) {
   const unit = s.unit === 'oz' ? 'oz' : 'ml'  // the family's unit, kept on the server
+  const { user } = useAuth()
+  const noTimer = NO_TIMER.includes(String(user?.name || '').trim().split(/\s+/)[0].toLowerCase())
   const [busy, setBusy] = useState(false)
-  const [sheet, setSheet] = useState(null) // null | 'finish' | 'earlier'
+  const [sheet, setSheet] = useState(null) // null | 'finish' | 'earlier' | 'quick'
   const [cancelAsk, setCancelAsk] = useState(false)
   const [keepGoing, setKeepGoing] = useState(0) // minute mark the "Still feeding?" was waved off at
   const [f, setF] = useState(blank)
@@ -138,6 +148,8 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const [ago, setAgo] = useState(10)
   const [eSide, setESide] = useState('L')
   const [eMin, setEMin] = useState(10)
+  const [qAgo, setQAgo] = useState(0) // quick sheet: the feed ended this many minutes ago (0 = just now)
+  const [qBase, setQBase] = useState(0) // quick sheet: the last bottle amount the chips sit around
   const tm = s.feed_timer
   const limit = tm?.limit_minutes || 45
   const cancelling = useRef(false) // this phone threw the feed away: nothing was saved, so no 'stopped by itself'
@@ -222,6 +234,26 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
     await onSaved(await saveEntry(entry)); setSheet(null)
   })
 
+  // "Log a feed" (no-timer helpers): one sheet, last bottle pre-picked, one Save. Bottle is the default side.
+  const openQuick = () => {
+    const last = readLast(), lf = s.last_feed
+    let base = last.unit === unit && last.amt > 0 ? Number(last.amt) : 0
+    if (!base && lf && lf.oz) base = Number(shownAmount(lf, unit)) || 0
+    if (!(base > 0)) base = unit === 'ml' ? 60 : 2
+    setQBase(base); setQAgo(0); setESide('bottle'); setEMin(15)
+    setF({ ...blank(), amount: base, milk: last.milk === 'breastmilk' ? 'breastmilk' : 'formula' })
+    setSheet('quick')
+  }
+  const saveQuick = () => run(async () => {
+    const isBottle = eSide === 'bottle'
+    const at = new Date(Date.now() - (qAgo + (isBottle ? 0 : eMin)) * 60000).toISOString()
+    const b = body({ ...f, outcome: isBottle ? 'finished' : 'well' }, !isBottle, isBottle, unit)
+    const entry = { kind: 'feed', side: eSide, at, ...b }
+    if (!isBottle) entry.minutes = eMin
+    if ((isBottle || f.thenBottle) && Number(f.amount) > 0) { try { localStorage.setItem(LAST_KEY, JSON.stringify({ amt: Number(f.amount), unit, milk: f.milk })) } catch { /* private mode: no memory */ } }
+    await onSaved(await saveEntry(entry)); setSheet(null)
+  })
+
   // on a phone the sheet / timer can sit below the fold of a tall card: bring it into view when it opens
   const boxRef = useRef(null)
   const boxKey = sheet || (tm ? 'timer' : '')
@@ -250,6 +282,51 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
           <button type="button" data-testid="finish-save" disabled={busy || !ready(f, breast, bottle)} onClick={stop} className={`${BT} col-span-2 ${pri}`}>Save</button>
         </div>
         {!f.outcome && <p className="text-xs text-charcoal-500 text-center mt-1">Pick how it went to save.</p>}
+      </div>
+    )
+  }
+  if (sheet === 'quick' && noTimer && !tm) {
+    const isBottle = eSide === 'bottle'
+    const step = unit === 'ml' ? 5 : 0.5
+    const chips = [-2, -1, 0, 1, 2].map(i => Math.round((qBase + i * step) * 100) / 100).filter(v => v > 0)
+    const sides = ['bottle', ...['L', 'R'].filter(t => sideMode === 'both' || sideMode === t)]
+    return (
+      <div ref={boxRef} data-testid="quick-sheet" className="mt-3 rounded-xl border-2 border-orange-500 p-3">
+        <div className="text-xs tracking-widest uppercase text-charcoal-500 mb-1">Log a feed</div>
+        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${sides.length}, minmax(0, 1fr))` }}>
+          {sides.map(t => <Chip key={t} cls={cls} on={eSide === t} onClick={() => setESide(t)} testid={`q-${t}`}>{NAME[t]}</Chip>)}
+        </div>
+        {!isBottle && (
+          <>
+            <div className="text-xs tracking-widest uppercase text-charcoal-500 mt-2 mb-1">Minutes on the breast</div>
+            <div className="grid grid-cols-3 gap-2">
+              {[10, 15, 20].map(m => <Chip key={m} cls={cls} on={eMin === m} onClick={() => setEMin(m)} testid={`qmin-${m}`}>{m}</Chip>)}
+            </div>
+            <label className="mt-2 flex items-center gap-3 min-h-[52px] text-base font-semibold">
+              <input type="checkbox" className="w-6 h-6" checked={f.thenBottle} onChange={e => set({ thenBottle: e.target.checked })} data-testid="q-then-bottle" />
+              Then a bottle
+            </label>
+          </>
+        )}
+        {(isBottle || f.thenBottle) && (
+          <>
+            <Amount label="Amount" value={f.amount} setValue={v => set({ amount: v })} unit={unit} cls={cls} chips={chips} />
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <Chip cls={cls} on={f.milk === 'formula'} onClick={() => set({ milk: 'formula' })} testid="milk-formula">Formula</Chip>
+              <Chip cls={cls} on={f.milk === 'breastmilk'} onClick={() => set({ milk: 'breastmilk' })} testid="milk-pumped">Pumped milk</Chip>
+            </div>
+          </>
+        )}
+        <div className="text-xs tracking-widest uppercase text-charcoal-500 mt-2 mb-1">When</div>
+        <div className="grid grid-cols-4 gap-2">
+          {[[0, 'Just now'], [15, '15 min ago'], [30, '30 min ago'], [60, '60 min ago']].map(([m, label]) => (
+            <Chip key={m} cls={cls} on={qAgo === m} onClick={() => setQAgo(m)} testid={`qago-${m}`}><span className="block text-sm leading-tight">{label}</span></Chip>
+          ))}
+        </div>
+        <div className="grid grid-cols-3 gap-2 mt-3">
+          <button type="button" onClick={() => setSheet(null)} className={`${BT} ${sec} text-sm`}>Back</button>
+          <button type="button" data-testid="quick-save" disabled={busy || ((isBottle || f.thenBottle) && !(Number(f.amount) > 0))} onClick={saveQuick} className={`${BT} col-span-2 ${pri}`}>Save</button>
+        </div>
       </div>
     )
   }
@@ -321,6 +398,15 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
             <button type="button" data-testid="stop-feed" disabled={busy} onClick={openFinish} className={`${BT} col-span-2 ${pri}`}>Stop</button>
           </div>
         )}
+      </div>
+    )
+  }
+
+  if (noTimer) {
+    return (
+      <div className="mt-3">
+        <button type="button" data-testid="log-feed" disabled={busy} onClick={openQuick}
+          className={`w-full rounded-2xl font-bold text-2xl min-h-[84px] active:scale-[0.98] disabled:opacity-50 ${pri}`}>Log a feed</button>
       </div>
     )
   }
