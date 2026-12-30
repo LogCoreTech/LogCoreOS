@@ -92,8 +92,6 @@ MODULE = ModuleManifest(
         "hide_member_health_record",
         "get_member_blood_type",
         "set_member_blood_type",
-        "set_health_sharing",
-        "set_health_spouse_write",
         "log_member_dose",
         "add_member_medicine_plan",
         "get_member_medicines",

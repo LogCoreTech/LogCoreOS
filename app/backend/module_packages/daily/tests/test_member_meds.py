@@ -122,26 +122,17 @@ def test_key_is_stamped_via_altair(anna, jaylin):
     assert execute("log_member_health", {"member": "Jaylin", "kind": "dose", "name": "Iron"}, key)["type"] == "dose"
 
 
-def test_switch_off_refuses_everything_and_only_the_owner_flips_it(anna, jaylin):
+def test_no_switch_exists_and_a_guest_is_refused_everywhere(anna, jaylin):
     rec = member_health.log_medicine(jaylin, None, "Iron", "65 mg", now=NOW)
-    member_health.log_dose(jaylin, None, "Iron", "65 mg", now=NOW)
-    assert member_health.set_spouse_write(jaylin, False)["spouse_write"] is False
-    fns = [lambda: member_health.timeline(anna, "Jaylin"), lambda: member_meds.view(anna, "Jaylin", NOW),
-           lambda: member_health.log_medicine(anna, "Jaylin", "x", now=NOW), lambda: member_health.log_dose(anna, "Jaylin", "x", now=NOW),
-           lambda: member_health.edit_record(anna, rec["id"], "Jaylin", note="x"), lambda: member_health.set_hidden(anna, rec["id"], "Jaylin"),
-           lambda: member_meds.add_plan(anna, "Jaylin", "x", times=["08:00"]), lambda: member_health.export_rows(anna, "Jaylin")]
+    guest = {**anna, "role": "member", "feature_role": "guest", "name": "Gus"}
+    assert not hasattr(member_health, "set_spouse_write")
+    assert "set_health_spouse_write" not in {t["name"] for t in TOOL_SCHEMAS}
+    fns = [lambda: member_health.timeline(guest, "Jaylin"), lambda: member_meds.view(guest, "Jaylin", NOW),
+           lambda: member_health.log_medicine(guest, "Jaylin", "x", now=NOW), lambda: member_health.log_dose(guest, "Jaylin", "x", now=NOW),
+           lambda: member_health.edit_record(guest, rec["id"], "Jaylin", note="x"), lambda: member_health.set_hidden(guest, rec["id"], "Jaylin")]
     for fn in fns:
         with pytest.raises(member_health.AccessDenied):
             fn()
-    key = {**anna, "_api_key": {"id": 1}}
-    assert execute("log_member_dose", {"member": "Jaylin", "name": "x"}, key)["error"]
-    assert execute("get_member_medicines", {"member": "Jaylin"}, key)["error"]
-    with pytest.raises(HTTPException) as e:
-        router.member_medicines("Jaylin", anna)
-    assert e.value.status_code == 403
-    # she can turn it back on; nobody can flip it for her
-    assert execute("set_health_spouse_write", {"allow": True}, {**jaylin, "_api_key": {"id": 2}})["spouse_write"] is True
-    assert member_health.timeline(anna, "Jaylin")["total"] == 2
 
 
 def test_journal_notes_and_non_health_stay_out_of_reach(anna, jaylin):

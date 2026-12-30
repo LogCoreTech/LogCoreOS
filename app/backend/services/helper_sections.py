@@ -125,23 +125,30 @@ def picked_members(user: dict) -> list[str]:
 
 
 def grownup_consent(name: str) -> bool:
-    """A grown-up's health is private to them: a helper only gets it once that grown-up switched it on themselves.
-    A non-parent family account (a child) can be picked by a parent directly."""
+    """Family-only app (owner, 2026-12-29): no grown-up is asked. A parent ticks a helper for any family member and it
+    works at once. The old per-person "helper_health" switch is still stored, but nothing reads it any more.
+    Only a Guest account can't be ticked."""
     u = auth_service.get_user_by_name(name)
-    if u is None or family_scope.is_guest(u):
-        return False
-    if not family_scope.is_parent(u):
-        return True
-    from module_packages.daily.backend import member_health
+    return u is not None and not family_scope.is_guest(u)
 
-    return bool(member_health.settings(u["name"])["helper_health"])
+
+def _is_baby_account(u: dict, baby_name: str) -> bool:
+    """Elora can also exist as an account of her own (her member account). She is ONE person: the 'baby' entry."""
+    return (u.get("name") or "").strip().lower() in {baby_name.strip().lower(), "baby", "the baby", "elora"}
 
 
 def health_members(user: dict) -> list[str]:
-    """The people whose health this helper may see and add to right now: picked AND (Elora, or consent given)."""
+    """The people whose health this helper may see and add to: whoever a parent ticked (Elora once, by 'baby')."""
     if not has(user, "health"):
         return []
-    return [m for m in picked_members(user) if m == BABY or grownup_consent(m)]
+    out: list[str] = []
+    for m in picked_members(user):
+        n = BABY if _norm_member(m) == BABY else m
+        if n != BABY and not grownup_consent(n):
+            continue
+        if n not in out:
+            out.append(n)
+    return out
 
 
 def health_ok(user: dict, owner: str) -> bool:
@@ -226,22 +233,22 @@ def pickable_members() -> list[dict]:
         baby_name = (baby_profile.get() or {}).get("name") or "Elora"
     except Exception:
         baby_name = "Elora"
-    out = [{"id": BABY, "name": baby_name, "kind": "baby", "consent": True}]
+    out = [{"id": BABY, "name": baby_name, "kind": "baby"}]
     for u in auth_service.all_users():
-        if family_scope.is_guest(u):
-            continue
+        if family_scope.is_guest(u) or _is_baby_account(u, baby_name):
+            continue  # Elora's own account is hidden here (not deleted): she is already the 'baby' entry
         adult = family_scope.is_parent(u)
-        out.append({"id": u["name"], "name": u["name"], "kind": "adult" if adult else "child",
-                    "consent": grownup_consent(u["name"])})
+        out.append({"id": u["name"], "name": u["name"], "kind": "adult" if adult else "child"})
     return out
 
 
 def set_health_members(user_id: str, members: list[str]) -> dict:
-    """Parent ticks the people this helper may see. A grown-up can be ticked before they allow it: it just waits."""
+    """Parent ticks the people this helper may see and add to. It takes effect at once; nobody else is asked."""
     u = _helper_or_error(user_id)
     ok = {m["id"] for m in pickable_members()}
     clean: list[str] = []
     for m in members:
+        m = _norm_member(m) if _norm_member(m) == BABY else m
         if m not in ok:
             raise ValueError(f"Unknown family member '{m}'")
         if m not in clean:

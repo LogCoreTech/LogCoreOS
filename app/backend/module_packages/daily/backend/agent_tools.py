@@ -428,18 +428,8 @@ TOOL_SCHEMAS = [
         "input_schema": _obj({"member": _MEMBER, "blood_type": {"type": "string", "enum": list(baby_medical.BLOOD_TYPES)}}, ["blood_type"]),
     },
     {
-        "name": "set_health_sharing",
-        "description": "Turn 'share my health history with my spouse' (read) on or off, for yourself only. Note: while 'let my spouse add and fix my health history' is on (the default here), your spouse can already read it.",
-        "input_schema": _obj({"share_with_spouse": {"type": "boolean"}}, ["share_with_spouse"]),
-    },
-    {
-        "name": "set_health_spouse_write",
-        "description": "Turn 'let my spouse (and Altair on his key) add and fix my health history' on or off, for yourself only. On by default in this family. Only health records: journal, notes and everything else stay private either way.",
-        "input_schema": _obj({"allow": {"type": "boolean"}}, ["allow"]),
-    },
-    {
         "name": "log_member_dose",
-        "description": "Log one dose a grown-up TOOK (medicine name, amount, when; default now) on their health timeline. member = whose (e.g. Jaylin). Works for your own record, or for your spouse's while they have let you change their health history. Shows who added it.",
+        "description": "Log one dose a grown-up TOOK (medicine name, amount, when; default now) on their health timeline. member = whose (e.g. Jaylin). Works for your own record, or for your spouse's (parents share health history by default). Shows who added it.",
         "input_schema": _obj({"member": _MEMBER, "name": {"type": "string", "description": "the medicine"}, "dose": {"type": "string", "description": "amount, e.g. 200 mg"}, "at": _AT, "note": {"type": "string"}}, ["name"]),
     },
     {
@@ -578,12 +568,10 @@ def execute(name: str, inputs: dict, user: dict):
         "hide_member_health_record": lambda: member_health.set_hidden(user, i.get("id"), i.get("member"), not i.get("restore")),
         "get_member_blood_type": lambda: member_health.get_blood_type(user, i.get("member")),
         "set_member_blood_type": lambda: member_health.set_blood_type(user, i.get("member"), i.get("blood_type") or ""),
-        "set_health_spouse_write": lambda: member_health.set_spouse_write(user, bool(i.get("allow"))),
         "log_member_dose": lambda: member_health.log_dose(user, i.get("member"), i.get("name") or "", i.get("dose") or "", i.get("note") or "", i.get("at")),
         "add_member_medicine_plan": lambda: member_meds.add_plan(user, i.get("member"), i.get("name") or "", i.get("amount") or "", i.get("times"), i.get("every_hours"), i.get("start_on") or "", i.get("end_on") or "", i.get("note") or ""),
         "get_member_medicines": lambda: member_meds.view(user, i.get("member")),
         "hide_member_medicine_plan": lambda: member_meds.set_plan_hidden(user, i.get("member"), i.get("id"), not i.get("restore")),
-        "set_health_sharing": lambda: member_health.set_share(user, bool(i.get("share_with_spouse"))),
         "get_today_settings": lambda: service.get_settings(u),
         "set_today_settings": lambda: service.set_settings(
             u,

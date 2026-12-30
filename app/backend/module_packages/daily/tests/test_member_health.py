@@ -238,67 +238,45 @@ def test_old_baby_records_read_through_the_member_timeline(anna, jaylin):
         member_health.log_vitals(anna, "baby", 100, 60, now=NOW)
 
 
-# -- privacy: default private, the switch, API and MCP ----------------------------------------------------------
+# -- sharing: family-only, shared by default, no switch and nobody is asked -------------------------------------------
 
 
-def test_private_by_default_and_the_other_parent_is_refused_everywhere(anna, jaylin):
-    assert member_health.DEFAULT_SHARE_WITH_SPOUSE is False
-    member_health.set_spouse_write(anna, False)  # her switch off = the old fully-private record
+def test_shared_by_default_the_other_parent_reads_and_a_guest_is_refused(anna, jaylin, guest):
     mine = member_health.log_condition(anna, None, "Migraine", now=NOW)
-    with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(jaylin, "Anna")
-    with pytest.raises(member_health.AccessDenied):
-        member_health.export_rows(jaylin, "Anna")
-    with pytest.raises(member_health.AccessDenied):
-        member_health.get_blood_type(jaylin, "Anna")
-    with pytest.raises(member_health.AccessDenied):
-        member_health.document_file(jaylin, "Anna", mine["id"])
-    # API: 403, never the data
-    with pytest.raises(HTTPException) as e:
-        router.member_timeline("Anna", None, False, 500, None, jaylin)
-    assert e.value.status_code == 403
-    with pytest.raises(HTTPException) as e:
-        router.member_export("Anna", jaylin)
-    assert e.value.status_code == 403
-    # MCP: an error, never the data
-    out = execute("get_member_timeline", {"member": "Anna"}, jaylin)
-    assert "private" in out["error"] and "Migraine" not in str(out)
-    assert execute("get_member_blood_type", {"member": "Anna"}, jaylin)["error"]
-    # the owner (admin or not) sees their own; the admin role does not open someone else's
-    assert [r["value"] for r in member_health.timeline(anna, "me")["rows"]] == ["Migraine"]
-    assert [r["value"] for r in execute("get_member_timeline", {}, anna)["rows"]] == ["Migraine"]
-
-
-def test_only_the_owner_edits_or_hides_a_grownups_record(anna, jaylin, guest):
-    rec = member_health.log_condition(anna, None, "Migraine", now=NOW)
-    assert "added_by" not in rec  # own login, own entry: no stamp
-    member_health.set_spouse_write(anna, False)
-    member_health.set_share(anna, True)
-    for fn in (lambda: member_health.edit_record(jaylin, rec["id"], "Anna", note="x"),
-               lambda: member_health.set_hidden(jaylin, rec["id"], "Anna"),
+    assert [r["value"] for r in member_health.timeline(jaylin, "Anna")["rows"]] == ["Migraine"]
+    assert member_health.export_rows(jaylin, "Anna")["rows"]
+    assert execute("get_member_timeline", {"member": "Anna"}, jaylin)["rows"]
+    assert router.member_timeline("Anna", None, False, 500, None, jaylin)["total"] == 1
+    for fn in (lambda: member_health.timeline(guest, "Anna"), lambda: member_health.export_rows(guest, "Anna"),
+               lambda: member_health.timeline(guest, "baby"), lambda: member_health.document_file(guest, "Anna", mine["id"]),
                lambda: member_health.log_condition(guest, "Anna", "x", now=NOW)):
         with pytest.raises(member_health.AccessDenied):
             fn()
-    assert [r["value"] for r in member_health.timeline(anna, "me")["rows"]] == ["Migraine"]
 
 
-def test_spouse_adds_with_added_by_stamp_and_switch_off_refuses(anna, jaylin):
-    member_health.set_spouse_write(anna, False)
-    with pytest.raises(member_health.AccessDenied):
-        member_health.log_condition(jaylin, "Anna", "Asthma", now=NOW)
-    member_health.set_spouse_write(anna, True)
+def test_old_switches_are_gone_and_stored_values_are_ignored(anna, jaylin):
+    from services.store import user_kv
+
+    assert not hasattr(member_health, "set_share") and not hasattr(member_health, "set_spouse_write")
+    assert not hasattr(member_health, "set_helper_health")
+    user_kv.set("Anna", member_health.SETTINGS_KEY, {"share_with_spouse": False, "spouse_write": False})  # old data stays
+    member_health.log_condition(anna, None, "Migraine", now=NOW)
+    assert member_health.settings("Anna") == {"share_with_spouse": True, "spouse_write": True, "helper_health": True}
+    assert member_health.timeline(jaylin, "Anna")["total"] == 1
+    assert [m["member"] for m in member_health.members_for(jaylin)] == ["Jaylin", "baby", "Anna"]
+
+
+def test_the_other_parent_adds_edits_hides_with_added_by_stamp(anna, jaylin, guest):
+    rec = member_health.log_condition(anna, None, "Migraine", now=NOW)
+    assert "added_by" not in rec  # own login, own entry: no stamp
     r = member_health.log_condition(jaylin, "Anna", "Asthma", now=NOW)
     assert r["by"] == "Jaylin" and r["added_by"] == "Added by Jaylin"
-    row = member_health.timeline(anna, "me")["rows"][0]
-    assert row["value"] == "Asthma" and row["added_by"] == "Added by Jaylin"
-    # with the switch on he can read it too; turning it off closes everything again
-    assert member_health.timeline(jaylin, "Anna")["total"] == 1
-    member_health.set_spouse_write(anna, False)
+    row = next(x for x in member_health.timeline(anna, "me")["rows"] if x["value"] == "Asthma")
+    assert row["added_by"] == "Added by Jaylin"
+    member_health.edit_record(jaylin, rec["id"], "Anna", note="x")
+    member_health.set_hidden(jaylin, rec["id"], "Anna")
     with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(jaylin, "Anna")
-    with pytest.raises(member_health.AccessDenied):
-        member_health.export_rows(jaylin, "Anna")
-    assert execute("get_member_timeline", {"member": "Anna"}, jaylin)["error"]
+        member_health.log_condition(guest, "Anna", "x", now=NOW)
 
 
 def test_agent_key_adds_for_the_parent_with_via_altair_stamp(anna, jaylin):
@@ -309,9 +287,6 @@ def test_agent_key_adds_for_the_parent_with_via_altair_stamp(anna, jaylin):
     assert own["added_by"] == "Added by Jaylin (via Altair)"
     rows = {r["value"]: r for r in member_health.timeline(anna, "me")["rows"]}
     assert rows["Eczema"]["added_by"] == "Added by Jaylin (via Altair)"
-    member_health.set_spouse_write(anna, False)
-    with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(jaylin, "Anna")  # switch off: no read
 
 
 def test_baby_parent_add_keeps_working_and_key_stamps(anna, jaylin):
@@ -329,41 +304,6 @@ def test_guest_and_unknown_member_refused_on_add(anna, jaylin, guest):
         member_health.log_condition(guest, "me", "x", now=NOW)
     with pytest.raises(ValueError):
         member_health.log_condition(anna, "Nobody", "x", now=NOW)
-
-
-def test_share_switch_behaviour(anna, jaylin, guest):
-    member_health.log_condition(anna, None, "Migraine", now=NOW)
-    assert member_health.settings("Anna") == {"share_with_spouse": False, "spouse_write": True, "helper_health": False}
-    member_health.set_spouse_write(anna, False)
-    # only the owner flips their own switch
-    with pytest.raises(member_health.AccessDenied):
-        member_health.set_share(jaylin, True, "Anna")
-    assert execute("set_health_sharing", {"share_with_spouse": True}, jaylin)["share_with_spouse"] is True  # hers
-    with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(jaylin, "Anna")  # her own switch does not open his
-    assert member_health.set_share(anna, True)["share_with_spouse"] is True
-    assert [r["value"] for r in member_health.timeline(jaylin, "Anna")["rows"]] == ["Migraine"]
-    assert [m["member"] for m in member_health.members_for(jaylin)] == ["Jaylin", "baby", "Anna", "Gus"]  # Gus: stored as a parent, only the fixture dict says guest
-    with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(guest, "Anna")  # a guest never reads it, switch or not
-    with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(guest, "baby")
-    member_health.set_share(anna, False)  # back to private at once
-    with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(jaylin, "Anna")
-    assert [m["member"] for m in member_health.members_for(jaylin)] == ["Jaylin", "baby", "Gus"]
-    with pytest.raises(member_health.AccessDenied):
-        member_health.set_share(guest, True)
-
-
-def test_the_default_is_one_config_value(anna, jaylin, monkeypatch):
-    monkeypatch.setattr(member_health, "DEFAULT_SHARE_WITH_SPOUSE", True)  # the 'both see both' answer
-    monkeypatch.setattr(member_health, "DEFAULT_SPOUSE_WRITE", False)
-    member_health.log_condition(anna, None, "Migraine", now=NOW)
-    assert member_health.timeline(jaylin, "Anna")["total"] == 1
-    member_health.set_share(anna, False)  # her own explicit choice still wins over the default
-    with pytest.raises(member_health.AccessDenied):
-        member_health.timeline(jaylin, "Anna")
 
 
 # -- blood type = the profile's field, one copy ----------------------------------------------------------------------
@@ -415,15 +355,13 @@ def test_adult_document_stays_private_and_opens_for_the_owner(anna, jaylin):
         member_health.add_document(anna, None, b"not a pdf", "application/pdf", "x", now=NOW)
     path, mime = member_health.document_file(anna, None, d["id"])
     assert path is not None and mime == "application/pdf"
-    member_health.set_spouse_write(anna, False)
-    with pytest.raises(member_health.AccessDenied):
-        member_health.document_file(jaylin, "Anna", d["id"])
+    assert member_health.document_file(jaylin, "Anna", d["id"])[1] == "application/pdf"  # shared with the family
 
 
 def test_member_mcp_tools_are_declared_and_work_by_name_with_a_past_time(anna, jaylin):
     names = {t["name"] for t in TOOL_SCHEMAS}
     new = {"get_member_timeline", "log_member_health", "edit_member_health_record", "hide_member_health_record",
-           "get_member_blood_type", "set_member_blood_type", "set_health_sharing"}
+           "get_member_blood_type", "set_member_blood_type"}
     assert new <= names and new <= set(MODULE.owned_agent_tools)
     assert {"get_member_timeline", "get_member_blood_type"} <= set(READ_TOOLS) & set(MODULE.read_only_agent_tools)
     assert not {"log_member_health", "set_member_blood_type"} & set(MODULE.read_only_agent_tools)
@@ -449,7 +387,7 @@ def test_member_mcp_tools_are_declared_and_work_by_name_with_a_past_time(anna, j
 
 def test_routes_are_guarded_and_map_errors(anna, jaylin, guest):
     paths = {r.path for r in router.router.routes}
-    assert {"/member", "/member/share", "/member/{member}/timeline", "/member/{member}/health/{kind}",
+    assert {"/member", "/member/{member}/timeline", "/member/{member}/health/{kind}",
             "/member/{member}/records/{record_id}", "/member/{member}/documents"} <= paths
     out = router.member_health_add("me", "vitals", {"sys": 120, "dia": 80}, anna)
     assert out["sys"] == 120
@@ -465,7 +403,6 @@ def test_routes_are_guarded_and_map_errors(anna, jaylin, guest):
     with pytest.raises(HTTPException) as e:
         router.member_record_edit("me", out["id"], {"where": "gym"}, anna)
     assert e.value.status_code == 422
-    assert router.member_share(router.ShareBody(share_with_spouse=True), anna)["share_with_spouse"] is True
     assert router.member_timeline("Anna", None, False, 500, None, jaylin)["total"] == 1
     assert router.member_list(jaylin)["members"][2]["member"] == "Anna"
     with pytest.raises(HTTPException) as e:
@@ -486,6 +423,5 @@ def test_adult_lab_note_edit_keeps_a_hand_set_flag(anna):
 def test_hidden_rows_stay_owner_only(anna, jaylin):
     rec = member_health.log_condition(anna, None, "Migraine", now=NOW)
     member_health.set_hidden(anna, rec["id"], None)
-    member_health.set_share(anna, True)
     assert member_health.timeline(jaylin, "Anna", include_hidden=True)["total"] == 0
     assert member_health.timeline(anna, None, include_hidden=True)["total"] == 1

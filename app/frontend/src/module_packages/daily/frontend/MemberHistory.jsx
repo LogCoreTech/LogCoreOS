@@ -239,9 +239,6 @@ export default function MemberHistory({ member = 'me', name = 'My', helper = fal
   }, [member, kind, showHidden])
   useEffect(() => { load() }, [load])
   const done = () => { setSheet(null); load() }
-  const flipWrite = async () => { try { await daily.memberSpouseWrite(!data.spouse_write); load() } catch (e) { setErr(e.message) } }
-  const flipHelper = async () => { try { await daily.memberHelperHealth(!mine.helper_health); load() } catch (e) { setErr(e.message) } }
-  const flip = async () => { try { await daily.memberShare(!mine.share_with_spouse); load() } catch (e) { setErr(e.message) } }
   const setBlood = async v => { try { await daily.memberSetBlood(member, v); load() } catch (e) { setErr(e.message) } }
   if (sheet?.t === 'export') return <Export member={member} name={name} onClose={() => setSheet(null)} />
   if (!data) return <p className="mt-3 text-charcoal-500">{err || 'Loading…'}</p>
@@ -251,26 +248,7 @@ export default function MemberHistory({ member = 'me', name = 'My', helper = fal
         <Field label="Blood type (from your profile)">
           <Pick value={data.blood_type || ''} onChange={v => v && setBlood(v)} list={BLOOD_PICK} data-testid="pick-blood" />
         </Field>
-        {mine && data.is_owner && (
-          <label className="flex items-center gap-3 min-h-[44px] text-sm" data-testid="share-switch">
-            <input type="checkbox" className="h-6 w-6" checked={!!mine.share_with_spouse} onChange={flip} />
-            <span><b>Share with spouse</b><br /><span className="text-charcoal-500">{mine.share_with_spouse ? 'Your spouse can read this history.' : 'Private: only you can see this history.'}</span></span>
-          </label>
-        )}
-        {mine && data.is_owner && (
-          <label className="flex items-center gap-3 min-h-[44px] text-sm" data-testid="helper-switch">
-            <input type="checkbox" className="h-6 w-6" checked={!!mine.helper_health} onChange={flipHelper} />
-            <span><b>Let a helper see and add to my health</b><br /><span className="text-charcoal-500">{mine.helper_health ? 'ON: a helper a parent picked for my health can read this page and add records.' : 'OFF: a helper can\'t see my health, even if a parent picked me.'}</span></span>
-          </label>
-        )}
-        {data.is_owner ? (
-          <label className="flex items-center gap-3 min-h-[44px] text-sm" data-testid="write-switch">
-            <input type="checkbox" className="h-6 w-6" checked={!!data.spouse_write} onChange={flipWrite} />
-            <span><b>Let my spouse (and Altair on his key) add and fix my health history</b><br /><span className="text-charcoal-500">{data.spouse_write ? 'ON: they can read this page and add, fix or hide health records. Your journal and notes stay private.' : 'OFF: only you can read or change this history.'}</span></span>
-          </label>
-        ) : (
-          <p className="text-sm text-charcoal-500" data-testid="write-state">{name} lets you read and add to this history: {data.spouse_write ? 'yes' : 'no'}. Her journal and notes are never included.</p>
-        )}
+        <p className="text-sm text-charcoal-500" data-testid="share-note">{data.is_owner ? 'Shared with the family: your spouse (and Altair on his key) can read, add and fix this health history, and a parent can pick a helper for it. Your journal and notes stay private.' : `${name}'s health history is shared with the family. Her journal and notes are never included.`}</p>
       </div>}
       <Medicines member={member} onChange={load} helper={helper} />
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter">

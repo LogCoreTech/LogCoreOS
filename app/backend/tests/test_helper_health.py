@@ -1,4 +1,4 @@
-"""Helper (Guest) Health section: member picker enforced on every health route, grown-up consent, Added-by."""
+"""Helper (Guest) Health section: member picker enforced on every health route, no asking (a parent's tick works at once), Elora once, Added-by."""
 
 import pytest
 
@@ -55,37 +55,39 @@ def test_only_picked_members(app_client, parent, dad):
     assert [x["member"] for x in c.get(f"{D}/member").json()["members"]] == ["baby"]
     # no edit, hide or sleep even for a picked person; baby_care routes stay closed
     for m, p in [("PATCH", f"{D}/baby/health/records/x"), ("POST", f"{D}/baby/health/records/x/hide"),
-                 ("GET", f"{D}/sleep/baby"), ("POST", f"{D}/baby/entries"), ("GET", f"{D}/baby/profile"),
-                 ("PUT", f"{D}/member/helper-health"), ("PUT", f"{D}/member/share")]:
+                 ("GET", f"{D}/sleep/baby"), ("POST", f"{D}/baby/entries"), ("GET", f"{D}/baby/profile")]:
         assert c.request(m, p, json={"allow": True}).status_code == 403, (m, p)
 
 
-def test_grownup_waits_for_own_switch(app_client, parent, dad):
-    from module_packages.daily.backend import member_health
-
+def test_parent_grant_works_at_once_no_consent_step(app_client, parent, dad):
+    """Owner 2026-12-29: family-only. A parent ticks Dad for the helper and it works immediately; Dad is never asked."""
     user, c = _helper_client(app_client, parent, ["health"])
-    helper_sections.set_health_members(user["id"], ["baby", "Dad"])  # picked, but Dad hasn't allowed it
-    for (m, p), code in _codes(c, member_routes("Dad")).items():
-        assert code == 403, (m, p)
-    assert [x["member"] for x in c.get(f"{D}/member").json()["members"]] == ["baby"]
-    pick = {m["id"]: m for m in helper_sections.pickable_members()}
-    assert pick["Dad"]["consent"] is False and pick["baby"]["consent"] is True
-    # the helper can't flip it, and the other parent can't flip it for him
-    assert c.put(f"{D}/member/helper-health", json={"allow": True}).status_code == 403
-    with pytest.raises(member_health.AccessDenied):
-        member_health.set_helper_health(auth_service.get_user_by_name("Gran"), True)
-    # Dad switches it on for himself: now it works, stamped with her name
-    member_health.set_helper_health(dad, True)
+    # no grant yet: closed
+    assert c.get(f"{D}/member/Dad/timeline").status_code == 403
+    assert c.post(f"{D}/member/Dad/health/vitals", json={"sys": 120, "dia": 80}).status_code == 403
+    helper_sections.set_health_members(user["id"], ["baby", "Dad"])  # the one grant; Dad does nothing
+    assert [x["member"] for x in c.get(f"{D}/member").json()["members"]] == ["baby", "Dad"]
     r = c.post(f"{D}/member/Dad/health/vitals", json={"sys": 120, "dia": 80})
     assert r.status_code == 200, r.text
-    assert c.get(f"{D}/member/Dad/timeline").status_code == 200
     rows = c.get(f"{D}/member/Dad/timeline").json()["rows"]
     assert any(x.get("added_by") == "Added by Gran" for x in rows)
-    # Mom never allowed it and was never picked: still closed
+    # Mom was never picked: still closed
     assert c.get(f"{D}/member/Mom/timeline").status_code == 403
-    # Dad switches it off again: closed again
-    member_health.set_helper_health(dad, False)
-    assert c.get(f"{D}/member/Dad/timeline").status_code == 403
+    # nothing in the picker waits on anyone, and the old switch routes are gone
+    assert all("consent" not in m for m in helper_sections.pickable_members())
+    assert c.put(f"{D}/member/helper-health", json={"allow": True}).status_code in (403, 404, 405)
+
+
+def test_elora_shows_once_even_with_her_own_account(app_client, parent, dad):
+    """Elora has a no-login member account AND the 'baby' entry: the picker must list her one time."""
+    auth_service.create_member_no_login("Elora")
+    names = [m["name"] for m in helper_sections.pickable_members()]
+    assert names.count("Elora") == 1 and [m["id"] for m in helper_sections.pickable_members()].count("baby") == 1
+    user, _ = _helper_client(app_client, parent, ["health"])
+    # ticking by the account name or by 'baby' ends up as one entry
+    assert helper_sections.set_health_members(user["id"], ["baby", "baby"])["health_members"] == ["baby"]
+    with pytest.raises(ValueError):
+        helper_sections.set_health_members(user["id"], ["Elora"])
 
 
 def test_parent_screen_picker_api(app_client, parent, dad):
@@ -101,8 +103,6 @@ def test_parent_screen_picker_api(app_client, parent, dad):
     assert p.put(f"/api/v1/auth/admin/helpers/{user['id']}/health-members", json={"members": ["Nobody"]}).status_code == 400
     h = [x for x in p.get("/api/v1/auth/admin/helpers").json()["helpers"] if x["id"] == user["id"]][0]
     assert h["health_members"] == ["baby", "Dad"]
-    # a parent's own switch route works for a parent
-    assert p.put(f"{D}/member/helper-health", json={"allow": True}).status_code == 200
 
 
 def test_guest_cannot_ask_for_hidden_records(app_client, parent, monkeypatch):

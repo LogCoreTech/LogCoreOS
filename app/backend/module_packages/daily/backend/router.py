@@ -506,36 +506,9 @@ def _run_member(fn, *args, **kwargs):
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-class ShareBody(BaseModel):
-    share_with_spouse: bool
-
-
 @router.get("/member")
 def member_list(user: dict = Depends(_not_guest)):
     return {"members": member_health.members_for(user), "adult_kinds": list(member_health.ADULT_TYPES)}
-
-
-@router.put("/member/share")
-def member_share(body: ShareBody, user: dict = Depends(_not_guest)):
-    return _run_member(member_health.set_share, user, body.share_with_spouse)
-
-
-class SpouseWriteBody(BaseModel):
-    allow: bool
-
-
-class HelperHealthBody(BaseModel):
-    allow: bool
-
-
-@router.put("/member/helper-health")
-def member_helper_health(body: HelperHealthBody, user: dict = Depends(_not_guest)):
-    return _run_member(member_health.set_helper_health, user, body.allow)
-
-
-@router.put("/member/spouse-write")
-def member_spouse_write(body: SpouseWriteBody, user: dict = Depends(_not_guest)):
-    return _run_member(member_health.set_spouse_write, user, body.allow)
 
 
 @router.get("/member/{member}/medicines")

@@ -119,11 +119,9 @@ def test_adult_sleep_private_until_shared(anna, jaylin):
     sleep_log.toggle(anna, anna["name"], now=z(27, 5))
     v = sleep_log.view(anna, "Anna", 5, now=NOW)
     assert v["days"][-1]["night"] == 420 or any(d["night"] == 420 for d in v["days"])
-    with pytest.raises(member_health.AccessDenied):
-        sleep_log.view(jaylin, "Anna", 5, now=NOW)
+    assert sleep_log.view(jaylin, "Anna", 5, now=NOW)["subject"] == "Anna"  # shared by default
     with pytest.raises(member_health.AccessDenied):
         sleep_log.create_device(jaylin, "Anna", "x", "night")  # nobody sets up another's device
-    member_health.set_share(anna, True)
     assert sleep_log.view(jaylin, "Anna", 5, now=NOW)["subject"] == "Anna"
     with pytest.raises(member_health.AccessDenied):
         sleep_log.toggle(jaylin, "Anna")  # reading is shared, writing never
@@ -156,8 +154,6 @@ def test_mcp_get_sleep_respects_privacy(anna, jaylin):
 
     sleep_log.add_manual(anna, "Anna", z(26, 23).isoformat(), z(27, 6).isoformat(), now=NOW)
     assert "days" in execute("get_sleep", {"member": "baby"}, jaylin)
-    assert execute("get_sleep", {"member": "Anna"}, jaylin).get("error")
-    member_health.set_share(anna, True)
     assert "days" in execute("get_sleep", {"member": "Anna"}, jaylin)
 
 

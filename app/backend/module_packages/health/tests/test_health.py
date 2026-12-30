@@ -206,8 +206,5 @@ def test_admin_reads_another_members_numbers_only_when_shared(anna, ben):
     store.ingest("Ben", [{"type": "sleep", "value": 0, "unit": "min", "stage": "asleep", "start": "2026-12-25T01:00:00-06:00",
                           "end": "2026-12-25T07:00:00-06:00", "source": "Apple Watch"}])
     c = _app(anna)
-    assert c.get("/api/v1/health/summary?member=Ben").status_code == 403
-    assert "error" in agent_tools.execute("get_health_summary", {"member": "Ben"}, anna)
-    member_health.set_share(ben, True)
     assert c.get("/api/v1/health/summary?member=Ben").status_code == 200
     assert "error" not in agent_tools.execute("get_health_summary", {"member": "Ben"}, anna)

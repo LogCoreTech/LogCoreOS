@@ -4,10 +4,9 @@ Where it lives, per member:
 - the BABY keeps her records exactly where they always were (`baby_health_v1` in the family store). Nothing is
   moved or rewritten, so every old record reads as before. Both parents can read and write it.
 - a GROWN-UP's records are one list in that person's OWN store (`member_health_v1`, owner = their account name).
-  Private to that person by default (`DEFAULT_SHARE_WITH_SPOUSE`); a per-person switch lets the other parent(s)
-  READ it. The owner writes it; the OTHER parent may ADD entries (never edit or hide), each stamped
-  "Added by <name>" (+ " (via Altair)" when an agent key did it). Adding grants no read access: a parent still
-  cannot read the other parent's private records through the screen, the API or the MCP tools.
+  Shared by default (owner 2026-12-29, family-only app): the other parent can READ, add, fix and hide it, each change
+  stamped "Added by <name>" (+ " (via Altair)" when an agent key did it). No switch, nobody is asked. A helper (Guest)
+  gets only the people a parent ticked for them. Journal and notes are never reachable here.
 
 Same rules as the baby's store: nothing is deleted ("hide" is reversible), each record says who logged it, no
 Social Security numbers, plain facts only (no diagnosis text, no advice). Fixed choices are pickers and the server
@@ -30,15 +29,9 @@ from services.store.scoped import FAMILY_STORE
 KEY = "member_health_v1"
 SETTINGS_KEY = "member_health_settings_v1"
 BABY = "baby"
-# The ONE default for privacy. False = each grown-up's record is private to them until they flip their own
-# switch. Change this one line if the owner decides "both see both".
-DEFAULT_SHARE_WITH_SPOUSE = False
-# Owner 2026-12-27: this is a family-only app, so by default the other grown-up (and Altair on his key) may READ and
-# ADD / FIX / HIDE a grown-up's HEALTH records. The record owner can turn it off any time. Journal, notes and
-# everything outside health are never reachable through this switch.
-DEFAULT_SPOUSE_WRITE = True
-# A helper (Guest) only gets a grown-up's health once that grown-up switches this on for themselves.
-DEFAULT_HELPER_HEALTH = False
+# Owner 2026-12-29: family-only app. Parents share each other's HEALTH records (read, add, fix, hide) with no switch and
+# no asking; a helper gets whatever a parent ticked for them. Journal, notes and everything outside health stay private.
+# Old stored per-person switches are kept as data and ignored (see `settings`).
 
 ADULT_TYPES = ("vitals", "lab", "condition", "surgery", "medicine", "dose", "allergy", "vaccine", "appointment",
                "family_history", "postpartum", "document")
@@ -109,37 +102,9 @@ def resolve(viewer: dict, member: str | None) -> str:
 
 
 def settings(owner: str) -> dict:
-    s = user_kv.get(owner, SETTINGS_KEY, {}) or {}
-    return {"share_with_spouse": bool(s.get("share_with_spouse", DEFAULT_SHARE_WITH_SPOUSE)),
-            "spouse_write": bool(s.get("spouse_write", DEFAULT_SPOUSE_WRITE)),
-            "helper_health": bool(s.get("helper_health", DEFAULT_HELPER_HEALTH))}
-
-
-def set_share(viewer: dict, share: bool, member: str | None = None) -> dict:
-    """Only the owning grown-up flips their own switch (nobody can flip it for them)."""
-    owner = resolve(viewer, member)
-    if owner != viewer["name"]:
-        raise AccessDenied("Only the person themselves can change who sees their health record.")
-    if family_scope.is_guest(viewer):
-        raise AccessDenied("Guests have no health record here.")
-    user_kv.set(owner, SETTINGS_KEY, {**settings(owner), "share_with_spouse": bool(share)})
-    return settings(owner)
-
-
-def set_spouse_write(viewer: dict, allow: bool) -> dict:
-    """'Let my spouse (and Altair on his key) add and fix my health history'. Only the owner flips it, on their own page."""
-    if family_scope.is_guest(viewer):
-        raise AccessDenied("Guests have no health record here.")
-    user_kv.set(viewer["name"], SETTINGS_KEY, {**settings(viewer["name"]), "spouse_write": bool(allow)})
-    return settings(viewer["name"])
-
-
-def set_helper_health(viewer: dict, allow: bool) -> dict:
-    """'Let a helper I'm picked for see and add to my health history'. Only the grown-up themselves flips it."""
-    if family_scope.is_guest(viewer):
-        raise AccessDenied("Guests have no health record here.")
-    user_kv.set(viewer["name"], SETTINGS_KEY, {**settings(viewer["name"]), "helper_health": bool(allow)})
-    return settings(viewer["name"])
+    """Family-only (owner, 2026-12-29): parents share health records with each other and nobody is asked. Old stored
+    switches (member_health_settings_v1) are kept as data but ignored."""
+    return {"share_with_spouse": True, "spouse_write": True, "helper_health": True}
 
 
 def _helper_ok(viewer: dict, owner: str) -> bool:
