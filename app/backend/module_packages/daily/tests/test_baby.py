@@ -4,6 +4,7 @@ one-time note import, family sharing and the MCP tools."""
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
 
@@ -729,3 +730,61 @@ def test_timer_stop_drops_a_short_last_segment_only_when_one_came_before(users):
     baby.feed_timer_start(anna, "L", now=NOW + timedelta(minutes=30), timer_id="tm0093")
     e2 = baby.feed_timer_stop(anna, outcome="little", timer_id="tm0093", now=NOW + timedelta(minutes=30, seconds=10))["entry"]
     assert e2["sides"] == {"L": 1.0}
+
+
+def _fresh_feed(anna, local_hour, local_min=0, side="L", **kw):
+    """Log one feed at a Chicago clock time on 2026-12-25 and return the summary 1 minute later."""
+    at = datetime(2026, 12, 25, local_hour, local_min, tzinfo=ZoneInfo("America/Chicago"))
+    baby.add_entry(anna, "feed", at=at.astimezone(timezone.utc).isoformat(), side=side, now=at.astimezone(timezone.utc) + timedelta(minutes=1), **kw)
+    return baby.summary("Anna", at.astimezone(timezone.utc) + timedelta(minutes=1))["next_feed"]
+
+
+def test_day_feed_uses_day_interval_3h(users):
+    anna, _ = users
+    nf = _fresh_feed(anna, 12)
+    assert nf["interval_minutes"] == 180 and nf["local_time"] == "3:00 PM"
+
+
+def test_night_feed_uses_night_interval_4h_and_930pm_is_night(users):
+    anna, _ = users
+    from module_packages.daily.backend import baby_profile
+    nf = _fresh_feed(anna, 23)
+    assert nf["interval_minutes"] == 240 and nf["local_time"] == "3:00 AM"
+    # 9:30 PM is day under the default 10 PM window, night once the window starts at 9 PM
+    baby_profile.update(anna, {"night_start": "21:00"})
+    at = datetime(2026, 12, 26, 21, 30, tzinfo=ZoneInfo("America/Chicago"))
+    baby.add_entry(anna, "feed", at=at.astimezone(timezone.utc).isoformat(), side="L", now=at.astimezone(timezone.utc))
+    nf = baby.summary("Anna", at.astimezone(timezone.utc))["next_feed"]
+    assert nf["interval_minutes"] == 240 and nf["local_time"] == "1:30 AM"
+
+
+def test_bottle_counts_as_last_feed_for_night(users):
+    anna, _ = users
+    nf = _fresh_feed(anna, 23, side="bottle", oz=3)
+    assert nf["interval_minutes"] == 240
+
+
+def test_night_interval_change_takes_effect_at_once(users):
+    from module_packages.daily.backend import baby_profile
+    anna, _ = users
+    nf = _fresh_feed(anna, 23)
+    assert nf["interval_minutes"] == 240
+    baby_profile.update(anna, {"night_interval_h": 5})
+    at = datetime(2026, 12, 25, 23, 1, tzinfo=ZoneInfo("America/Chicago"))
+    nf = baby.summary("Anna", at.astimezone(timezone.utc))["next_feed"]
+    assert nf["interval_minutes"] == 300 and nf["local_time"] == "4:00 AM"
+    for bad in (1.5, 6.5, 4.2):
+        with pytest.raises(ValueError):
+            baby_profile.update(anna, {"night_interval_h": bad})
+    baby_profile.update(anna, {"night_interval_h": 5.5, "night_start": "21:00", "night_end": "06:30"})
+
+
+def test_night_result_in_day_window_is_capped_and_overdue_is_shown(users):
+    from module_packages.daily.backend import baby_profile
+    anna, _ = users
+    baby_profile.update(anna, {"night_interval_h": 5})
+    nf = _fresh_feed(anna, 4)  # 4 AM + 5 h = 9 AM, day began at 7: capped at max(7:00, 4 AM + 3 h) = 7:00 AM
+    assert nf["local_time"] == "7:00 AM" and nf["interval_minutes"] == 180
+    now = datetime(2026, 12, 25, 8, 0, tzinfo=ZoneInfo("America/Chicago")).astimezone(timezone.utc)
+    nf = baby.summary("Anna", now)["next_feed"]
+    assert nf["overdue"] and nf["overdue_minutes"] == 60

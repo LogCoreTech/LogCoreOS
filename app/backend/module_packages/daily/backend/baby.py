@@ -31,7 +31,10 @@ PUMP_SIDES = ("L", "R", "both")
 SIDES = ("L", "R", "bottle")
 DIAPERS = ("wet", "dirty", "both")
 GAP_FEEDS = 8  # the last N feeds feed the "average gap" shown beside the next feed (info only)
-DEFAULT_FEED_INTERVAL_H = 3.0  # next feed = last feed + this (baby profile `feed_interval_hours`)
+DEFAULT_DAY_INTERVAL_H = 3.0  # baby profile `day_interval_h` (2-6, 0.5 steps)
+DEFAULT_NIGHT_INTERVAL_H = 4.0  # baby profile `night_interval_h` (2-6, 0.5 steps)
+DEFAULT_NIGHT_START = "22:00"  # baby profile `night_start` / `night_end` (HH:MM, family local time)
+DEFAULT_NIGHT_END = "07:00"
 BREAST_OUTCOMES = ("well", "little", "none")  # fed well / fed a little / didn't latch
 BOTTLE_OUTCOMES = ("finished", "left_some", "refused")
 LONG_FEED_MINUTES = 60  # the card asks "Still feeding?" after this
@@ -47,15 +50,62 @@ def is_feed(e: dict) -> bool:
     return e.get("kind") == "feed" and not e.get("attempt")
 
 
-def feed_interval_hours() -> float:
-    """Hours between feeds, set on the baby profile (default 3). The next-feed time uses this, never an average."""
+def _hours(v: Any, default: float) -> float:
+    try:
+        h = float(v)
+    except (TypeError, ValueError):
+        return default
+    return h if 2 <= h <= 6 else default
+
+
+def _hhmm(v: Any, default: str) -> time:
+    try:
+        hh, mm = str(v).split(":")
+        return time(int(hh), int(mm))
+    except (TypeError, ValueError):
+        hh, mm = default.split(":")
+        return time(int(hh), int(mm))
+
+
+def feed_settings() -> dict:
+    """Feed-interval settings (baby profile, read fresh each time so a change takes effect at once)."""
     from module_packages.daily.backend import baby_profile  # late: baby_profile -> baby_medical -> baby
 
-    try:
-        h = float(baby_profile.get().get("feed_interval_hours") or DEFAULT_FEED_INTERVAL_H)
-    except (TypeError, ValueError):
-        return DEFAULT_FEED_INTERVAL_H
-    return h if 0.5 <= h <= 12 else DEFAULT_FEED_INTERVAL_H
+    p = baby_profile.get()
+    day = _hours(p.get("day_interval_h", p.get("feed_interval_hours")), DEFAULT_DAY_INTERVAL_H)  # old key = the day value
+    return {
+        "day_interval_h": day,
+        "night_interval_h": _hours(p.get("night_interval_h"), DEFAULT_NIGHT_INTERVAL_H),
+        "night_start": _hhmm(p.get("night_start"), DEFAULT_NIGHT_START).strftime("%H:%M"),
+        "night_end": _hhmm(p.get("night_end"), DEFAULT_NIGHT_END).strftime("%H:%M"),
+    }
+
+
+def _is_night(local: datetime, cfg: dict) -> bool:
+    start, end, tt = _hhmm(cfg["night_start"], DEFAULT_NIGHT_START), _hhmm(cfg["night_end"], DEFAULT_NIGHT_END), local.time()
+    if start == end:
+        return False
+    return start <= tt or tt < end if start > end else start <= tt < end
+
+
+def next_feed_at(last: datetime, tz: ZoneInfo, cfg: dict) -> tuple[datetime, int]:
+    """Last feed (any type) + the interval for the time of day of that feed. A night result that lands in
+    the day window is capped at the later of day start and last feed + the day interval. Returns (time, minutes)."""
+    ll = last.astimezone(tz)
+    if not _is_night(ll, cfg):
+        m = round(cfg["day_interval_h"] * 60)
+        return last + timedelta(minutes=m), m
+    m = round(cfg["night_interval_h"] * 60)
+    nxt = last + timedelta(minutes=m)
+    if not _is_night(nxt.astimezone(tz), cfg):
+        end = _hhmm(cfg["night_end"], DEFAULT_NIGHT_END)
+        day_start = datetime.combine(ll.date(), end, tzinfo=tz)
+        if day_start < ll:
+            day_start += timedelta(days=1)
+        cap = max(day_start.astimezone(timezone.utc), last + timedelta(minutes=round(cfg["day_interval_h"] * 60)))
+        if cap < nxt:
+            nxt = cap
+    return nxt, round((nxt - last).total_seconds() / 60)
 
 
 def counted_feeds(rows: list[dict]) -> list[dict]:
@@ -721,15 +771,15 @@ def summary(user: str, now: datetime | None = None) -> dict:
         ]
         if gaps:
             avg_gap = sum(gaps) / len(gaps)  # info only: never the next-feed time
-        interval = feed_interval_hours() * 60
-        nxt = at(f) + timedelta(minutes=interval)
+        nxt, interval = next_feed_at(at(f), tz, feed_settings())
         next_feed = {
             "at": _iso(nxt),
             "local_time": nxt.astimezone(tz).strftime("%I:%M %p").lstrip("0"),
-            "interval_minutes": round(interval),
+            "interval_minutes": interval,
             "avg_gap_minutes": round(avg_gap) if avg_gap is not None else None,
             "overdue": nxt < t,
             "in_minutes": round((nxt - t).total_seconds() / 60),
+            "overdue_minutes": max(0, round((t - nxt).total_seconds() / 60)),
         }
 
     last_attempt = None
@@ -830,6 +880,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "pumped_oz_today": round(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start), 1),
         "unit": family_unit(),
         "feed_side_mode": mode,
+        "feed_settings": feed_settings(),
         "next_side": mode if mode != "both" else (last_feed or {}).get("next_side"),
         "pumped_today_text": _total_text(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start)),
         "tummy_today_minutes": round(sum(e.get("minutes") or 0 for e in tummies if at(e) >= day_start)),
