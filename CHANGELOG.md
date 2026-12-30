@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.25 (2026-12-30, next feed)
+
+- Next feed = last feed + a set gap (day 3 h, night 4.5 h, per-baby settings, editable night window); average gap shown as info only; overdue shown.
+
 ## 0.13.24 (2026-12-29, AI through Altair)
 
 ### Added

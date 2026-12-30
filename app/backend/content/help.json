@@ -215,6 +215,14 @@
   },
   "whats_new": [
     {
+      "version": "0.13.25",
+      "date": "2026-12-30",
+      "highlights": [
+        "Next feed is now the last feed plus a set gap: 3 hours by day, 4.5 hours at night. Change it per baby in the Feed settings.",
+        "Overdue feeds show how late they are."
+      ]
+    },
+    {
       "version": "0.13.24",
       "date": "2026-12-30",
       "highlights": [
