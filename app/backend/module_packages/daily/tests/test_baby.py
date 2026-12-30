@@ -87,7 +87,7 @@ def test_next_feed_is_last_feed_plus_interval_not_an_average(users):
     for mins_ago, side in ((900, "L"), (600, "L"), (300, "L"), (150, "L")):
         baby.add_entry(anna, "feed", at=ago(mins_ago), side=side, now=NOW)
     s = baby.summary("Anna", NOW)
-    assert s["next_feed"]["avg_gap_minutes"] == 300  # the average is shown, but...
+    assert s["next_feed"]["avg_gap_minutes"] == 250  # the average is shown, but...
     assert s["next_feed"]["interval_minutes"] == 180 and s["next_feed"]["in_minutes"] == 30
     # a bottle is the last feed
     baby.add_entry(anna, "feed", at=ago(60), side="bottle", oz=2, now=NOW)
