@@ -19,7 +19,7 @@ TEXT = (
     "blood_type", "notes",
 )
 NUMBERS = ("birth_weight_oz", "length_in", "head_circumference_in", "apgar_1", "apgar_5")
-FIELDS = TEXT + NUMBERS + ("contact_id", "member_id", "member_name", "feed_unit", "feed_timer_limit", "feed_side_mode")
+FIELDS = TEXT + NUMBERS + ("contact_id", "member_id", "member_name", "feed_unit", "feed_timer_limit", "feed_side_mode", "feed_interval_hours", "day_interval_h", "night_interval_h", "night_start", "night_end")
 LB = 0.45359237 / 16  # kg per oz
 
 
@@ -59,6 +59,20 @@ def _clean(changes: dict) -> dict:
         if not m:
             raise ValueError("feed_side_mode must be both, L or R")
         out["feed_side_mode"] = m
+    for k in ("day_interval_h", "night_interval_h", "feed_interval_hours"):
+        if changes.get(k) is not None and changes.get(k) != "":
+            h = float(changes[k])
+            if not 2 <= h <= 6 or (h * 2) != int(h * 2):
+                raise ValueError(f"{k} is 2 to 6 hours in half-hour steps")
+            out["day_interval_h" if k == "feed_interval_hours" else k] = h
+    for k in ("night_start", "night_end"):
+        if changes.get(k) is not None and changes.get(k) != "":
+            try:
+                hh, mm = str(changes[k]).split(":")
+                out[k] = f"{int(hh):02d}:{int(mm):02d}"
+                assert 0 <= int(hh) < 24 and 0 <= int(mm) < 60
+            except (ValueError, AssertionError):
+                raise ValueError(f"{k} must be a time like 22:00") from None
     if changes.get("feed_timer_limit") is not None:
         n = int(float(changes["feed_timer_limit"]))
         if not 5 <= n <= 240:

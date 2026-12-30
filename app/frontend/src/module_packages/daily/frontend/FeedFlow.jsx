@@ -168,6 +168,9 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
     try { setError(''); await fn() } catch (e) { setError(e.message || 'Could not save'); await load() } finally { setBusy(false) }
   }
   const setSideMode = m => run(async () => { await daily.babySaveProfile({ feed_side_mode: m }); await load() })
+  const fs = s.feed_settings || { day_interval_h: 3, night_interval_h: 4, night_start: '22:00', night_end: '07:00' }
+  const setFeedSetting = patch => run(async () => { await daily.babySaveProfile(patch); await load() })
+  const HOURS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6]
   const setUnit = u => run(async () => { await daily.babySaveProfile({ feed_unit: u }); set({ amount: 0, left: 0 }); setQBase(u === 'ml' ? 60 : 2); await load() })
   useEffect(() => { if (s.now) setSkew(Date.parse(s.now) - Date.now()) }, [s.now])
 
@@ -258,6 +261,27 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
           <button key={m} type="button" disabled={busy} data-testid={`side-mode-${m}`} aria-pressed={sideMode === m} onClick={() => sideMode !== m && setSideMode(m)}
             className={`min-h-[48px] px-2 rounded-lg ${sideMode === m ? 'font-bold text-orange-500 underline' : ''}`}>{label}</button>
         ))}
+      </div>
+      )}
+      {!helper && (
+      <div data-testid="feed-interval-settings" className="mt-1 text-sm text-charcoal-500 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-3">
+          <label className="inline-flex items-center gap-1">Day: every
+            <select data-testid="day-interval" disabled={busy} value={fs.day_interval_h} onChange={e => setFeedSetting({ day_interval_h: Number(e.target.value) })} className="min-h-[48px] rounded-lg bg-transparent border border-charcoal-300 px-1">
+              {HOURS.map(h => <option key={h} value={h}>{h} h</option>)}
+            </select></label>
+          <label className="inline-flex items-center gap-1">Night: every
+            <select data-testid="night-interval" disabled={busy} value={fs.night_interval_h} onChange={e => setFeedSetting({ night_interval_h: Number(e.target.value) })} className="min-h-[48px] rounded-lg bg-transparent border border-charcoal-300 px-1">
+              {HOURS.map(h => <option key={h} value={h}>{h} h</option>)}
+            </select></label>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-x-3">
+          <label className="inline-flex items-center gap-1">Night from
+            <input type="time" data-testid="night-start" disabled={busy} value={fs.night_start} onChange={e => e.target.value && setFeedSetting({ night_start: e.target.value })} className="min-h-[48px] rounded-lg bg-transparent border border-charcoal-300 px-1" /></label>
+          <label className="inline-flex items-center gap-1">to
+            <input type="time" data-testid="night-end" disabled={busy} value={fs.night_end} onChange={e => e.target.value && setFeedSetting({ night_end: e.target.value })} className="min-h-[48px] rounded-lg bg-transparent border border-charcoal-300 px-1" /></label>
+        </div>
+        <p className="text-xs">Pediatrician guidance for newborns is about 4 hours at night; going longer (Elora: 4.5 h) is your call, so check with the pediatrician.</p>
       </div>
       )}
     </div>
