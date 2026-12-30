@@ -215,6 +215,14 @@
   },
   "whats_new": [
     {
+      "version": "0.13.24",
+      "date": "2026-12-30",
+      "highlights": [
+        "New AI choice in Admin AI settings: Use Altair (Claude plan), with an Altair address and key.",
+        "If Altair is off or slow, the AI you used before answers instead."
+      ]
+    },
+    {
       "version": "0.13.21",
       "date": "2026-12-29",
       "highlights": [
