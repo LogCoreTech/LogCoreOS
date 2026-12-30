@@ -281,7 +281,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
           <label className="inline-flex items-center gap-1">to
             <input type="time" data-testid="night-end" disabled={busy} value={fs.night_end} onChange={e => e.target.value && setFeedSetting({ night_end: e.target.value })} className="min-h-[48px] rounded-lg bg-transparent border border-charcoal-300 px-1" /></label>
         </div>
-        <p className="text-xs">Newborns: check with your pediatrician before going past 4 hours at night.</p>
+        <p className="text-xs">Pediatrician guidance for newborns is about 4 hours at night; going longer (Elora: 4.5 h) is your call, so check with the pediatrician.</p>
       </div>
       )}
     </div>

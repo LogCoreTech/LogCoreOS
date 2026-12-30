@@ -745,30 +745,30 @@ def test_day_feed_uses_day_interval_3h(users):
     assert nf["interval_minutes"] == 180 and nf["local_time"] == "3:00 PM"
 
 
-def test_night_feed_uses_night_interval_4h_and_930pm_is_night(users):
+def test_night_feed_uses_night_interval_4_5h_and_930pm_is_night(users):
     anna, _ = users
     from module_packages.daily.backend import baby_profile
     nf = _fresh_feed(anna, 23)
-    assert nf["interval_minutes"] == 240 and nf["local_time"] == "3:00 AM"
+    assert nf["interval_minutes"] == 270 and nf["local_time"] == "3:30 AM"
     # 9:30 PM is day under the default 10 PM window, night once the window starts at 9 PM
     baby_profile.update(anna, {"night_start": "21:00"})
     at = datetime(2026, 12, 26, 21, 30, tzinfo=ZoneInfo("America/Chicago"))
     baby.add_entry(anna, "feed", at=at.astimezone(timezone.utc).isoformat(), side="L", now=at.astimezone(timezone.utc))
     nf = baby.summary("Anna", at.astimezone(timezone.utc))["next_feed"]
-    assert nf["interval_minutes"] == 240 and nf["local_time"] == "1:30 AM"
+    assert nf["interval_minutes"] == 270 and nf["local_time"] == "2:00 AM"
 
 
 def test_bottle_counts_as_last_feed_for_night(users):
     anna, _ = users
     nf = _fresh_feed(anna, 23, side="bottle", oz=3)
-    assert nf["interval_minutes"] == 240
+    assert nf["interval_minutes"] == 270
 
 
 def test_night_interval_change_takes_effect_at_once(users):
     from module_packages.daily.backend import baby_profile
     anna, _ = users
     nf = _fresh_feed(anna, 23)
-    assert nf["interval_minutes"] == 240
+    assert nf["interval_minutes"] == 270
     baby_profile.update(anna, {"night_interval_h": 5})
     at = datetime(2026, 12, 25, 23, 1, tzinfo=ZoneInfo("America/Chicago"))
     nf = baby.summary("Anna", at.astimezone(timezone.utc))["next_feed"]
@@ -788,3 +788,13 @@ def test_night_result_in_day_window_is_capped_and_overdue_is_shown(users):
     now = datetime(2026, 12, 25, 8, 0, tzinfo=ZoneInfo("America/Chicago")).astimezone(timezone.utc)
     nf = baby.summary("Anna", now)["next_feed"]
     assert nf["overdue"] and nf["overdue_minutes"] == 60
+
+
+def test_defaults_3_day_4_night_and_elora_3_and_4_5(users):
+    from module_packages.daily.backend import baby_profile
+    anna, _ = users
+    assert baby.summary("Anna", datetime(2026, 12, 25, 12, tzinfo=timezone.utc))["feed_settings"]["night_interval_h"] == 4.5
+    baby_profile.update(anna, {"day_interval_h": 3, "night_interval_h": 4.5})  # explicit pick still works
+    assert _fresh_feed(anna, 12)["interval_minutes"] == 180
+    nf = _fresh_feed(anna, 23)
+    assert nf["interval_minutes"] == 270 and nf["local_time"] == "3:30 AM"
