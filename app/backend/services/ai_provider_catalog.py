@@ -16,7 +16,7 @@ docs_verified=True and fill in default_base_url once confirmed.
 from dataclasses import dataclass, field
 from typing import Literal
 
-ProviderKind = Literal["anthropic", "openai_compatible", "azure_openai", "custom"]
+ProviderKind = Literal["anthropic", "openai_compatible", "azure_openai", "custom", "altair"]
 
 
 @dataclass(frozen=True)
@@ -189,6 +189,11 @@ PROVIDERS: dict[str, ProviderSpec] = {
         needs_api_key=False,
         list_requires_key=False,
         docs_verified=False,
+    ),
+    "altair": ProviderSpec(
+        id="altair",
+        label="Use Altair (Claude plan)",
+        kind="altair",
     ),
     "custom": ProviderSpec(
         id="custom",

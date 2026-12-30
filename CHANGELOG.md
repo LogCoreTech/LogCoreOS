@@ -8,6 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.24 (2026-12-29, AI through Altair)
+
+### Added
+- "Use Altair (Claude plan)" AI provider: Altair URL + key in Admin AI settings; chat, suggestions and welcome-back go through Altair, and the previous provider answers if Altair is slow, down or refuses (which one answered is logged).
+
 ## 0.13.23 (2026-12-29, simpler family sharing + polish)
 
 ### Changed

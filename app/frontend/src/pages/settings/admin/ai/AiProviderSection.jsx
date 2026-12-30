@@ -79,7 +79,9 @@ export default function AiProviderSection() {
 
   const spec = providers.find(p => p.id === form.ai_provider)
   const isAzure = form.ai_provider === 'azure_openai'
-  const showBaseUrl = !isAzure && spec && !spec.default_base_url
+  const isAltair = form.ai_provider === 'altair'
+  const showBaseUrl = !isAzure && !isAltair && spec && !spec.default_base_url
+  const ordered = [...providers.filter(p => p.id === 'altair'), ...providers.filter(p => p.id !== 'altair')]
   const showApiKey = !spec || spec.needs_api_key !== false
 
   function selectProvider(providerId) {
@@ -133,7 +135,7 @@ export default function AiProviderSection() {
             onChange={e => selectProvider(e.target.value)}
             className="input"
           >
-            {providers.map(p => (
+            {ordered.map(p => (
               <option key={p.id} value={p.id}>{p.label}</option>
             ))}
           </select>
@@ -214,7 +216,26 @@ export default function AiProviderSection() {
           </div>
         )}
 
-        {!isAzure && (
+        {isAltair && (
+          <div>
+            <label className="block text-sm font-medium mb-1">Altair address</label>
+            <input
+              type="text"
+              value={form.ai_base_url}
+              onChange={e => setForm(f => ({ ...f, ai_base_url: e.target.value }))}
+              placeholder="http://192.168.1.10:8000"
+              className="input"
+              inputMode="url"
+              autoCapitalize="none"
+            />
+            <p className="text-xs text-charcoal-400 dark:text-charcoal-500 mt-0.5">
+              Chat, suggestions and the welcome-back summary go through Altair (your Claude plan).
+              If Altair is off or slow, the provider you used before answers instead.
+            </p>
+          </div>
+        )}
+
+        {!isAzure && !isAltair && (
           <ModelPicker
             providerId={form.ai_provider}
             key={form.ai_provider /* remount on provider switch: a stale fetched list from
@@ -234,13 +255,14 @@ export default function AiProviderSection() {
               type="password"
               value={form.ai_api_key}
               onChange={e => setForm(f => ({ ...f, ai_api_key: e.target.value }))}
-              placeholder={keySet ? '••••••••  (leave blank to keep current)' : 'Paste your API key'}
+              placeholder={keySet ? '••••••••  (leave blank to keep current)' : isAltair ? 'Paste the Altair key' : 'Paste your API key'}
               className="input"
               autoComplete="new-password"
             />
           </div>
         )}
 
+        {!isAltair && (
         <label className="flex items-center gap-2 text-xs text-charcoal-500 dark:text-charcoal-400 mt-2">
           <input
             type="checkbox"
@@ -250,6 +272,7 @@ export default function AiProviderSection() {
           Allow pulling live model lists from providers (&quot;Load Models&quot;). Off by default — nothing
           fetches automatically, only on an explicit click, and never for Azure.
         </label>
+        )}
 
         {saveMsg && (
           <p className={`text-sm ${saveMsg.ok ? 'text-green-600 dark:text-green-400' : 'text-red-500'}`}>

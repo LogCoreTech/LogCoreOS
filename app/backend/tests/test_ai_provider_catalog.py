@@ -20,7 +20,7 @@ def test_every_verified_provider_needing_a_url_has_one():
     deliberate exception too — None there means "use the SDK's real native
     default," not "unverified." Every other docs_verified provider must have a
     real default_base_url, or the "verified" flag is a lie."""
-    exempt = {"anthropic", "azure_openai", "custom", "openai"}
+    exempt = {"anthropic", "azure_openai", "custom", "openai", "altair"}
     for spec in PROVIDERS.values():
         if spec.id in exempt:
             continue

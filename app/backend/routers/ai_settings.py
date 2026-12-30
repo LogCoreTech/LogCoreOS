@@ -68,6 +68,8 @@ def _settings_response(stored: dict) -> dict:
         "azure_deployment": stored.get("azure_deployment", ""),
         "azure_api_version": stored.get("azure_api_version", ""),
         "ai_allow_model_fetch": stored.get("ai_allow_model_fetch", False),
+        # Name only; the fallback's key is never sent back.
+        "ai_fallback_provider": stored.get("ai_fallback_provider", ""),
     }
 
 
@@ -79,6 +81,18 @@ def get_ai_settings(current_user: dict = Depends(require_admin)):
 @router.patch("/admin/ai-settings")
 def update_ai_settings(req: AiSettingsRequest, current_user: dict = Depends(require_admin)):
     stored = read_json(ai_settings_path(), default={})
+    prev_provider = stored.get("ai_provider", settings.ai_provider)
+    if req.ai_provider == "altair" and catalog.get_provider(prev_provider).kind != "altair":
+        # Keep what was working as the fallback if Altair is off or slow.
+        from services.ai_provider import FALLBACK_FIELDS, fallback_key
+
+        for f in FALLBACK_FIELDS:
+            val = stored.get(f, settings.ai_provider if f == "ai_provider" else "")
+            stored[fallback_key(f)] = val
+    # A key belongs to one provider: never carry an Anthropic key to the Altair
+    # URL (or an Altair key to Anthropic) just because the picker changed.
+    if (req.ai_provider == "altair") != (catalog.get_provider(prev_provider).kind == "altair"):
+        stored["ai_api_key"] = ""
     stored["ai_provider"] = req.ai_provider
     # Server is authoritative for every known provider's base_url — a client-
     # supplied value is only ever honored for "custom" or a not-yet-verified
@@ -213,6 +227,8 @@ def load_models(
         )
 
     spec = catalog.get_provider(req.ai_provider)
+    if spec.kind == "altair":
+        raise HTTPException(400, "Altair chooses its own model; there is no list to load.")
     key = _resolve_fetch_key(req, stored)
     base_url = catalog.resolve_base_url(req.ai_provider, req.ai_base_url)
     _reject_ssrf_base_url(req.ai_provider, spec, base_url)

@@ -71,6 +71,8 @@ def is_ai_configured() -> bool:
             and bool(cfg.get("azure_endpoint"))
             and bool(cfg.get("azure_deployment"))
         )
+    if kind == "altair":
+        return bool(cfg.get("ai_api_key")) and bool(cfg.get("ai_base_url"))
     # openai-compatible: key is optional when a local base_url is set (e.g. Ollama)
     return bool(cfg.get("ai_api_key")) or bool(cfg.get("ai_base_url"))
 
@@ -89,7 +91,7 @@ async def chat_completion(
 ) -> str:
     """Send a chat request and return the text response."""
     text, input_tokens, output_tokens = await asyncio.to_thread(
-        _dispatch, system, messages, max_tokens
+        _dispatch, system, messages, max_tokens, user_name
     )
     _record(user_name, input_tokens, output_tokens)
     return text
@@ -104,7 +106,7 @@ async def agent_completion(
     user_name: str,
 ) -> AgentResponse:
     """Send a tool-enabled request and return an AgentResponse."""
-    response = await asyncio.to_thread(_dispatch_agent, system, messages, tools, max_tokens)
+    response = await asyncio.to_thread(_dispatch_agent, system, messages, tools, max_tokens, user_name)
     _record(user_name, response.input_tokens, response.output_tokens)
     return response
 
@@ -134,10 +136,77 @@ def _dispatch_kind(provider: str) -> str:
     return catalog.PROVIDERS[provider].kind
 
 
-def _dispatch(system: str, messages: list[dict], max_tokens: int) -> tuple[str, int, int]:
+ALTAIR_TIMEOUT_SECONDS = 60.0
+
+FALLBACK_FIELDS = (
+    "ai_provider",
+    "ai_api_key",
+    "ai_base_url",
+    "ai_model",
+    "azure_endpoint",
+    "azure_deployment",
+    "azure_api_version",
+)
+
+
+def fallback_key(field_name: str) -> str:
+    """ai_provider -> ai_fallback_provider; azure_endpoint -> ai_fallback_azure_endpoint."""
+    return "ai_fallback_" + (field_name[3:] if field_name.startswith("ai_") else field_name)
+
+
+def _fallback_cfg(cfg: dict) -> dict | None:
+    """The provider settings that were in use before "altair" was chosen
+    (stored as ai_fallback_*), laid over the current config. None if unset."""
+    prov = cfg.get("ai_fallback_provider")
+    if not prov or prov not in catalog.PROVIDERS or catalog.PROVIDERS[prov].kind == "altair":
+        return None
+    out = dict(cfg)
+    for f in FALLBACK_FIELDS:
+        out[f] = cfg.get(fallback_key(f), "")
+    return out
+
+
+def _run_with_fallback(cfg: dict, label: str, primary, fallback):
+    """Run primary(cfg); if the Altair door fails (timeout, 5xx, refusal, dead
+    connection) answer with the saved fallback provider and log who answered.
+    Never logs keys or message text."""
+    try:
+        result = primary(cfg)
+        logger.info("ai answered by provider=altair (%s)", label)
+        return result
+    except Exception as exc:
+        fb = _fallback_cfg(cfg)
+        if fb is None:
+            logger.warning("altair failed (%s: %s) and no fallback provider is set", label, type(exc).__name__)
+            raise
+        logger.warning(
+            "altair failed (%s: %s); answering with fallback provider=%s",
+            label,
+            type(exc).__name__,
+            fb["ai_provider"],
+        )
+        result = fallback(fb)
+        logger.info("ai answered by provider=%s (fallback, %s)", fb["ai_provider"], label)
+        return result
+
+
+def _dispatch(
+    system: str, messages: list[dict], max_tokens: int, user_name: str = ""
+) -> tuple[str, int, int]:
     cfg = _get_config()
-    provider = cfg.get("ai_provider", "anthropic")
-    kind = _dispatch_kind(provider)
+    kind = _dispatch_kind(cfg.get("ai_provider", "anthropic"))
+    if kind == "altair":
+        return _run_with_fallback(
+            cfg,
+            "chat",
+            lambda c: _altair(system, messages, max_tokens, None, user_name, c),
+            lambda fb: _dispatch_plain(system, messages, max_tokens, fb),
+        )
+    return _dispatch_plain(system, messages, max_tokens, cfg)
+
+
+def _dispatch_plain(system: str, messages: list[dict], max_tokens: int, cfg: dict):
+    kind = _dispatch_kind(cfg.get("ai_provider", "anthropic"))
     if kind == "anthropic":
         return _anthropic(system, messages, max_tokens, cfg)
     if kind == "azure_openai":
@@ -150,15 +219,119 @@ def _dispatch_agent(
     messages: list[dict],
     tools: list[dict],
     max_tokens: int,
+    user_name: str = "",
 ) -> AgentResponse:
     cfg = _get_config()
-    provider = cfg.get("ai_provider", "anthropic")
-    kind = _dispatch_kind(provider)
+    kind = _dispatch_kind(cfg.get("ai_provider", "anthropic"))
+    if kind == "altair":
+        return _run_with_fallback(
+            cfg,
+            "agent",
+            lambda c: _altair_agent(system, messages, tools, max_tokens, user_name, c),
+            lambda fb: _dispatch_agent_plain(system, messages, tools, max_tokens, fb),
+        )
+    return _dispatch_agent_plain(system, messages, tools, max_tokens, cfg)
+
+
+def _dispatch_agent_plain(
+    system: str, messages: list[dict], tools: list[dict], max_tokens: int, cfg: dict
+) -> AgentResponse:
+    kind = _dispatch_kind(cfg.get("ai_provider", "anthropic"))
     if kind == "anthropic":
         return _anthropic_agent(system, messages, tools, max_tokens, cfg)
     if kind == "azure_openai":
         return _azure_openai_agent(system, messages, tools, max_tokens, cfg)
     return _openai_agent(system, messages, tools, max_tokens, cfg)  # openai_compatible, custom
+
+
+# ---------------------------------------------------------------------------
+# Altair door (Claude plan through the owner's Altair app) — one model turn per
+# POST /api/model/turn. Bailey keeps running its own tools; see
+# ALTAIR/projects/bailey-home/ai-via-altair/PLAN.md for the contract.
+# ---------------------------------------------------------------------------
+
+
+def _altair_post(
+    system: str,
+    messages: list[dict],
+    max_tokens: int,
+    tools: list[dict] | None,
+    user_name: str,
+    cfg: dict,
+) -> dict:
+    import httpx
+
+    base = (cfg.get("ai_base_url") or "").rstrip("/")
+    if not base:
+        raise RuntimeError("Altair URL is not set")
+    url = base if base.endswith("/api/model/turn") else base + "/api/model/turn"
+    body: dict = {
+        "system": system,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "user_name": user_name,
+    }
+    if tools:
+        body["tools"] = tools
+    headers = {"Authorization": f"Bearer {cfg.get('ai_api_key') or ''}"}
+    resp = httpx.post(url, json=body, headers=headers, timeout=ALTAIR_TIMEOUT_SECONDS)
+    resp.raise_for_status()  # 5xx / refusal (401/403/429) -> fallback
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise RuntimeError("Altair reply was not an object")
+    return data
+
+
+def _altair_tokens(data: dict) -> tuple[int, int]:
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    i = data.get("input_tokens", usage.get("input_tokens", 0)) or 0
+    o = data.get("output_tokens", usage.get("output_tokens", 0)) or 0
+    return int(i), int(o)
+
+
+def _altair(
+    system: str,
+    messages: list[dict],
+    max_tokens: int,
+    tools: list[dict] | None,
+    user_name: str,
+    cfg: dict,
+) -> tuple[str, int, int]:
+    data = _altair_post(system, messages, max_tokens, tools, user_name, cfg)
+    i, o = _altair_tokens(data)
+    return str(data.get("text") or ""), i, o
+
+
+def _altair_agent(
+    system: str,
+    messages: list[dict],
+    tools: list[dict],
+    max_tokens: int,
+    user_name: str,
+    cfg: dict,
+) -> AgentResponse:
+    data = _altair_post(system, messages, max_tokens, tools, user_name, cfg)
+    text = str(data.get("text") or "")
+    tool_calls: list[ToolCall] = []
+    raw_content: list = []
+    if text:
+        raw_content.append({"type": "text", "text": text})
+    for tc in data.get("tool_calls") or []:
+        inp = tc.get("input") or {}
+        tool_calls.append(ToolCall(id=tc["id"], name=tc["name"], input=inp))
+        raw_content.append({"type": "tool_use", "id": tc["id"], "name": tc["name"], "input": inp})
+    stop = data.get("stop_reason") or ("tool_use" if tool_calls else "end_turn")
+    if tool_calls:
+        stop = "tool_use"
+    i, o = _altair_tokens(data)
+    return AgentResponse(
+        stop_reason=stop,
+        text=text,
+        tool_calls=tool_calls,
+        raw_content=raw_content,
+        input_tokens=i,
+        output_tokens=o,
+    )
 
 
 # ---------------------------------------------------------------------------
