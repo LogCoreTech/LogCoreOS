@@ -32,7 +32,7 @@ def ago(minutes):
 def test_entry_records_who_and_validates(users):
     anna, ben = users
     e = baby.add_entry(anna, "feed", at=ago(30), side="left", minutes=15, now=NOW)
-    assert e["by"] == "Anna" and e["side"] == "L" and e["minutes"] == 15
+    assert e["by"] == "Anna" and e["side"] == "breast" and e["minutes"] == 15  # left/right are gone: old callers' "left" is saved as breast
     with pytest.raises(ValueError):
         baby.add_entry(anna, "feed", now=NOW)  # no side
     with pytest.raises(ValueError):
@@ -73,7 +73,7 @@ def test_summary_last_feed_side_and_next_estimate(users):
     for mins_ago, side in ((400, "L"), (280, "R"), (160, "L"), (40, "R")):  # gaps of 120
         baby.add_entry(anna, "feed", at=ago(mins_ago), side=side, now=NOW)
     s = baby.summary("Anna", NOW)
-    assert s["last_feed"]["side"] == "R" and s["last_feed"]["next_side"] == "L"
+    assert s["last_feed"]["side"] == "breast" and "next_side" not in s["last_feed"] and "next_side" not in s
     assert s["last_feed"]["ago_minutes"] == 40 and s["last_feed"]["ago"] == "40m"
     assert s["next_feed"]["avg_gap_minutes"] == 120  # info only
     assert s["next_feed"]["interval_minutes"] == 180  # default 3 h
@@ -109,19 +109,14 @@ def test_one_side_mode_points_everything_at_that_side_and_changes_no_history(use
     anna, _ = users
     for mins_ago, side in ((400, "L"), (280, "R"), (160, "L"), (40, "R")):
         baby.add_entry(anna, "feed", at=ago(mins_ago), side=side, now=NOW)
-    assert baby.summary("Anna", NOW)["feed_side_mode"] == "both"
-    baby_profile.update(anna, {"feed_side_mode": "left"})
+    # the "Feeding from" setting is hidden and does nothing now (2026-12-30): the summary has no side hints at all
+    baby_profile.update(anna, {"feed_side_mode": "left"})  # an old caller can still set it; nothing follows it
     s = baby.summary("Anna", NOW)
-    assert s["feed_side_mode"] == "L" and s["next_side"] == "L" and s["last_feed"]["next_side"] == "L"
-    assert baby.feed_timer_get(anna, NOW)["suggest"] == "L"
-    baby.add_entry(anna, "feed", at=ago(5), side="L", now=NOW)  # fed left: still left next
-    assert baby.summary("Anna", NOW)["next_side"] == "L"
-    baby.add_entry(anna, "feed", at=ago(3), side="bottle", oz=2, now=NOW)  # a bottle: still left next
-    assert baby.summary("Anna", NOW)["next_side"] == "L"
+    assert "feed_side_mode" not in s and "next_side" not in s and "next_side" not in s["last_feed"]
+    assert baby.feed_timer_get(anna, NOW)["suggest"] == "breast"
+    baby.add_entry(anna, "feed", at=ago(3), side="bottle", oz=2, now=NOW)
+    assert "next_side" not in baby.summary("Anna", NOW)
     assert [e["side"] for e in baby.list_entries("Anna")["entries"]][-3:] != []  # history untouched
-    baby_profile.update(anna, {"feed_side_mode": "both"})
-    s = baby.summary("Anna", NOW)
-    assert s["next_side"] is None and s["last_feed"]["next_side"] is None  # last was a bottle
     with pytest.raises(ValueError):
         baby_profile.update(anna, {"feed_side_mode": "middle"})
 
@@ -185,7 +180,7 @@ def test_import_note_once_and_idempotent(users):
     rows = baby.list_entries("Anna", limit=50)["entries"]
     kinds = sorted(e["kind"] for e in rows)
     assert kinds == ["diaper", "feed", "feed", "note", "note"]
-    feed = next(e for e in rows if e.get("side") == "L")
+    feed = next(e for e in rows if e.get("side") == "breast")
     assert feed["minutes"] == 15
     assert next(e for e in rows if e["kind"] == "diaper")["diaper"] == "both"
     assert next(e for e in rows if e.get("oz"))["oz"] == 3
@@ -230,7 +225,7 @@ def test_note_date_formats_without_year_and_feb_29(users):
 
 def test_note_row_what_feed_wins_over_diaper_words(users):
     rows = baby.parse_note_rows("| 2026-12-24 | 3:10 AM | Feed | left 10 min, wet diaper too |", "Anna")
-    assert rows[0]["kind"] == "feed" and rows[0]["side"] == "L"
+    assert rows[0]["kind"] == "feed" and rows[0]["side"] == "breast"
     rows = baby.parse_note_rows("| 2026-12-24 | 3:10 AM | Diaper | wet |", "Anna")
     assert rows[0]["kind"] == "diaper"
 
@@ -525,7 +520,7 @@ def test_attempt_is_listed_but_never_counted(users):
         assert after[k] == before[k]
     assert after["attempts_today"] == 2 and after["last_attempt"]["label"] == "Tried bottle, refused"
     labels = [e["label"] for e in baby.list_entries("Anna")["entries"]]
-    assert "Tried left, didn't latch" in labels and "Tried bottle, refused" in labels
+    assert "Tried breast, didn't latch" in labels and "Tried bottle, refused" in labels
     assert baby.day_report("Anna", 1, NOW)["days"][0]["feeds"] == 4
     assert baby.day_report("Anna", 1, NOW)["days"][0]["attempts"] == 2
 
@@ -563,7 +558,7 @@ def test_old_entries_are_feeds_and_read_the_same(users):
     s = baby.summary("Anna", NOW)
     assert s["feeds_today"] == 2 and s["last_feed"]["oz"] == 3
     labels = [e["label"] for e in baby.list_entries("Anna")["entries"]]
-    assert labels == ["Bottle 3 oz pumped milk", "Fed left 12m"]
+    assert labels == ["Bottle 3 oz pumped milk", "Fed breast 12m"]
     assert baby.list_entries("Anna", unit="ml")["entries"][0]["label"] == "Bottle 89 ml pumped milk"
 
 
@@ -571,18 +566,18 @@ def test_timer_two_phones_switch_and_one_entry_with_both_sides(users):
     anna, ben = users
     t0 = NOW
     r = baby.feed_timer_start(anna, "L", now=t0, timer_id="tm0001")
-    assert r["state"] == "started" and r["timer"]["type"] == "L"
+    assert r["state"] == "started" and r["timer"]["type"] == "breast"  # "L" from an old caller means breast
     # Ben's phone sees it running (through the card summary) and a second start does not make another
     assert baby.summary("Anna", t0 + timedelta(minutes=1))["feed_timer"]["started_by"] == "Anna"
     assert baby.feed_timer_start(ben, "R", now=t0 + timedelta(minutes=1))["state"] == "running"
     baby.feed_timer_switch(ben, "R", now=t0 + timedelta(minutes=8))
     # reload mid-run: state is on the server, not on a phone
     mid = baby.feed_timer_get(anna, t0 + timedelta(minutes=10))["timer"]
-    assert mid["type"] == "R" and mid["minutes_by_type"] == {"L": 8.0, "R": 2.0}
+    assert mid["type"] == "breast" and mid["minutes_by_type"] == {"breast": 10.0}
     out = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0001", now=t0 + timedelta(minutes=13))
     e = out["entry"]
-    assert out["state"] == "stopped" and e["sides"] == {"L": 8.0, "R": 5.0} and e["minutes"] == 13.0
-    assert e["label"] == "Fed left 8m, right 5m · fed well" and e["id"] == "tm0001"
+    assert out["state"] == "stopped" and e["side"] == "breast" and "sides" not in e and e["minutes"] == 13.0
+    assert e["label"] == "Fed breast 13m · fed well" and e["id"] == "tm0001"
     # double stop (double tap, or the other phone) writes nothing more
     again = baby.feed_timer_stop(ben, outcome="well", timer_id="tm0001", now=t0 + timedelta(minutes=14))
     assert again["state"] == "already_stopped" and again["entry"]["id"] == "tm0001"
@@ -598,7 +593,7 @@ def test_timer_breast_then_bottle_same_entry_and_no_amount_needed(users):
     anna, _ = users
     baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0002")
     e = baby.feed_timer_stop(anna, outcome="little", oz=1.0, milk="formula", timer_id="tm0002", now=NOW + timedelta(minutes=6))["entry"]
-    assert e["side"] == "L" and e["oz"] == 1.0 and e["then_bottle"] and e["outcome"] == "little"
+    assert e["side"] == "breast" and e["oz"] == 1.0 and e["then_bottle"] and e["outcome"] == "little"
     assert "then bottle 1 oz formula" in e["label"]
     baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0003")
     e2 = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0003", now=NOW + timedelta(minutes=6))["entry"]
@@ -637,7 +632,7 @@ def test_timer_start_defaults_to_the_other_side_and_survives_other_writes(users)
     anna, ben = users
     baby.add_entry(anna, "feed", side="L", at=ago(120), now=NOW)
     r = baby.feed_timer_start(anna, now=NOW)
-    assert r["timer"]["type"] == "R"
+    assert r["timer"]["type"] == "breast"
     baby.add_entry(ben, "diaper", diaper="wet", now=NOW)  # other writes must not drop the open timer
     baby.sleep_toggle(ben, NOW)
     assert baby.feed_timer_get(ben, NOW)["timer"]["id"] == r["timer"]["id"]
@@ -646,7 +641,7 @@ def test_timer_start_defaults_to_the_other_side_and_survives_other_writes(users)
 def test_earlier_feed_and_mcp_shape(users):
     anna, _ = users
     out = execute("log_feed", {"side": "L", "sides": {"L": 6, "R": 4}, "outcome": "well", "at": ago(10)}, anna)
-    assert out["sides"] == {"L": 6.0, "R": 4.0} and out["minutes"] == 10.0
+    assert out["side"] == "breast" and "sides" not in out and out["minutes"] == 10.0  # old L/R + sides = one breast feed, minutes added
     out = execute("log_feed", {"side": "bottle", "oz": 2, "milk": "formula", "outcome": "finished"}, anna)
     assert out["outcome"] == "finished"
     out = execute("add_baby_entry", {"kind": "feed", "side": "R", "outcome": "none", "at": ago(2)}, anna)
@@ -693,7 +688,7 @@ def test_edit_minutes_oz_side_recompute_derived_fields(users):
     baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0015")
     baby.feed_timer_switch(anna, "R", timer_id="tm0015", now=NOW + timedelta(minutes=5))
     e = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0015", now=NOW + timedelta(minutes=9))["entry"]
-    assert e.get("sides")
+    assert e["side"] == "breast" and e["minutes"] == 9.0
     e = baby.edit_entry(anna, "tm0015", minutes=20)
     assert "sides" not in e and e["minutes"] == 20
     e = baby.edit_entry(anna, "tm0015", oz=2)
@@ -717,7 +712,7 @@ def test_timer_switch_after_three_minutes_keeps_the_side(users):
     anna, _ = users
     baby.feed_timer_start(anna, "R", now=NOW, timer_id="tm0091")
     r = baby.feed_timer_switch(anna, "bottle", now=NOW + timedelta(minutes=3))
-    assert [x["type"] for x in r["timer"]["segments"]] == ["R", "bottle"]
+    assert [x["type"] for x in r["timer"]["segments"]] == ["breast", "bottle"]
 
 
 def test_timer_stop_drops_a_short_last_segment_only_when_one_came_before(users):
@@ -725,11 +720,11 @@ def test_timer_stop_drops_a_short_last_segment_only_when_one_came_before(users):
     baby.feed_timer_start(anna, "L", now=NOW, timer_id="tm0092")
     baby.feed_timer_switch(anna, "R", now=NOW + timedelta(minutes=4))
     e = baby.feed_timer_stop(anna, outcome="well", timer_id="tm0092", now=NOW + timedelta(minutes=4, seconds=10))["entry"]
-    assert e["sides"] == {"L": 4.0} and "segments" not in e
+    assert e["minutes"] == 4.2 and "segments" not in e  # breast -> breast switch is no longer a switch: one run of 4 min 10 s
     # a lone short feed is kept, and shows at least 1 minute
     baby.feed_timer_start(anna, "L", now=NOW + timedelta(minutes=30), timer_id="tm0093")
     e2 = baby.feed_timer_stop(anna, outcome="little", timer_id="tm0093", now=NOW + timedelta(minutes=30, seconds=10))["entry"]
-    assert e2["sides"] == {"L": 1.0}
+    assert e2["minutes"] == 1.0
 
 
 def _fresh_feed(anna, local_hour, local_min=0, side="L", **kw):
@@ -798,3 +793,37 @@ def test_defaults_3_day_4_night_and_elora_3_and_4_5(users):
     assert _fresh_feed(anna, 12)["interval_minutes"] == 180
     nf = _fresh_feed(anna, 23)
     assert nf["interval_minutes"] == 270 and nf["local_time"] == "3:30 AM"
+
+
+def test_old_left_right_entries_are_kept_untouched_and_read_as_breast(users):
+    """Owner 2026-12-30: no left/right any more. Old stored L / R entries (and both-sides ones) are never changed;
+    lists and the summary show them as Breast, and they still count, feed the next-feed time and edit fine."""
+    from services.store import user_kv
+    from services.store.scoped import FAMILY_STORE
+
+    anna, _ = users
+    a = baby.add_entry(anna, "feed", at=ago(200), side="bottle", now=NOW)
+    b = baby.add_entry(anna, "feed", at=ago(90), side="bottle", now=NOW)
+
+    def mutate(cur):
+        for e in cur["entries"]:
+            if e["id"] == a["id"]:
+                e.update(side="L", minutes=8.0)
+                e.pop("oz", None)
+            if e["id"] == b["id"]:
+                e.update(side="R", minutes=13.0, sides={"L": 8.0, "R": 5.0})
+        return cur
+
+    user_kv.update(FAMILY_STORE, baby.KEY, mutate, {"entries": []})
+    rows = baby.list_entries("Anna")["entries"]
+    assert [e["label"] for e in rows] == ["Fed breast 13m", "Fed breast 8m"]
+    assert {e["side"] for e in rows} == {"L", "R"} and next(e for e in rows if e["side"] == "R")["sides"] == {"L": 8.0, "R": 5.0}
+    s = baby.summary("Anna", NOW)
+    assert s["feeds_today"] == 2 and s["last_feed"]["label"] == "Fed breast 13m"
+    assert s["next_feed"]["in_minutes"] == 90  # 90 min ago + 3 h
+    e = baby.edit_entry(anna, a["id"], minutes=9)  # editing minutes keeps the stored side
+    assert e["side"] == "L" and next(x for x in baby.list_entries("Anna")["entries"] if x["id"] == a["id"])["label"] == "Fed breast 9m"
+    # a new feed from an old caller: L / R / sides are saved as breast, minutes added
+    n = baby.add_entry(anna, "feed", at=ago(5), side="R", sides={"L": 3, "R": 4}, now=NOW)
+    assert n["side"] == "breast" and n["minutes"] == 7.0 and "sides" not in n
+    assert baby.add_entry(anna, "feed", at=ago(4), side="breast", minutes=6, now=NOW)["side"] == "breast"

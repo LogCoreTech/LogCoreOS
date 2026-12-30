@@ -29,7 +29,7 @@ def test_handoff_line_names_who_fed_and_what_else(users):
     baby.add_entry(ben, "diaper", at=(NOW - timedelta(minutes=45)).isoformat(), diaper="wet", now=NOW)
     h = baby.summary("Anna", NOW)["handoff"]
     assert h["head"].startswith("Anna ·") and "ago" in h["head"]
-    assert "Wet diaper" in h["sub"] and "(Ben)" in h["sub"] and "Next: Right" in h["sub"]
+    assert "Wet diaper" in h["sub"] and "(Ben)" in h["sub"] and "Next:" not in h["sub"]
 
 
 def test_partner_push_is_off_by_default_and_never_to_the_logger(users):
@@ -54,7 +54,7 @@ def test_forgotten_timer_nudges_once_with_a_stop_button(users):
     baby.feed_timer_start(anna, "L", now=NOW)
     assert baby_alerts.run_timer_nudge(NOW + timedelta(minutes=10), notify) == 0
     assert baby_alerts.run_timer_nudge(NOW + timedelta(minutes=26), notify) == 2
-    assert sorted(u for u, _, _ in sent) == ["Anna", "Ben"] and "Left feed still running" in sent[0][1]
+    assert sorted(u for u, _, _ in sent) == ["Anna", "Ben"] and "Breast feed still running" in sent[0][1]
     acts = sent[0][2]["push_actions"]
     assert [a["action"] for a in acts] == ["stop", "ended"] and acts[0]["post"].endswith("/feed-timer/stop")
     assert baby_alerts.run_timer_nudge(NOW + timedelta(minutes=31), notify) == 0  # once only

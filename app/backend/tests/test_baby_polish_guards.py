@@ -17,14 +17,14 @@ FRONT = Path(__file__).resolve().parents[2] / "frontend" / "src"
 card = lambda: (D / "BabyCard.jsx").read_text()
 
 
-def test_no_feed_timer_one_log_sheet_still_suggests_the_other_side():
-    # 0.13.21 (owner 2026-12-29: "remove the timer for all of us"): FeedFlow never starts or stops a timer and the
-    # phone keeps no timer copy; one 'Log a feed' sheet; the card and the sheet still suggest the other side.
+def test_no_feed_timer_one_log_sheet_breast_or_bottle_only():
+    # 0.13.21: no timer, one 'Log a feed' sheet. 2026-12-30 (owner): Breast / Bottle only, no next side, no "Feeding from".
     src, flow = card(), (D / "FeedFlow.jsx").read_text()
     assert "baby-feed-timer-v1" not in flow
     assert "daily.timerStart" not in flow and "daily.timerStop" not in flow
-    assert "lf?.next_side" in src and "s.next_side" in src and "Left' : 'Right'} next" in src
-    assert "next_side" in flow
+    assert "next_side" not in src and "next_side" not in flow and "feed_side_mode" not in flow
+    assert "side-mode" not in flow and "Left only" not in flow and "NEXT" not in flow
+    assert "const sides = ['breast', 'bottle']" in flow
 
 
 def test_details_form_scrolls_into_view_and_log_it_stays_on_screen():
