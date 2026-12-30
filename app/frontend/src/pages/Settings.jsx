@@ -15,9 +15,9 @@ export default function Settings() {
 
       <div className="card overflow-hidden divide-y divide-charcoal-200 dark:divide-charcoal-800">
         <MenuRow icon={UserRound} label="Profile" subtitle="Your details, priorities, and values" to="/profile" />
-        <MenuRow icon={Palette} label="Appearance" subtitle="Dark mode, accent color, background, density" to="/settings/appearance" />
+        <MenuRow icon={Palette} label="Appearance" subtitle="Dark mode, accent color, background, spacing" to="/settings/appearance" />
         <MenuRow icon={Bell} label="Notifications" subtitle="Push notifications, proactive suggestions" to="/settings/notifications" />
-        <MenuRow icon={UserCog} label="Account" subtitle="Email, password, 2FA, timezone, your Brain" to="/settings/account" />
+        <MenuRow icon={UserCog} label="Account" subtitle="Email, password, 2FA, your Brain" to="/settings/account" />
         <MenuRow icon={Trash2} label="Trash" subtitle="Restore or permanently remove deleted items" to="/trash" />
       </div>
 
@@ -25,7 +25,7 @@ export default function Settings() {
         <div className="space-y-2">
           <p className="section-label px-1">Admin</p>
           <div className="card overflow-hidden">
-            <MenuRow icon={ShieldCheck} label="Admin Settings" subtitle="Users, AI, hosting, and instance-wide settings" to="/settings/admin" />
+            <MenuRow icon={ShieldCheck} label="Admin Settings" subtitle="Users, AI, and family settings" to="/settings/admin" />
           </div>
         </div>
       )}

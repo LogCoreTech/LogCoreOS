@@ -55,8 +55,6 @@ export const MODULE_SECTIONS = {
     { value: '/settings/admin/ai', label: 'Admin Settings → AI', adminOnly: true },
     { value: '/settings/admin/general', label: 'Admin Settings → General', adminOnly: true },
     { value: '/settings/admin/family', label: 'Admin Settings → Family', adminOnly: true },
-    { value: '/settings/admin/hosting', label: 'Admin Settings → Hosting', adminOnly: true },
-    { value: '/settings/admin/mod-store', label: 'Admin Settings → Mod Store', adminOnly: true },
   ],
 }
 

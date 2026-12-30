@@ -31,7 +31,7 @@ function PushSetting() {
   return (
     <label className="mt-2 flex items-center justify-between gap-2 text-sm">
       <span className="text-charcoal-500">Push the other parent when I log</span>
-      <select data-testid="push-mode" value={mode} onChange={e => pick(e.target.value)} className="min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2 font-semibold">
+      <select data-testid="push-mode" value={mode} onChange={e => pick(e.target.value)} className="min-h-[48px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2 font-semibold">
         <option value="off">Off</option><option value="feeds">Feeds</option><option value="all">All logs</option>
       </select>
     </label>
@@ -160,7 +160,7 @@ export default function BabyCard({ helper = false }) {
     <section data-testid="baby-card" className={`rounded-2xl border p-3 mb-3 ${night ? 'border-amber-950 bg-black text-amber-100' : 'border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900'}`}>
       <div className="flex items-center justify-between mb-2">
         <h2 className="text-xs tracking-widest uppercase text-charcoal-500">Baby</h2>
-        <button type="button" data-testid="night-toggle" onClick={cycleNight} aria-label={`Night mode ${nightMode}. Tap to change`} className={`min-h-[44px] px-3 rounded-xl text-sm font-semibold ${night ? 'bg-neutral-800 text-amber-100' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{NIGHT_LABEL[nightMode]}</button>
+        <button type="button" data-testid="night-toggle" onClick={cycleNight} aria-label={`Night mode ${nightMode}. Tap to change`} className={`min-h-[48px] px-3 rounded-xl text-sm font-semibold ${night ? 'bg-neutral-800 text-amber-100' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{NIGHT_LABEL[nightMode]}</button>
       </div>
       {error && <p className="text-sm text-red-500 mb-2">{error}</p>}
       {s.handoff && (
@@ -252,14 +252,14 @@ export default function BabyCard({ helper = false }) {
       {twin && (
         <div role="status" data-testid="baby-twin" className={`mt-2 flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm ${night ? 'bg-neutral-900' : 'bg-amber-100 dark:bg-amber-950'}`}>
           <span>{twin.by} logged the same {twin.seconds < 5 ? 'just now' : `${twin.seconds} s ago`}. Both are kept.</span>
-          <button type="button" onClick={undoTwin} className="min-h-[44px] px-3 font-bold underline">Hide mine</button>
+          <button type="button" onClick={undoTwin} className="min-h-[48px] px-3 font-bold underline">Hide mine</button>
         </div>
       )}
       <div className="grid grid-cols-2 gap-2 mt-2">
-        <button type="button" onClick={() => { setEditing(null); setPanel(panel === 'form' ? '' : 'form') }} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] py-2.5 text-sm font-semibold">Log with details</button>
-        {!helper && <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[44px] py-2.5 text-sm font-semibold">Baby profile</button>}
+        <button type="button" onClick={() => { setEditing(null); setPanel(panel === 'form' ? '' : 'form') }} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[48px] py-2.5 text-sm font-semibold">Log with details</button>
+        {!helper && <button type="button" onClick={() => setPanel(panel === 'profile' ? '' : 'profile')} className="rounded-xl border border-charcoal-300 dark:border-charcoal-700 min-h-[48px] py-2.5 text-sm font-semibold">Baby profile</button>}
       </div>
-      {!helper && <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>}
+      {!helper && <button type="button" onClick={() => setPanel(panel === 'health' ? '' : 'health')} className="mt-2 w-full min-h-[48px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 py-2.5 text-sm font-semibold">Health · growth · visits · firsts</button>}
       {!helper && <PushSetting />}
       <div ref={panelRef} className="scroll-mt-16">
         {panel === 'health' && <BabyHealth />}
@@ -267,7 +267,7 @@ export default function BabyCard({ helper = false }) {
         {panel === 'profile' && <BabyProfile />}
       </div>
 
-      <button type="button" onClick={() => setShowLog(v => !v)} className="mt-3 min-h-[44px] text-sm text-charcoal-500 underline">
+      <button type="button" onClick={() => setShowLog(v => !v)} className="mt-3 min-h-[48px] text-sm text-charcoal-500 underline">
         {showLog ? 'Hide recent' : 'Recent entries'}
       </button>
       {showLog && (
@@ -285,19 +285,19 @@ export default function BabyCard({ helper = false }) {
                 {e.kind === 'note' && e.note}
                 <span className="text-charcoal-500"> · {e.by}</span>
               </span>
-              {!helper && <button type="button" aria-label="Edit this entry" className="text-charcoal-500 min-h-[44px] min-w-[44px] text-lg" onClick={() => { setEditing(e); setPanel('form') }}>✎</button>}
-              {!helper && <button type="button" aria-label="Hide this entry" className="text-charcoal-500 min-h-[44px] min-w-[44px] text-lg" disabled={busy} onClick={hide(e.id)}>✕</button>}
+              {!helper && <button type="button" aria-label="Edit this entry" className="text-charcoal-500 min-h-[48px] min-w-[48px] text-lg" onClick={() => { setEditing(e); setPanel('form') }}>✎</button>}
+              {!helper && <button type="button" aria-label="Hide this entry" className="text-charcoal-500 min-h-[48px] min-w-[48px] text-lg" disabled={busy} onClick={hide(e.id)}>✕</button>}
             </li>
           ))}
         </ul>
       )}
       {showLog && recent.length >= limit && limit < 60 && (
-        <button type="button" onClick={() => setLimit(l => l + 20)} className="mt-1 w-full min-h-[44px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 text-sm font-semibold">Show more</button>
+        <button type="button" onClick={() => setLimit(l => l + 20)} className="mt-1 w-full min-h-[48px] rounded-xl border border-charcoal-300 dark:border-charcoal-700 text-sm font-semibold">Show more</button>
       )}
       {undo.map((id, i) => (
         <div key={id} role="status" data-testid="baby-undo" style={{ bottom: `${5 + i * 3.5}rem` }} className="fixed left-3 right-3 z-50 mx-auto max-w-md flex items-center justify-between gap-3 rounded-xl bg-charcoal-900 dark:bg-charcoal-100 text-white dark:text-charcoal-900 px-4 py-2 shadow-lg">
           <span className="text-sm">Entry hidden. Deleted for good in 30 days.</span>
-          <button type="button" onClick={() => undoHide(id)} className="min-h-[44px] min-w-[44px] px-3 font-bold text-orange-400 dark:text-orange-600">Undo</button>
+          <button type="button" onClick={() => undoHide(id)} className="min-h-[48px] min-w-[44px] px-3 font-bold text-orange-400 dark:text-orange-600">Undo</button>
         </div>
       ))}
     </section>

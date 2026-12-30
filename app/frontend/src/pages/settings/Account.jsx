@@ -150,16 +150,6 @@ export default function Account() {
 
       <McpAccessSection />
 
-      {/* Timezone */}
-      <div className="card p-5">
-        <div className="flex items-center justify-between gap-3 mb-1">
-          <h2 className="font-semibold">Timezone</h2>
-        </div>
-        <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mb-1">
-          Central (Chicago), set for the family. Every time in the app uses it.
-        </p>
-      </div>
-
       {/* Your Brain */}
       <div className="card p-5">
         <h2 className="font-semibold mb-1">Your Brain</h2>
@@ -182,10 +172,6 @@ export default function Account() {
           <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           {exporting ? 'Preparing download…' : 'Export Brain (zip)'}
         </button>
-        <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-2">
-          If you ever used the old Business workspace, its folder is included here — LogCore no
-          longer shows that data, but it stays stored until you remove it.
-        </p>
         {teamExport && (
           <>
             <button
@@ -196,9 +182,6 @@ export default function Account() {
               <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               {exportingTeam ? 'Preparing download…' : 'Export old Team data (zip)'}
             </button>
-            <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-2">
-              The old shared Team pool&apos;s data — admins only.
-            </p>
           </>
         )}
       </div>

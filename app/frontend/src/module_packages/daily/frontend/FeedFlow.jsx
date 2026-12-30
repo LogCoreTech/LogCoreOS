@@ -36,7 +36,7 @@ function Amount({ label, value, setValue, unit, cls, chips, step: stepProp, test
       <div className={`grid gap-1.5 ${(chips || CHIPS[unit]).length === 5 ? 'grid-cols-3 min-[360px]:grid-cols-5' : 'grid-cols-4'}`} role="group" aria-label={`${label} quick amounts`}>
         {(chips || CHIPS[unit]).map(c => (
           <button key={c} type="button" data-testid={`chip-${c}`} aria-pressed={n === c} onClick={() => set(c)}
-            className={`min-h-[44px] rounded-xl text-base font-bold ${n === c ? cls.on : cls.off}`}>{c}</button>
+            className={`min-h-[48px] rounded-xl text-base font-bold ${n === c ? cls.on : cls.off}`}>{c}</button>
         ))}
       </div>
       <div className="grid grid-cols-[56px_1fr_56px] min-[360px]:grid-cols-[64px_1fr_64px] gap-2 items-start mt-1.5">
@@ -209,7 +209,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   }, [open])
 
   const unitToggle = helper ? null : (
-    <button type="button" onClick={() => setUnit(unit === 'oz' ? 'ml' : 'oz')} className="min-h-[44px] px-3 text-sm underline text-charcoal-500" data-testid="unit-toggle">Amounts in {unit} (tap for {unit === 'oz' ? 'ml' : 'oz'}, for everyone)</button>
+    <button type="button" onClick={() => setUnit(unit === 'oz' ? 'ml' : 'oz')} className="min-h-[48px] px-3 text-sm underline text-charcoal-500" data-testid="unit-toggle">Amounts in {unit} (tap for {unit === 'oz' ? 'ml' : 'oz'}, for everyone)</button>
   )
 
   if (open) {
@@ -256,7 +256,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
         <span>Feeding from:</span>
         {[['both', 'Both'], ['L', 'Left only'], ['R', 'Right only']].map(([m, label]) => (
           <button key={m} type="button" disabled={busy} data-testid={`side-mode-${m}`} aria-pressed={sideMode === m} onClick={() => sideMode !== m && setSideMode(m)}
-            className={`min-h-[44px] px-2 rounded-lg ${sideMode === m ? 'font-bold text-orange-500 underline' : ''}`}>{label}</button>
+            className={`min-h-[48px] px-2 rounded-lg ${sideMode === m ? 'font-bold text-orange-500 underline' : ''}`}>{label}</button>
         ))}
       </div>
       )}

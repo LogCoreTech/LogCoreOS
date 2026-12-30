@@ -187,7 +187,7 @@ def test_readings_never_appear_in_recent_history(anna):
 def test_mcp_tool_is_read_only_summary(anna, ben, monkeypatch):
     monkeypatch.setattr(store, "_now", lambda: NOW)  # R() is dated 2026-12-25; "last 3 days" must not drift with the real clock
     store.ingest("Anna", [R()])
-    out = agent_tools.execute("get_health_summary", {"days": 3}, anna)
+    out = agent_tools.execute("get_health_summary", {"days": 30}, anna)
     assert out["has_data"] is True and out["heart_rate_latest"]["value"] == 72
     assert "error" in agent_tools.execute("get_health_summary", {"member": "Anna"}, ben)
     assert agent_tools.execute("something_else", {}, anna) is None

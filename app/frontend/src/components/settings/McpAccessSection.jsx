@@ -76,7 +76,7 @@ export default function McpAccessSection() {
   useEffect(() => {
     const id = searchParams.get('mcp')
     if (!id || !data) return
-    const key = data.keys.find(k => k.id === id)
+    const key = (data?.keys || []).find(k => k.id === id)
     if (key?.status === 'pending') setModal({ type: 'review', key })
     else if (key?.proposed_tools) setModal({ type: 'change', key })
     searchParams.delete('mcp')
@@ -155,8 +155,9 @@ export default function McpAccessSection() {
   }
 
   if (!data) return null
-  const pending = data.keys.filter(k => k.status === 'pending')
-  const active = data.keys.filter(k => k.status === 'active')
+  const keys = Array.isArray(data.keys) ? data.keys : []
+  const pending = keys.filter(k => k.status === 'pending')
+  const active = keys.filter(k => k.status === 'active')
   if (!data.enabled && !active.length) return null
 
   return (

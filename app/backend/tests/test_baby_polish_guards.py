@@ -32,11 +32,11 @@ def test_details_form_scrolls_into_view_and_log_it_stays_on_screen():
     assert "sticky bottom-2" in (D / "BabyForm.jsx").read_text()
 
 
-def test_edit_and_hide_buttons_are_44px_and_hide_has_a_5_second_undo():
+def test_edit_and_hide_buttons_are_48px_and_hide_has_a_5_second_undo():
     src = card()
     for label in ("Edit this entry", "Hide this entry"):
         line = next(l for l in src.splitlines() if label in l)
-        assert "min-h-[44px]" in line and "min-w-[44px]" in line
+        assert "min-h-[48px]" in line and "min-w-[48px]" in line
     assert "), 5000)" in src and "undoT.current[id]" in src and "Object.values(undoT.current).forEach(clearTimeout)" in src and "babyRestore" in src
 
 
@@ -62,7 +62,7 @@ def test_cleanups():
     assert "Feed L" not in card() and "SIDE[e.side]" in card()
     assert ".replace(/\\.md$/i, '')" in (FRONT / "module_packages/notes/frontend/Notes.jsx").read_text()
     today = (D / "TodayHome.jsx").read_text()
-    assert "friendlyDue(t.due_date)" in today and "min-w-[44px]" in today
+    assert "friendlyDue(t.due_date)" in today and "min-w-[48px]" in today
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -163,3 +163,12 @@ def test_baby_profile_keeps_all_hooks_above_its_early_return():
     """0.13.8 had useState after `if (!p) return`: opening Baby profile crashed with React error 310."""
     src = (D / "BabyProfile.jsx").read_text()
     assert src.index("const [raw, setRaw]") < src.index("if (!p) return")
+
+
+def test_account_page_never_crashes_on_missing_key_list_and_has_no_timezone_row():
+    # s1034: the MCP section read data.keys.filter and crashed the whole Account page when the list was missing;
+    # the app is locked to America/Chicago so "timezone" is no user setting anywhere in Settings.
+    mcp = (FRONT / "components" / "settings" / "McpAccessSection.jsx").read_text()
+    assert "data.keys.filter" not in mcp and "Array.isArray(data.keys)" in mcp
+    assert "imezone" not in (FRONT / "pages" / "settings" / "Account.jsx").read_text()
+    assert "imezone" not in (FRONT / "pages" / "Settings.jsx").read_text()

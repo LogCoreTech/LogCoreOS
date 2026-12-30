@@ -96,12 +96,12 @@ export default function TodayHome() {
                   <div className="flex items-center gap-2">
                     <span className="rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-2.5 py-0.5 text-xs">🔥 {it.streak} {it.streak === 1 ? 'day' : 'days'}</span>
                     <button type="button" onClick={() => act(it.today_done ? daily.uncheck : daily.check)(it.label)} aria-label={`${it.today_done ? 'Undo' : 'Check off'} ${it.label}`}
-                      className={`relative after:absolute after:-inset-2 after:content-[''] w-7 h-7 rounded-lg border-2 ${it.today_done ? 'bg-green-600 border-green-600 text-white' : 'border-charcoal-400'}`}
-                      >{it.today_done ? '✓' : ''}</button>
+                      className="grid place-items-center min-w-[48px] min-h-[48px] -m-2.5">
+                      <span className={`grid place-items-center w-7 h-7 rounded-lg border-2 ${it.today_done ? 'bg-green-600 border-green-600 text-white' : 'border-charcoal-400'}`}>{it.today_done ? '✓' : ''}</span></button>
                   </div>
                 </div>
                 <Dots dots={it.dots} />
-                {it.at_risk && <div className="text-xs text-orange-500 mt-1">Yesterday was missed: today can't be.</div>}
+                {it.at_risk && <div className="text-xs text-orange-500 mt-1">Yesterday was missed: today can&apos;t be.</div>}
               </div>
             ))}
             <div className="text-sm text-charcoal-500 mt-3">One miss is fine. A second one in a row starts over.</div>
@@ -111,7 +111,7 @@ export default function TodayHome() {
             {data.next3.length === 0 && <div className="text-sm text-charcoal-500">No open tasks.</div>}
             {data.next3.map(t => (
               <div key={t.id} className="flex items-center gap-3 py-1.5">
-                <button type="button" aria-label={`Done: ${t.title}`} className="grid place-items-center min-w-[44px] min-h-[44px] -m-2.5"
+                <button type="button" aria-label={`Done: ${t.title}`} className="grid place-items-center min-w-[48px] min-h-[48px] -m-3"
                   onClick={act(() => tasksApi.update(t.id, { status: 'done' }))}><span className="block w-6 h-6 rounded-lg border-2 border-charcoal-400" /></button>
                 <span className="flex-1 min-w-0 line-clamp-2">{t.title}</span>
                 {t.due_date
@@ -126,7 +126,7 @@ export default function TodayHome() {
           <Card title="The 7 areas · this week">
             {data.areas.map(a => (
               <div key={a.area} className="flex items-center justify-between gap-2 py-1.5">
-                <button type="button" className="text-left" onClick={act(() => daily.touch(a.area, ''))} title="Tap to log time here">{a.area}</button>
+                <button type="button" className="text-left min-h-[48px] pr-2" onClick={act(() => daily.touch(a.area, ''))} title="Tap to log time here">{a.area}</button>
                 <span className="flex items-center gap-2">
                   {a.open > 0 && <span className="rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-2 py-0.5 text-xs">{a.open} open</span>}
                   {a.warning
