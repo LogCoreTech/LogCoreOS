@@ -19,7 +19,7 @@ TEXT = (
     "blood_type", "notes",
 )
 NUMBERS = ("birth_weight_oz", "length_in", "head_circumference_in", "apgar_1", "apgar_5")
-FIELDS = TEXT + NUMBERS + ("contact_id", "member_id", "member_name", "feed_unit", "feed_timer_limit", "feed_side_mode")
+FIELDS = TEXT + NUMBERS + ("contact_id", "member_id", "member_name", "feed_unit", "feed_timer_limit", "feed_side_mode", "feed_interval_hours")
 LB = 0.45359237 / 16  # kg per oz
 
 
@@ -59,6 +59,11 @@ def _clean(changes: dict) -> dict:
         if not m:
             raise ValueError("feed_side_mode must be both, L or R")
         out["feed_side_mode"] = m
+    if changes.get("feed_interval_hours") is not None and changes.get("feed_interval_hours") != "":
+        h = float(changes["feed_interval_hours"])
+        if not 0.5 <= h <= 12:
+            raise ValueError("feed_interval_hours is 0.5 to 12 hours")
+        out["feed_interval_hours"] = h
     if changes.get("feed_timer_limit") is not None:
         n = int(float(changes["feed_timer_limit"]))
         if not 5 <= n <= 240:

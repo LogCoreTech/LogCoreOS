@@ -30,7 +30,8 @@ MILKS = ("breastmilk", "formula")
 PUMP_SIDES = ("L", "R", "both")
 SIDES = ("L", "R", "bottle")
 DIAPERS = ("wet", "dirty", "both")
-GAP_FEEDS = 8  # the last N feeds feed the "next feed around" average
+GAP_FEEDS = 8  # the last N feeds feed the "average gap" shown beside the next feed (info only)
+DEFAULT_FEED_INTERVAL_H = 3.0  # next feed = last feed + this (baby profile `feed_interval_hours`)
 BREAST_OUTCOMES = ("well", "little", "none")  # fed well / fed a little / didn't latch
 BOTTLE_OUTCOMES = ("finished", "left_some", "refused")
 LONG_FEED_MINUTES = 60  # the card asks "Still feeding?" after this
@@ -44,6 +45,17 @@ def is_feed(e: dict) -> bool:
     next-feed estimate. An attempt (didn't latch / refused the bottle) is kept and shown in the
     log but is not a feed. Old entries have no `attempt` field, so they are all feeds."""
     return e.get("kind") == "feed" and not e.get("attempt")
+
+
+def feed_interval_hours() -> float:
+    """Hours between feeds, set on the baby profile (default 3). The next-feed time uses this, never an average."""
+    from module_packages.daily.backend import baby_profile  # late: baby_profile -> baby_medical -> baby
+
+    try:
+        h = float(baby_profile.get().get("feed_interval_hours") or DEFAULT_FEED_INTERVAL_H)
+    except (TypeError, ValueError):
+        return DEFAULT_FEED_INTERVAL_H
+    return h if 0.5 <= h <= 12 else DEFAULT_FEED_INTERVAL_H
 
 
 def counted_feeds(rows: list[dict]) -> list[dict]:
@@ -708,15 +720,17 @@ def summary(user: str, now: datetime | None = None) -> dict:
             if 10 <= (at(b) - at(a)).total_seconds() / 60 <= 8 * 60  # skip clusters and the overnight outliers
         ]
         if gaps:
-            avg_gap = sum(gaps) / len(gaps)
-            nxt = at(f) + timedelta(minutes=avg_gap)
-            next_feed = {
-                "at": _iso(nxt),
-                "local_time": nxt.astimezone(tz).strftime("%I:%M %p").lstrip("0"),
-                "avg_gap_minutes": round(avg_gap),
-                "overdue": nxt < t,
-                "in_minutes": round((nxt - t).total_seconds() / 60),
-            }
+            avg_gap = sum(gaps) / len(gaps)  # info only: never the next-feed time
+        interval = feed_interval_hours() * 60
+        nxt = at(f) + timedelta(minutes=interval)
+        next_feed = {
+            "at": _iso(nxt),
+            "local_time": nxt.astimezone(tz).strftime("%I:%M %p").lstrip("0"),
+            "interval_minutes": round(interval),
+            "avg_gap_minutes": round(avg_gap) if avg_gap is not None else None,
+            "overdue": nxt < t,
+            "in_minutes": round((nxt - t).total_seconds() / 60),
+        }
 
     last_attempt = None
     att = [e for e in rows if e["kind"] == "feed" and e.get("attempt")]

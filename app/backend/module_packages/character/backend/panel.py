@@ -15,7 +15,7 @@ BABY_DAYS = 730  # baby mode runs to 2 years (the WHO chart's range)
 # Typical sleep for the age (National Sleep Foundation ranges), hours per day.
 SLEEP_TYPICAL = ((91, (14, 17)), (365, (12, 15)), (730, (11, 14)))
 GUIDE = "Guideline, not a diagnosis."
-ESTIMATE_NOTE = "Estimates are averages of your own log, not medical advice."
+ESTIMATE_NOTE = "Last feed plus your feeding interval (change it on the baby profile). Not medical advice."
 
 
 def age_mode(birthday: str | None, today: date) -> str | None:
@@ -273,7 +273,8 @@ def baby_sections(user: dict, contact: dict, now: datetime | None = None) -> dic
                       "target_label": None, "frac": None})
 
     nf = s.get("next_feed")
-    next_feed = ({"label": "Next feed", "estimate": True, "time": nf["local_time"], "avg_gap": _hm(nf["avg_gap_minutes"]),
+    next_feed = ({"label": "Next feed", "estimate": False, "time": nf["local_time"], "interval": _hm(nf["interval_minutes"]),
+                  "avg_gap": _hm(nf["avg_gap_minutes"]) if nf.get("avg_gap_minutes") else None,
                   "overdue": nf["overdue"], "note": ESTIMATE_NOTE} if nf else None)
 
     g = baby_health.growth()

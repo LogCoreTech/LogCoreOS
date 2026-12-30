@@ -74,9 +74,33 @@ def test_summary_last_feed_side_and_next_estimate(users):
     s = baby.summary("Anna", NOW)
     assert s["last_feed"]["side"] == "R" and s["last_feed"]["next_side"] == "L"
     assert s["last_feed"]["ago_minutes"] == 40 and s["last_feed"]["ago"] == "40m"
-    assert s["next_feed"]["avg_gap_minutes"] == 120
-    assert s["next_feed"]["in_minutes"] == 80 and not s["next_feed"]["overdue"]
+    assert s["next_feed"]["avg_gap_minutes"] == 120  # info only
+    assert s["next_feed"]["interval_minutes"] == 180  # default 3 h
+    assert s["next_feed"]["in_minutes"] == 140 and not s["next_feed"]["overdue"]  # 40 min ago + 3 h
     assert s["feeds_today"] == 4  # 400 min ago = 2:20 AM Chicago, same local day
+
+
+def test_next_feed_is_last_feed_plus_interval_not_an_average(users):
+    from module_packages.daily.backend import baby_profile
+    anna, _ = users
+    # a night gap of ~5 h and an unlogged-feed gap must not stretch the next feed
+    for mins_ago, side in ((900, "L"), (600, "L"), (300, "L"), (150, "L")):
+        baby.add_entry(anna, "feed", at=ago(mins_ago), side=side, now=NOW)
+    s = baby.summary("Anna", NOW)
+    assert s["next_feed"]["avg_gap_minutes"] == 300  # the average is shown, but...
+    assert s["next_feed"]["interval_minutes"] == 180 and s["next_feed"]["in_minutes"] == 30
+    # a bottle is the last feed
+    baby.add_entry(anna, "feed", at=ago(60), side="bottle", oz=2, now=NOW)
+    assert baby.summary("Anna", NOW)["next_feed"]["in_minutes"] == 120
+    # a refused attempt does not count
+    baby.add_entry(anna, "feed", at=ago(10), side="L", outcome="none", now=NOW)
+    assert baby.summary("Anna", NOW)["next_feed"]["in_minutes"] == 120
+    # the family setting changes the result
+    baby_profile.update(anna, {"feed_interval_hours": 2})
+    s = baby.summary("Anna", NOW)
+    assert s["next_feed"]["interval_minutes"] == 120 and s["next_feed"]["in_minutes"] == 60
+    with pytest.raises(ValueError):
+        baby_profile.update(anna, {"feed_interval_hours": 20})
 
 
 def test_one_side_mode_points_everything_at_that_side_and_changes_no_history(users):
@@ -106,7 +130,7 @@ def test_summary_with_one_feed_has_no_estimate_and_empty_is_safe(users):
     assert baby.summary("Anna", NOW)["last_feed"] is None
     baby.add_entry(anna, "feed", at=ago(10), side="bottle", oz=3, now=NOW)
     s = baby.summary("Anna", NOW)
-    assert s["next_feed"] is None and s["last_feed"]["oz"] == 3
+    assert s["next_feed"]["avg_gap_minutes"] is None and s["next_feed"]["in_minutes"] == 170 and s["last_feed"]["oz"] == 3
 
 
 def test_sleep_toggle_and_sleep_today(users):

@@ -137,7 +137,7 @@ function BabyBody({ b }) {
         <Card title="Next feed" badge="Estimate" tone="border-orange-200 bg-orange-50 dark:bg-orange-950/30 dark:border-orange-900">
           <div className="flex justify-between items-baseline">
             <span className="text-3xl font-bold">~{b.next_feed.time}</span>
-            <span className="text-sm text-charcoal-500">avg gap {b.next_feed.avg_gap}</span>
+            <span className="text-sm text-charcoal-500">every {b.next_feed.interval}{b.next_feed.avg_gap ? ` · average gap ${b.next_feed.avg_gap}` : ''}</span>
           </div>
           {b.next_feed.overdue && <div className="text-sm text-red-600">Past the usual gap.</div>}
           <div className="text-[11px] text-charcoal-500 mt-1">{b.next_feed.note}</div>

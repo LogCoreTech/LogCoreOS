@@ -110,7 +110,7 @@ def test_baby_panel_stats_estimates_and_history(anna):
     stats = {s["key"]: s for s in b["stats_today"]}
     assert stats["feeds"]["value"] == "3" and "sleep" not in stats and "tummy" not in stats
     assert stats["diapers"]["value"] == "1 wet · 0 dirty"
-    assert b["next_feed"]["estimate"] is True and "Estimates" in b["next_feed"]["note"]
+    assert b["next_feed"]["estimate"] is False and b["next_feed"]["interval"] == "3 h 00 m"
     assert b["history"][0]["text"].startswith("Bottle 3 oz")
     assert b["growth"]["available"] is False  # no measurement yet: no chart, no invented one
 
