@@ -8,18 +8,15 @@ import { FeedNotes } from './feedNotes'
 // button and ONE sheet with everything at once (side, minutes, bottle, when, how it went, notes) and one Save.
 // The server's feed-timer routes still exist (old data, harmless) but nothing here starts one.
 
-const NAME = { L: 'Left', R: 'Right', bottle: 'Bottle' }
+const NAME = { breast: 'Breast', bottle: 'Bottle' }  // owner 2026-12-30: no left/right (old L / R entries show as Breast)
 
 const LAST_KEY = 'baby-last-bottle-v1' // { amt, unit, milk } of the last bottle logged on this phone
 const readLast = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY)) || {} } catch { return {} } }
 
-// the suggested next side: a thick white ring with a dark gap (visible on the orange running button) plus a 'NEXT' tag
-const NEXT = 'ring-4 ring-offset-4 ring-charcoal-900 ring-offset-white dark:ring-white dark:ring-offset-charcoal-900'
-
-function Chip({ on, onClick, children, cls, testid, big, next }) {
+function Chip({ on, onClick, children, cls, testid, big }) {
   return (
     <button type="button" data-testid={testid} aria-pressed={on} onClick={onClick}
-      className={`relative rounded-xl font-bold ${big ? 'min-h-[60px] text-base min-[360px]:text-lg' : 'min-h-[52px] text-base'} px-1 min-[360px]:px-2 active:scale-[0.97] ${on ? cls.on : cls.off} ${next ? NEXT : ''}`} data-next={next ? 'true' : undefined}>{children}{next && <span data-testid="next-tag" className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-charcoal-900 text-white dark:bg-white dark:text-charcoal-900 px-2 text-[10px] leading-4 font-extrabold tracking-wider">NEXT</span>}</button>
+      className={`relative rounded-xl font-bold ${big ? 'min-h-[60px] text-base min-[360px]:text-lg' : 'min-h-[52px] text-base'} px-1 min-[360px]:px-2 active:scale-[0.97] ${on ? cls.on : cls.off}`}>{children}</button>
   )
 }
 
@@ -160,27 +157,24 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
   const [exact, setExact] = useState('') // "HH:MM" started at; '' = use the chips
   const [qBase, setQBase] = useState(0)  // the last bottle amount the chips sit around
   const set = p => setF(x => ({ ...x, ...p }))
-  const nextSide = s.next_side ?? s.last_feed?.next_side
-  const sideMode = s.feed_side_mode || 'both'
   const cls = night ? { on: 'bg-amber-900 text-amber-50 ring-2 ring-amber-600', off: 'bg-neutral-800 text-amber-100' } : { on: 'bg-orange-500 text-on-accent', off: 'bg-charcoal-200 dark:bg-charcoal-700' }
   const run = async fn => {
     setBusy(true)
     try { setError(''); await fn() } catch (e) { setError(e.message || 'Could not save'); await load() } finally { setBusy(false) }
   }
-  const setSideMode = m => run(async () => { await daily.babySaveProfile({ feed_side_mode: m }); await load() })
   const fs = s.feed_settings || { day_interval_h: 3, night_interval_h: 4, night_start: '22:00', night_end: '07:00' }
   const setFeedSetting = patch => run(async () => { await daily.babySaveProfile(patch); await load() })
   const HOURS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6]
   const setUnit = u => run(async () => { await daily.babySaveProfile({ feed_unit: u }); set({ amount: 0, left: 0 }); setQBase(u === 'ml' ? 60 : 2); await load() })
   useEffect(() => { if (s.now) setSkew(Date.parse(s.now) - Date.now()) }, [s.now])
 
-  const sides = ['bottle', ...['L', 'R'].filter(t => sideMode === 'both' || sideMode === t)]
+  const sides = ['breast', 'bottle']
   const openSheet = () => {
     const last = readLast(), lf = s.last_feed
     let base = last.unit === unit && last.amt > 0 ? Number(last.amt) : 0
     if (!base && lf && lf.oz) base = Number(shownAmount(lf, unit)) || 0
     if (!(base > 0)) base = unit === 'ml' ? 60 : 2
-    const first = nextSide && ['L', 'R'].includes(nextSide) && (sideMode === 'both' || sideMode === nextSide) ? nextSide : (sideMode === 'both' ? 'bottle' : sideMode)
+    const first = lf?.side === 'bottle' || !lf ? 'bottle' : 'breast'  // starts on what the last feed was
     setQBase(base); setQAgo(0); setExact(''); setESide(first); setEMin(10)
     setF({ ...blank(), outcome: first === 'bottle' ? 'finished' : 'well', amount: base, milk: last.milk === 'breastmilk' ? 'breastmilk' : 'formula' })
     setOpen(true)
@@ -224,7 +218,7 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
       <div ref={boxRef} data-testid="feed-sheet" className="mt-3 rounded-xl border-2 border-orange-500 p-3">
         <div className="text-xs tracking-widest uppercase text-charcoal-500 mb-1">Log a feed</div>
         <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${sides.length}, minmax(0, 1fr))` }}>
-          {sides.map(t => <Chip key={t} cls={cls} on={eSide === t} next={t !== 'bottle' && nextSide === t} onClick={() => pickSide(t)} testid={`q-${t}`}>{NAME[t]}</Chip>)}
+          {sides.map(t => <Chip key={t} cls={cls} on={eSide === t} onClick={() => pickSide(t)} testid={`q-${t}`}>{NAME[t]}</Chip>)}
         </div>
         {!isBottle && (
           <Amount label="Minutes on the breast" value={eMin} setValue={v => setEMin(Number(v) || 0)} unit="min" step={1} chips={[5, 10, 15, 20]} cls={cls} testid="minutes" />
@@ -254,15 +248,6 @@ export default function FeedFlow({ s, night, BT, pri, sec, onSaved, setError, lo
     <div className="mt-3">
       <button type="button" data-testid="log-feed" disabled={busy} onClick={openSheet}
         className={`w-full rounded-2xl font-bold text-2xl min-h-[84px] active:scale-[0.98] disabled:opacity-50 ${pri}`}>Log a feed</button>
-      {!helper && (
-      <div data-testid="side-mode" role="group" aria-label="Feeding from" className="mt-1 flex items-center justify-center gap-1 text-sm text-charcoal-500">
-        <span>Feeding from:</span>
-        {[['both', 'Both'], ['L', 'Left only'], ['R', 'Right only']].map(([m, label]) => (
-          <button key={m} type="button" disabled={busy} data-testid={`side-mode-${m}`} aria-pressed={sideMode === m} onClick={() => sideMode !== m && setSideMode(m)}
-            className={`min-h-[48px] px-2 rounded-lg ${sideMode === m ? 'font-bold text-orange-500 underline' : ''}`}>{label}</button>
-        ))}
-      </div>
-      )}
       {!helper && (
       <div data-testid="feed-interval-settings" className="mt-1 text-sm text-charcoal-500 text-center">
         <div className="flex flex-wrap items-center justify-center gap-x-3">

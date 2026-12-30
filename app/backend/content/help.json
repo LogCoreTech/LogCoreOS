@@ -431,7 +431,7 @@
       "date": "2026-12-25",
       "highlights": [
         "A Baby card on the Today screen: time since the last feed and which side, when the next feed is likely, the last diaper and sleep so far today.",
-        "One tap logs Feed L, Feed R, Bottle, Wet, Dirty or Sleep; the whole family sees and adds to the same log. A wrong entry can be hidden and restored for 30 days, then it is deleted for good.",
+        "One tap logs a Feed (Breast or Bottle), Wet, Dirty or Sleep; the whole family sees and adds to the same log. A wrong entry can be hidden and restored for 30 days, then it is deleted for good.",
         "Pump, tummy time, bottle milk type and notes can be logged with details, and a Baby profile holds the birth record (every field optional).",
         "AI apps connected over MCP can log feeds, diapers, sleep, pumping and tummy time and read the day's summary."
       ]

@@ -43,9 +43,6 @@ def handoff(card: dict) -> dict | None:
     bits = []
     if ld:
         bits.append(f"{'Wet + dirty' if ld['diaper'] == 'both' else ld['diaper'].capitalize()} diaper {ld['ago']} ago ({ld['by']})")
-    ns = card.get("next_side") or (lf or {}).get("next_side")
-    if ns in ("L", "R"):
-        bits.append(f"Next: {'Left' if ns == 'L' else 'Right'}")
     sl = card.get("sleeping")
     if sl:
         bits.append(f"Asleep {baby._ago(sl.get('minutes', 0))}")
@@ -104,7 +101,7 @@ def run_timer_nudge(now=None, notify=None) -> int:
         if "tm" not in box:
             return 0
         tm = box["tm"]
-        side = {"L": "Left", "R": "Right", "bottle": "Bottle"}.get(tm["segments"][-1]["type"], "Feed")
+        side = {"breast": "Breast", "L": "Breast", "R": "Breast", "bottle": "Bottle"}.get(tm["segments"][-1]["type"], "Feed")
         if notify is None:
             from services.suggestions_service import notify_user as notify
         actions = [

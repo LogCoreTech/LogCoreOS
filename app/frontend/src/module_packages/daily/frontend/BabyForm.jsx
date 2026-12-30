@@ -17,7 +17,7 @@ function toLocalInput(iso) {
 
 export default function BabyForm({ entry, onDone, unit = 'oz' }) {
   const [f, setF] = useState(() => ({
-    kind: entry?.kind || 'feed', side: entry?.side || 'L', minutes: entry?.minutes ?? '', oz: entry?.oz != null ? shownAmount(entry, unit) : '',
+    kind: entry?.kind || 'feed', side: entry?.side || 'breast', minutes: entry?.minutes ?? '', oz: entry?.oz != null ? shownAmount(entry, unit) : '',
     milk: entry?.milk || '', diaper: entry?.diaper || 'wet', note: entry?.note || '', tags: entry?.tags || [],
     at: toLocalInput(entry?.at), end_at: toLocalInput(entry?.end_at),
   }))
@@ -41,7 +41,7 @@ export default function BabyForm({ entry, onDone, unit = 'oz' }) {
       onDone(r)
     } catch (e) { setErr(e.message || 'Could not save') }
   }
-  const sides = f.kind === 'pump' ? ['L', 'R', 'both'] : ['L', 'R', 'bottle']
+  const sides = f.kind === 'pump' ? ['L', 'R', 'both'] : ['breast', 'bottle']  // old L / R feeds show as Breast
 
   return (
     <div data-testid="baby-form" className="mt-3 rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-3">
@@ -49,14 +49,14 @@ export default function BabyForm({ entry, onDone, unit = 'oz' }) {
       {!entry && (
         <div className="flex flex-wrap gap-2">
           {KINDS.map(([k, l]) => (
-            <button key={k} type="button" onClick={() => set('kind', k)} className={`rounded-xl px-3 min-h-[44px] text-sm font-semibold ${f.kind === k ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{l}</button>
+            <button key={k} type="button" onClick={() => setF(x => ({ ...x, kind: k, side: k === 'pump' ? 'both' : 'breast' }))} className={`rounded-xl px-3 min-h-[44px] text-sm font-semibold ${f.kind === k ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{l}</button>
           ))}
         </div>
       )}
       {(f.kind === 'feed' || f.kind === 'pump') && (
         <div className="flex gap-2">
           {sides.map(x => (
-            <button key={x} type="button" onClick={() => set('side', x)} className={`flex-1 rounded-xl min-h-[44px] py-2.5 font-bold ${f.side === x ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{x === 'bottle' ? 'Bottle' : x === 'both' ? 'Both' : x}</button>
+            <button key={x} type="button" onClick={() => set('side', x)} className={`flex-1 rounded-xl min-h-[44px] py-2.5 font-bold ${(f.kind === 'feed' && (f.side === 'L' || f.side === 'R') ? 'breast' : f.side) === x ? 'bg-orange-500 text-on-accent' : 'bg-charcoal-200 dark:bg-charcoal-700'}`}>{x === 'bottle' ? 'Bottle' : x === 'breast' ? 'Breast' : x === 'both' ? 'Both' : x}</button>
           ))}
         </div>
       )}

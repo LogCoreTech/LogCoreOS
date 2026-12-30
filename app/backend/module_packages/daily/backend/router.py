@@ -213,7 +213,7 @@ def baby_push_put(body: PushMode, user: dict = Depends(_not_guest)):
 
 
 class TimerStart(BaseModel):
-    type: str | None = None  # L, R or bottle; left out = the other side from the last feed
+    type: str | None = None  # breast or bottle (L / R from old callers = breast); left out = breast
     at: str | None = None
     timer_id: str | None = Field(default=None, pattern=r"^[a-z0-9]{6,32}$")
 

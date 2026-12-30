@@ -42,7 +42,7 @@ const BTN = 'rounded-xl font-bold text-base py-3 min-h-[48px] active:scale-[0.97
 const NIGHT_KEY = 'baby-night-v1'
 const NIGHT_NEXT = { off: 'on', on: 'auto', auto: 'off' }
 const NIGHT_LABEL = { off: '🌙 Night: off', on: '🌙 Night: on', auto: '🌙 Night: auto' }
-const SIDE = { L: 'left', R: 'right' }
+const SIDE = { L: 'breast', R: 'breast', breast: 'breast' }
 
 // `helper`: a helper (Guest) account only logs and reads; no profile, health, edit or hide (the server refuses them).
 export default function BabyCard({ helper = false }) {
@@ -183,7 +183,7 @@ export default function BabyCard({ helper = false }) {
           {lf ? <>{lf.ago} ago<div className={`text-sm font-semibold ${acc}`}>{lf.label}{s.last_attempt && <span className="block text-xs font-semibold text-charcoal-500">Then: {s.last_attempt.label} · {s.last_attempt.ago} ago</span>}</div></> : '—'}
         </Stat>
         <Stat night={night} label="Next feed around">
-          {nf ? <>{nf.local_time}<div className={`text-sm font-semibold ${nf.overdue ? 'text-red-400' : 'text-charcoal-500'}`}>{nf.overdue ? (nf.overdue_minutes >= 5 ? `due now · ${fmtMin(nf.overdue_minutes)} overdue` : 'due now') : `in ${fmtMin(nf.in_minutes)}`}{(s.next_side ?? lf?.next_side) ? ` · ${(s.next_side ?? lf?.next_side) === 'L' ? 'Left' : 'Right'} next` : ''}</div></> : <span className="text-charcoal-500 text-base">after 2 feeds</span>}
+          {nf ? <>{nf.local_time}<div className={`text-sm font-semibold ${nf.overdue ? 'text-red-400' : 'text-charcoal-500'}`}>{nf.overdue ? (nf.overdue_minutes >= 5 ? `due now · ${fmtMin(nf.overdue_minutes)} overdue` : 'due now') : `in ${fmtMin(nf.in_minutes)}`}</div></> : <span className="text-charcoal-500 text-base">after 2 feeds</span>}
         </Stat>
         <Stat night={night} label="Last diaper">
           {ld ? <>{ld.ago} ago<div className={`text-sm font-semibold ${acc}`}>{DIAPER[ld.diaper]}</div></> : '—'}

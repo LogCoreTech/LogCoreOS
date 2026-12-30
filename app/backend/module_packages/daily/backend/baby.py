@@ -28,7 +28,7 @@ NOTE_PATH = "Family/Baby Log"
 KINDS = ("feed", "sleep", "diaper", "note", "pump", "tummy")
 MILKS = ("breastmilk", "formula")
 PUMP_SIDES = ("L", "R", "both")
-SIDES = ("L", "R", "bottle")
+SIDES = ("breast", "L", "R", "bottle")  # new feeds are breast / bottle; L and R only exist on old entries
 DIAPERS = ("wet", "dirty", "both")
 GAP_FEEDS = 8  # the last N feeds feed the "average gap" shown beside the next feed (info only)
 DEFAULT_DAY_INTERVAL_H = 3.0  # baby profile `day_interval_h` (2-6, 0.5 steps)
@@ -166,7 +166,22 @@ def _can_write(user: dict) -> None:
             raise ValueError("Guests can't add to the baby log.")
 
 
-_SIDE_WORDS = {"left": "L", "l": "L", "right": "R", "r": "R", "bottle": "bottle", "b": "bottle"}
+_SIDE_WORDS = {"left": "L", "l": "L", "right": "R", "r": "R", "breast": "breast", "bottle": "bottle", "b": "bottle"}
+
+
+def _new_breast(side, sides, minutes):
+    """A NEW feed has no left/right (owner 2026-12-30): L, R or sides given by an old caller become
+    side 'breast' with the minutes added up. Old stored entries are never touched by this."""
+    s = _SIDE_WORDS.get((side or "").strip().lower(), "")
+    if s in ("L", "R") or (not s and sides):
+        if sides:
+            tot = 0.0
+            for v in sides.values():
+                tot += float(v)
+            if minutes is None:
+                minutes = round(tot, 1)
+        return "breast", None, minutes
+    return side, sides, minutes
 
 
 def _amount_fields(oz_key: str, oz, ml) -> dict:
@@ -219,7 +234,7 @@ def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=Non
     """Validate and build the feed part of an entry. One place for every way a feed gets written
     (button, timer stop, 'earlier, about', Shortcut, MCP).
 
-    side = L / R / bottle (the first side, when `sides` is given it can be left out);
+    side = breast / bottle (L / R only for old entries; the first side, when `sides` is given it can be left out);
     sides = {"L": minutes, "R": minutes} for a feed on both breasts;
     oz = the bottle amount (a breast feed WITH oz = 'then a bottle', same entry);
     outcome = well / little / none (breast) or finished / left_some / refused (bottle)."""
@@ -237,7 +252,7 @@ def _feed_fields(side, minutes=None, oz=None, milk=None, outcome=None, sides=Non
     if not s and clean:
         s = next(iter(clean))
     if not s:
-        raise ValueError("A feed needs side L, R or bottle")
+        raise ValueError("A feed needs side breast or bottle")
     out["side"] = s
     if clean:
         out["sides"] = clean
@@ -300,7 +315,6 @@ def _mins(m: float) -> str:
 
 def feed_label(e: dict, unit: str | None = None) -> str:
     """The one sentence for a feed in the log, e.g. "Tried left, didn't latch"."""
-    name = {"L": "left", "R": "right"}
     side, oc = e.get("side"), e.get("outcome")
     milk = {"breastmilk": "pumped milk", "formula": "formula"}.get(e.get("milk") or "", "")
     bottle = ""
@@ -312,11 +326,11 @@ def feed_label(e: dict, unit: str | None = None) -> str:
         if e.get("attempt"):
             return "Tried bottle, refused"
         return "Bottle" + (f" {bottle}" if bottle else "") + (" · finished" if oc == "finished" else "")
-    sd = e.get("sides") or ({side: e["minutes"]} if e.get("minutes") else {side: 0})
-    both = " and ".join(name.get(k, k) for k in sd)
+    # old entries kept L / R (and both): shown as one "Breast" with the minutes added up
+    total = sum((e.get("sides") or {}).values()) if e.get("sides") else (e.get("minutes") or 0)
+    parts = f"breast{' ' + _mins(total) if total else ''}"
     if e.get("attempt"):
-        return f"Tried {both}, didn't latch"
-    parts = ", ".join(f"{name.get(k, k)}{' ' + _mins(v) if v else ''}" for k, v in sd.items())
+        return "Tried breast, didn't latch"
     txt = f"Fed {parts}"
     if oc == "none":
         txt = f"{parts[:1].upper() + parts[1:]}, didn't latch"
@@ -390,6 +404,7 @@ def add_entry(
     if source:
         e["source"] = source
     if kind == "feed":
+        side, sides, minutes = _new_breast(side, sides, minutes)
         e.update(_feed_fields(side, minutes, oz, milk, outcome, sides, left_oz, ml, left_ml))
         if tags:
             e["tags"] = clean_tags(tags)
@@ -539,7 +554,7 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                     ok = {"feed": SIDES, "pump": PUMP_SIDES}.get(y["kind"])
                     if ok is None:
                         raise ValueError(f"A {y['kind']} entry has no side")
-                    s = {"left": "L", "right": "R", "l": "L", "r": "R", "b": "bottle", "both": "both"}.get(
+                    s = {"left": "L", "right": "R", "l": "L", "r": "R", "b": "bottle", "both": "both", "breast": "breast"}.get(
                         str(v).strip().lower(), str(v).strip()
                     )
                     if s.lower() == "bottle":
@@ -569,7 +584,7 @@ def edit_entry(user: dict, entry_id: str, **changes: Any) -> dict:
                     y["minutes"] = mins
                     if y.get("sides") and len(y["sides"]) == 1:
                         y["sides"] = {next(iter(y["sides"])): mins}
-            if y["kind"] == "feed" and y.get("side") in ("L", "R", "bottle") and any(k in changes and changes[k] is not None for k in ("minutes", "oz", "left_oz", "ml", "left_ml", "side")):
+            if y["kind"] == "feed" and y.get("side") in ("breast", "L", "R", "bottle") and any(k in changes and changes[k] is not None for k in ("minutes", "oz", "left_oz", "ml", "left_ml", "side")):
                 # derived parts (sides split, outcome, attempt, then_bottle) are rebuilt from the edited numbers
                 if changes.get("minutes") is not None:
                     y.pop("sides", None)  # the old per-side split no longer adds up
@@ -744,7 +759,6 @@ def summary(user: str, now: datetime | None = None) -> dict:
     last_feed = None
     next_feed = None
     avg_gap = None
-    mode = feed_side_mode()
     if feeds:
         f = feeds[-1]
         mins = max(0.0, (t - at(f)).total_seconds() / 60)
@@ -760,8 +774,6 @@ def summary(user: str, now: datetime | None = None) -> dict:
             "ago_minutes": round(mins),
             "ago": _ago(mins),
             "by": f["by"],
-            # breast feeds alternate: suggest the other side next (one-side mode: always that side)
-            "next_side": mode if mode != "both" else {"L": "R", "R": "L"}.get(f["side"]),
         }
         recent = feeds[-GAP_FEEDS:]
         gaps = [
@@ -879,9 +891,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
         "pumps_today": today_n(pumps),
         "pumped_oz_today": round(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start), 1),
         "unit": family_unit(),
-        "feed_side_mode": mode,
         "feed_settings": feed_settings(),
-        "next_side": mode if mode != "both" else (last_feed or {}).get("next_side"),
         "pumped_today_text": _total_text(sum(e.get("oz") or 0 for e in pumps if at(e) >= day_start)),
         "tummy_today_minutes": round(sum(e.get("minutes") or 0 for e in tummies if at(e) >= day_start)),
     }
@@ -898,7 +908,7 @@ def summary(user: str, now: datetime | None = None) -> dict:
 #
 # Lives in the SAME stored value as the entries (`cur["timer"]`), so stopping it writes the entry and
 # closes the timer in one atomic update. A cancelled timer moves to `cur["timer_history"]` (kept).
-# timer = {"id", "started_at", "by", "segments": [{"type": "L"|"R"|"bottle", "at", "by"}]}; the entry
+# timer = {"id", "started_at", "by", "segments": [{"type": "breast"|"bottle" (old: "L"|"R"), "at", "by"}]}; the entry
 # written on stop gets the timer's id as its own id, so a double stop returns the same entry.
 
 
@@ -961,19 +971,14 @@ def feed_side_mode() -> str:
 
 
 def _suggest_type(rows: list[dict]) -> str:
-    one = feed_side_mode()
-    if one != "both":
-        return one
-    feeds = counted_feeds([x for x in rows if not x.get("hidden")])
-    last = max(feeds, key=lambda x: x["at"]) if feeds else None
-    return {"L": "R", "R": "L"}.get(last["side"], "L") if last else "L"
+    return "breast"  # no left/right any more: the timer starts on breast (bottle is one tap)
 
 
 def _type(v: Any) -> str:
     s = _SIDE_WORDS.get(str(v or "").strip().lower(), "")
     if not s:
-        raise ValueError("type must be L, R or bottle")
-    return s
+        raise ValueError("type must be breast or bottle")
+    return "breast" if s in ("L", "R") else s
 
 
 def feed_timer_get(user: dict, now: datetime | None = None) -> dict:
@@ -1018,7 +1023,7 @@ def feed_timer_start(user: dict, type: str | None = None, at: str | None = None,
 
 
 def feed_timer_switch(user: dict, type: str, timer_id: str | None = None, now: datetime | None = None) -> dict:
-    """Left / Right / Bottle on the running timer. Switching keeps every side's minutes."""
+    """Breast / Bottle on the running timer. Switching keeps every side's minutes."""
     _can_write(user)
     t = _utc(now)
     settle_timer(t)
@@ -1055,11 +1060,11 @@ def _timer_entry(tm: dict, end: datetime, by: str, t: datetime, fields_in: dict,
     mins = _segment_minutes(tm, end, final=True)
     if _last_is_blip(tm["segments"], end):
         tm["segments"] = tm["segments"][:-1]  # the final mis-tap is not in the record either
-    breast = {k: v for k, v in mins.items() if k in ("L", "R")}
+    breast = {k: v for k, v in mins.items() if k in ("breast", "L", "R")}  # L / R: a timer already running
     bottle_min = mins.get("bottle")
     f = fields_in
     if breast:
-        fields = _feed_fields(next(iter(breast)), None, f.get("oz"), f.get("milk"), f.get("outcome"), breast, f.get("left_oz"), f.get("ml"), f.get("left_ml"))
+        fields = _feed_fields("breast", round(sum(breast.values()), 1), f.get("oz"), f.get("milk"), f.get("outcome"), None, f.get("left_oz"), f.get("ml"), f.get("left_ml"))
         if bottle_min and not fields.get("oz") and f.get("outcome") != "none":
             fields["then_bottle"] = True
     else:
@@ -1250,8 +1255,7 @@ def parse_note_rows(content: str, user: str) -> list[dict]:
             row["kind"] = "feed"
             row["side"] = (
                 "bottle" if "bottle" in blob
-                else "L" if re.search(r"\bleft\b|\bl\b", blob)
-                else "R" if re.search(r"\bright\b|\br\b", blob)
+                else "breast" if re.search(r"\bleft\b|\bl\b|\bright\b|\br\b|breast", blob)
                 else "bottle"
             )
             m = re.search(r"(\d+(?:\.\d+)?)\s*(?:min|m\b)", blob)

@@ -132,23 +132,23 @@ TOOL_SCHEMAS = [
         "name": "add_baby_entry",
         "description": (
             "Log something about the baby (shared by the whole family; records who logged it). "
-            "kind = feed (needs side: L, R or bottle; optional minutes or oz), diaper (needs "
+            "kind = feed (needs side: breast or bottle; optional minutes or oz), diaper (needs "
             "diaper: wet, dirty or both), sleep (start at; optional end_at, else the baby is "
             "asleep until stopped) or note (needs note). `at` = when it happened, e.g. '3:10 AM' "
             "(today, or yesterday if that is still ahead) or '2026-12-25T03:10'; default now. "
-            "'Fed at 3:10 left 15 min' = kind feed, side L, minutes 15, at '3:10 AM'."
+            "'Fed at 3:10 breast 15 min' = kind feed, side breast, minutes 15, at '3:10 AM'."
         ),
         "input_schema": _obj(
             {
                 "kind": {"type": "string", "enum": ["feed", "sleep", "diaper", "note"]},
                 "at": {"type": "string"},
-                "side": {"type": "string", "enum": ["L", "R", "bottle"]},
+                "side": {"type": "string", "enum": ["breast", "bottle", "L", "R"], "description": "breast or bottle (L / R from old callers are saved as breast)"},
                 "minutes": {"type": "number"},
                 "oz": {"type": "number"},
                 "ml": {"type": "number", "description": "Amount in millilitres (kept exactly; use instead of oz)"},
                 "left_ml": {"type": "number"},
                 "outcome": {"type": "string", "description": "Breast: well, little or none (didn't latch = an attempt, not a feed). Bottle: finished, left_some or refused (an attempt)."},
-                "sides": {"type": "object", "description": "Minutes per breast, e.g. {\"L\": 8, \"R\": 5}"},
+                "sides": {"type": "object", "description": "Old callers only: minutes per breast, e.g. {\"L\": 8, \"R\": 5}; saved as one breast feed with the total"},
                 "milk": {"type": "string", "enum": ["breastmilk", "formula"]},
                 "left_oz": {"type": "number"},
                 "diaper": {"type": "string", "enum": ["wet", "dirty", "both"]},
@@ -173,8 +173,8 @@ TOOL_SCHEMAS = [
     {
         "name": "baby_summary",
         "description": (
-            "The baby card in one read: time since the last feed and which side (and the side to "
-            "use next), last diaper, sleep so far today, whether the baby is asleep now, feeds "
+            "The baby card in one read: time since the last feed (breast or bottle; "
+            "there is no left/right and no next-side suggestion), last diaper, sleep so far today, whether the baby is asleep now, feeds "
             "and diapers today, and 'next feed around' from the average gap between feeds."
         ),
         "input_schema": _NONE,
@@ -186,8 +186,8 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "log_feed",
-        "description": "Log a baby feed. side L or R (breast, with minutes, or sides {L:8,R:5}) or bottle (with oz and milk breastmilk = pumped, or formula). outcome: breast well/little/none, bottle finished/left_some/refused (none or refused = an ATTEMPT: kept in the log but not counted as a feed). A breast feed with oz = then a bottle, same entry. left_oz = bottle left over.",
-        "input_schema": _obj({"side": {"type": "string", "enum": ["L", "R", "bottle"]}, "minutes": {"type": "number"}, "sides": {"type": "object"}, "outcome": {"type": "string", "enum": ["well", "little", "none", "finished", "left_some", "refused"]}, "left_oz": {"type": "number"}, "oz": {"type": "number"}, "ml": {"type": "number", "description": "millilitres, kept exactly (instead of oz)"}, "left_ml": {"type": "number"}, "milk": {"type": "string", "enum": ["breastmilk", "formula"]}, "at": {"type":"string","description":"When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}, "note": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string", "enum": ["sleepy", "took_poorly", "spit_up", "good_feed"]}}}, ["side"]),
+        "description": "Log a baby feed. side breast (with minutes; old L / R / sides {L:8,R:5} are accepted and saved as one breast feed with the minutes added) or bottle (with oz and milk breastmilk = pumped, or formula). outcome: breast well/little/none, bottle finished/left_some/refused (none or refused = an ATTEMPT: kept in the log but not counted as a feed). A breast feed with oz = then a bottle, same entry. left_oz = bottle left over.",
+        "input_schema": _obj({"side": {"type": "string", "enum": ["breast", "bottle", "L", "R"], "description": "breast or bottle. L / R are still accepted from old callers and are saved as breast."}, "minutes": {"type": "number"}, "sides": {"type": "object"}, "outcome": {"type": "string", "enum": ["well", "little", "none", "finished", "left_some", "refused"]}, "left_oz": {"type": "number"}, "oz": {"type": "number"}, "ml": {"type": "number", "description": "millilitres, kept exactly (instead of oz)"}, "left_ml": {"type": "number"}, "milk": {"type": "string", "enum": ["breastmilk", "formula"]}, "at": {"type":"string","description":"When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}, "note": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string", "enum": ["sleepy", "took_poorly", "spit_up", "good_feed"]}}}, ["side"]),
     },
     {
         "name": "log_pump",
@@ -221,7 +221,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "edit_baby_entry",
-        "description": "Fix a baby log entry by id: at, end_at, side, minutes, oz, milk, diaper or note.",
+        "description": "Fix a baby log entry by id: at, end_at, side (breast or bottle; old L / R entries show as Breast), minutes, oz, milk, diaper or note.",
         "input_schema": _obj({"id": {"type": "string"}, "at": {"type": "string"}, "end_at": {"type": "string"}, "side": {"type": "string"}, "minutes": {"type": "number"}, "oz": {"type": "number"}, "ml": {"type": "number"}, "left_ml": {"type": "number"}, "milk": {"type": "string"}, "diaper": {"type": "string"}, "note": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}}, ["id"]),
     },
     {
@@ -236,7 +236,7 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "set_feed_side_mode",
-        "description": "Which breast the baby feeds from for now, for the whole family (both phones): both (alternate, default), L (left only) or R (right only). The next-side suggestion, ring and text follow it. Logged feeds are never changed.",
+        "description": "No longer used: feeds are logged as breast or bottle, with no left/right and no next-side suggestion. The call is accepted and stored for old callers but changes nothing on screen. Logged feeds are never changed.",
         "input_schema": _obj({"mode": {"type": "string", "enum": ["both", "L", "R"]}}, ["mode"]),
     },
     {
