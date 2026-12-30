@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.23 (2026-12-29, simpler family sharing + polish)
+
+### Changed
+- Helper health: no consent step; parents share health (sleep and watch data too) by default; a parent grants a helper directly; "Elora" ticks the baby once; plain 403 text for health writes.
+- Account page no longer crashes on a missing list; Timezone removed from the Settings subtitle and Account; 4 stale tests fixed.
+
 ## 0.13.22 (2026-12-29, feed sheet polish)
 
 ### Changed
