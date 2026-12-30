@@ -146,7 +146,7 @@ def _need_write(viewer: dict, owner: str, records: bool = True) -> None:
     if family_scope.is_guest(viewer):
         raise AccessDenied("Guests can't add to a health record.")
     if owner != BABY and owner != viewer["name"] and not (records and _spouse_may_write(viewer, owner)):
-        raise AccessDenied(f"{owner} has not let a spouse change their health record. Only they can.")
+        raise AccessDenied("Not allowed: no write access for this person.")
 
 
 def _need_add(viewer: dict, owner: str) -> None:
@@ -163,7 +163,7 @@ def _need_add(viewer: dict, owner: str) -> None:
     if not any(u["name"] == owner for u in _spouses_of(viewer["name"])):
         raise AccessDenied(f"{owner} is not a grown-up in this family.")
     if not _spouse_may_write(viewer, owner):
-        raise AccessDenied(f"{owner} has not let a spouse add to their health record. Only they can turn that on.")
+        raise AccessDenied("Not allowed: no write access for this person.")
 
 
 def stamp_for(viewer: dict, owner: str) -> str:

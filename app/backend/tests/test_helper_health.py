@@ -86,8 +86,8 @@ def test_elora_shows_once_even_with_her_own_account(app_client, parent, dad):
     user, _ = _helper_client(app_client, parent, ["health"])
     # ticking by the account name or by 'baby' ends up as one entry
     assert helper_sections.set_health_members(user["id"], ["baby", "baby"])["health_members"] == ["baby"]
-    with pytest.raises(ValueError):
-        helper_sections.set_health_members(user["id"], ["Elora"])
+    # her account name is the same person: it points at the baby too (no second entry)
+    assert helper_sections.set_health_members(user["id"], ["Elora"])["health_members"] == ["baby"]
 
 
 def test_parent_screen_picker_api(app_client, parent, dad):
@@ -154,3 +154,10 @@ def test_tabs_follow_switched_on_sections(app_client, parent):
     # her one tab works, the section she lost is refused, and a page outside her tabs is refused
     assert c.get(f"{D}/baby/summary").status_code == 403
     assert c.get("/api/v1/tasks").status_code == 403
+
+
+def test_old_elora_tick_points_at_baby():
+    """An old helper tick stored under 'Elora' means the baby records, same names the picker hides."""
+    for raw in ("Elora", " elora ", "baby", "The Baby"):
+        assert helper_sections._norm_member(raw) == helper_sections.BABY
+    assert helper_sections._norm_member("Dad") == "dad"

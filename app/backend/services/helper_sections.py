@@ -116,7 +116,7 @@ def has(user: dict, section: str) -> bool:
 
 def _norm_member(raw: str) -> str:
     r = (raw or "").strip().lower()
-    return BABY if r in (BABY, "the baby") else r
+    return BABY if r in (BABY, "the baby", "elora") else r
 
 
 def picked_members(user: dict) -> list[str]:
