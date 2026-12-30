@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.26 (2026-12-30, breast or bottle)
+
+- Feed logger: Breast / Bottle only; no Left/Right, no next-side ring or text, no "Feeding from" setting; old L/R feeds show as Breast; MCP log_feed takes side breast (L/R still accepted).
+
 ## 0.13.25 (2026-12-30, next feed)
 
 - Next feed = last feed + a set gap (day 3 h, night 4.5 h, per-baby settings, editable night window); average gap shown as info only; overdue shown.

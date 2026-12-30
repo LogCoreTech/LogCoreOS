@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.26",
+      "date": "2026-12-30",
+      "highlights": [
+        "Logging a feed is now just Breast or Bottle. No more Left or Right, and no \"next side\" reminder.",
+        "Older feeds logged as Left or Right now show as Breast.",
+        "Altair and other AI tools can log a feed with side breast or bottle (left and right still work)."
+      ]
+    },
+    {
       "version": "0.13.25",
       "date": "2026-12-30",
       "highlights": [
