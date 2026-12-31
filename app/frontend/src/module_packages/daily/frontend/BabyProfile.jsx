@@ -15,6 +15,7 @@ const FIELDS = [
   ['length_in', 'Length (inches)', 'num'],
   ['head_circumference_in', 'Head (inches)', 'num'], ['apgar_1', 'APGAR 1 min', 'num'], ['apgar_5', 'APGAR 5 min', 'num'],
   ['feed_timer_limit', 'Stop a running feed timer by itself after (minutes, default 45)', 'num'],
+  ['wet_diaper_min_doctor', 'Wet diapers per day, per her doctor', 'num'],
   ['notes', 'Notes'],
 ]
 

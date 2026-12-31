@@ -15,6 +15,7 @@ _PROFILE = {
     "length_in": {"type": "number"}, "head_circumference_in": {"type": "number"},
     "apgar_1": {"type": "number"}, "apgar_5": {"type": "number"}, "notes": {"type": "string"},
     "feed_unit": {"type": "string", "enum": ["oz", "ml"], "description": "The family-wide unit for feed and pump amounts (both phones follow it)"},
+    "wet_diaper_min_doctor": {"type": ["integer", "string", "null"], "description": "Wet diapers per day her doctor said (1-20); null or blank clears it (general chart)"},
 }
 _AT = {"type": "string", "description": "When it happened, e.g. 3:10 AM or 2026-12-25T03:10; default now"}
 _NONE = {"type": "object", "properties": {}, "required": []}
@@ -226,12 +227,12 @@ TOOL_SCHEMAS = [
     },
     {
         "name": "get_baby_profile",
-        "description": "The baby's profile and birth record (blank fields are empty), and the Contacts record id.",
+        "description": "The baby's profile and birth record (blank fields are empty), and the Contacts record id. wet_diaper_min_doctor = the wet diapers per day her doctor said (blank = the general chart).",
         "input_schema": _NONE,
     },
     {
         "name": "update_baby_profile",
-        "description": "Change the baby's profile fields (only the ones given). Plain facts only.",
+        "description": "Change the baby's profile fields (only the ones given). Plain facts only. wet_diaper_min_doctor = wet diapers per day per her doctor (whole number 1-20; the newborn card then shows it as 'N+ per her doctor'); send null or blank to clear it.",
         "input_schema": _obj(_PROFILE),
     },
     {

@@ -484,6 +484,55 @@ def test_newborn_block_counts_the_last_24_hours_not_since_midnight(users):
     assert s["wet_today"] == 3  # since local midnight (2 h, 5 h and 9 h ago); the 24 h block above sees 5
 
 
+def _wet_row(user="Anna"):
+    return next(r for r in baby.summary(user, NOW)["newborn"]["rows"] if r["label"] == "Wet")
+
+
+def test_doctor_wet_number_blank_uses_general_chart(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    baby_profile.update(anna, {"birth_date": "2026-12-20"})  # day 6: general chart says 6+
+    r = _wet_row()
+    assert r["want"] == 6 and "source" not in r
+
+
+def test_doctor_wet_number_replaces_chart_and_is_labeled(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    baby_profile.update(anna, {"birth_date": "2026-12-20", "wet_diaper_min_doctor": 3})
+    for h in (2, 5, 9):
+        baby.add_entry(anna, "diaper", diaper="wet", at=ago(h * 60), now=NOW)
+    r = _wet_row()
+    assert r["want"] == 3 and r["have"] == 3 and r["ok"] and r["source"] == "per her doctor"
+    baby_profile.update(anna, {"wet_diaper_min_doctor": ""})  # blank = back to the chart
+    r = _wet_row()
+    assert r["want"] == 6 and not r["ok"] and "source" not in r
+
+
+def test_doctor_wet_number_through_the_mcp_door_sets_and_clears(users):
+    anna, _ = users
+    born = (datetime.now(timezone.utc) - timedelta(days=5)).date().isoformat()  # summary() uses the real clock
+    out = execute("update_baby_profile", {"birth_date": born, "wet_diaper_min_doctor": 3}, anna)
+    assert out["wet_diaper_min_doctor"] == 3
+    assert execute("get_baby_profile", {}, anna)["wet_diaper_min_doctor"] == 3
+    assert execute("get_baby_today", {}, anna)["newborn"]["rows"][0]["source"] == "per her doctor"
+    out = execute("update_baby_profile", {"wet_diaper_min_doctor": None}, anna)
+    assert out["wet_diaper_min_doctor"] is None
+    assert "source" not in execute("get_baby_today", {}, anna)["newborn"]["rows"][0]
+
+
+def test_doctor_wet_number_validation(users):
+    from module_packages.daily.backend import baby_profile
+
+    anna, _ = users
+    for bad in (0, -2, 2.5, "abc", 21, True):
+        with pytest.raises(ValueError):
+            baby_profile.update(anna, {"wet_diaper_min_doctor": bad})
+    assert baby_profile.update(anna, {"wet_diaper_min_doctor": "4"})["wet_diaper_min_doctor"] == 4
+
+
 def test_newborn_block_gone_after_two_weeks_or_without_birth_date(users):
     from module_packages.daily.backend import baby_profile
 

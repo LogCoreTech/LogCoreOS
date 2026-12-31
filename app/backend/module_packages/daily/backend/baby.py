@@ -719,10 +719,18 @@ def newborn_block(rows: list[dict], t: datetime, tz: ZoneInfo, prof: dict) -> di
             wet += e["diaper"] in ("wet", "both")
             dirty += e["diaper"] in ("dirty", "both")
     want_wet = EXPECT_WET.get(day, 6)
+    doctor_wet = prof.get("wet_diaper_min_doctor")
+    if isinstance(doctor_wet, int) and not isinstance(doctor_wet, bool) and doctor_wet >= 1:
+        want_wet = doctor_wet  # her doctor's number replaces the general chart
+    else:
+        doctor_wet = None
     want_dirty = EXPECT_STOOL.get(day, 3)
 
-    def row(label, have, want, plus=True):
-        return {"label": label, "have": have, "want": want, "plus": plus, "ok": have >= want}
+    def row(label, have, want, plus=True, source=None):
+        r = {"label": label, "have": have, "want": want, "plus": plus, "ok": have >= want}
+        if source:
+            r["source"] = source
+        return r
 
     tips = []
     if 2 <= day <= 5:
@@ -734,7 +742,7 @@ def newborn_block(rows: list[dict], t: datetime, tz: ZoneInfo, prof: dict) -> di
         "hours_old": round(age_h),
         "since": _iso(since),
         "partial": age_h < 24,
-        "rows": [row("Wet", wet, want_wet), row("Dirty", dirty, want_dirty), row("Feeds", feeds, EXPECT_FEEDS)],
+        "rows": [row("Wet", wet, want_wet, source="per her doctor" if doctor_wet else None), row("Dirty", dirty, want_dirty), row("Feeds", feeds, EXPECT_FEEDS)],
         "tips": tips,
         "note": "A general guide, not medical advice. Call the pediatrician if you are worried or counts stay low.",
     }

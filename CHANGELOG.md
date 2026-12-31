@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.28 (2026-12-31, doctor's wet-diaper number)
+
+- Baby profile has a new optional field, "Wet diapers per day, per her doctor" (`wet_diaper_min_doctor`, a whole number 1 to 20; blank clears it). When set, the newborn card's Wet target uses it and reads "3+ per her doctor" instead of the general chart (6+ from day 6). Set or clear it with `update_baby_profile` (null or blank clears); `get_baby_profile` shows it. Babies without a number keep the general chart.
+
 ## 0.13.27 (2026-12-30, baby health records)
 
 - Baby health log: three new record types, each with an MCP tool (`log_baby_breathing_event`, `log_baby_vital_reading`, `log_baby_hospital_stay`; fix with `edit_baby_health_record`, remove with `hide_baby_health_record`), an add screen on the History timeline and rows on it. Breathing / color event (BRUE or apnea spell: oxygen, duration, repeats, color, tone, breathing, what was done, minutes since last feed filled from the feed log); oxygen / heart-rate reading (with an oxygen line chart); hospital stay (ER visit / admission / transfer / discharge, linked to existing lab, visit and event records). Oxygen under 90, pale / blue / gray, limp or not responding shows the plain line "Ask her doctor." Plain facts only.

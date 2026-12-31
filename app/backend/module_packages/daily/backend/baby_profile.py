@@ -19,7 +19,7 @@ TEXT = (
     "blood_type", "notes",
 )
 NUMBERS = ("birth_weight_oz", "length_in", "head_circumference_in", "apgar_1", "apgar_5")
-FIELDS = TEXT + NUMBERS + ("contact_id", "member_id", "member_name", "feed_unit", "feed_timer_limit", "feed_side_mode", "feed_interval_hours", "day_interval_h", "night_interval_h", "night_start", "night_end")
+FIELDS = TEXT + NUMBERS + ("contact_id", "member_id", "member_name", "feed_unit", "feed_timer_limit", "feed_side_mode", "feed_interval_hours", "day_interval_h", "night_interval_h", "night_start", "night_end", "wet_diaper_min_doctor")
 LB = 0.45359237 / 16  # kg per oz
 
 
@@ -65,6 +65,18 @@ def _clean(changes: dict) -> dict:
             if not 2 <= h <= 6 or (h * 2) != int(h * 2):
                 raise ValueError(f"{k} is 2 to 6 hours in half-hour steps")
             out["day_interval_h" if k == "feed_interval_hours" else k] = h
+    if "wet_diaper_min_doctor" in changes:  # her doctor's wet-diaper number; blank or null clears it
+        v = changes["wet_diaper_min_doctor"]
+        if v is None or (isinstance(v, str) and not v.strip()):
+            out["wet_diaper_min_doctor"] = None
+        else:
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                raise ValueError("Wet diapers per day (doctor) must be a whole number from 1 to 20") from None
+            if isinstance(v, bool) or f != int(f) or not 1 <= f <= 20:
+                raise ValueError("Wet diapers per day (doctor) must be a whole number from 1 to 20")
+            out["wet_diaper_min_doctor"] = int(f)
     for k in ("night_start", "night_end"):
         if changes.get(k) is not None and changes.get(k) != "":
             try:

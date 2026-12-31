@@ -215,6 +215,15 @@
   },
   "whats_new": [
     {
+      "version": "0.13.28",
+      "date": "2026-12-31",
+      "highlights": [
+        "The baby profile has a new box: wet diapers per day, per her doctor.",
+        "When it is filled in, the newborn card shows that number (for example \"3+ per her doctor\") instead of the general chart.",
+        "Leave it blank to keep the general chart. Altair can set or clear it too."
+      ]
+    },
+    {
       "version": "0.13.27",
       "date": "2026-12-30",
       "highlights": [

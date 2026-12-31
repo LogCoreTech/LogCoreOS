@@ -221,7 +221,7 @@ export default function BabyCard({ helper = false }) {
           <div className="grid grid-cols-3 gap-2 mt-1 text-center">
             {s.newborn.rows.map(r => (
               <div key={r.label} data-testid={`newborn-${r.label.toLowerCase()}`}>
-                <div className={`text-lg font-bold tabular-nums ${r.ok || s.newborn.partial ? '' : acc}`}>{r.have}<span className="block text-xs font-semibold text-charcoal-500">{s.newborn.partial ? `usual ${r.want}+/day` : `usual ${r.want}+`}</span></div>
+                <div className={`text-lg font-bold tabular-nums ${r.ok || s.newborn.partial ? '' : acc}`}>{r.have}<span className="block text-xs font-semibold text-charcoal-500">{r.source ? `${r.want}+ ${r.source}` : s.newborn.partial ? `usual ${r.want}+/day` : `usual ${r.want}+`}</span></div>
                 <div className="text-[11px] tracking-widest uppercase text-charcoal-500">{r.label}{r.ok && !s.newborn.partial ? ' ✓' : ''}</div>
               </div>
             ))}
