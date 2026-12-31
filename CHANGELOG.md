@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.27 (2026-12-30, baby health records)
+
 - Baby health log: three new record types, each with an MCP tool (`log_baby_breathing_event`, `log_baby_vital_reading`, `log_baby_hospital_stay`; fix with `edit_baby_health_record`, remove with `hide_baby_health_record`), an add screen on the History timeline and rows on it. Breathing / color event (BRUE or apnea spell: oxygen, duration, repeats, color, tone, breathing, what was done, minutes since last feed filled from the feed log); oxygen / heart-rate reading (with an oxygen line chart); hospital stay (ER visit / admission / transfer / discharge, linked to existing lab, visit and event records). Oxygen under 90, pale / blue / gray, limp or not responding shows the plain line "Ask her doctor." Plain facts only.
 
 ## 0.13.26 (2026-12-30, breast or bottle)

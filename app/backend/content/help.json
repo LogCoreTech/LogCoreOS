@@ -215,6 +215,16 @@
   },
   "whats_new": [
     {
+      "version": "0.13.27",
+      "date": "2026-12-30",
+      "highlights": [
+        "Baby health log has three new record types: breathing / color event, oxygen and heart-rate reading, and hospital stay.",
+        "Each has an add screen on the History timeline and shows as a row there; oxygen readings get a small line chart.",
+        "A very low oxygen reading, or pale / blue / gray color, shows the plain line \"Ask her doctor.\"",
+        "Altair and other AI tools can log them and fix or remove them later."
+      ]
+    },
+    {
       "version": "0.13.26",
       "date": "2026-12-30",
       "highlights": [
