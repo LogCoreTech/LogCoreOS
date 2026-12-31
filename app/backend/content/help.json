@@ -215,6 +215,13 @@
   },
   "whats_new": [
     {
+      "version": "0.13.29",
+      "date": "2026-12-31",
+      "highlights": [
+        "Logging a baby feed, diaper or sleep just after midnight with a time from late last night now saves on last night, not in the future."
+      ]
+    },
+    {
       "version": "0.13.28",
       "date": "2026-12-31",
       "highlights": [

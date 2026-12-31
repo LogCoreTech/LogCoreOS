@@ -876,3 +876,14 @@ def test_old_left_right_entries_are_kept_untouched_and_read_as_breast(users):
     n = baby.add_entry(anna, "feed", at=ago(5), side="R", sides={"L": 3, "R": 4}, now=NOW)
     assert n["side"] == "breast" and n["minutes"] == 7.0 and "sides" not in n
     assert baby.add_entry(anna, "feed", at=ago(4), side="breast", minutes=6, now=NOW)["side"] == "breast"
+
+
+def test_future_datetime_just_after_midnight_means_yesterday(users):
+    anna, _ = users
+    now = datetime(2026, 12, 31, 6, 52, tzinfo=timezone.utc)  # 12:52 AM Chicago, 12-31
+    e = baby.add_entry(anna, "diaper", diaper="wet", at="2026-12-31T23:23", now=now)
+    assert e["at"] == "2026-12-31T05:23:00+00:00"  # 11:23 PM on 12-30, not 12-31
+    e = baby.add_entry(anna, "diaper", diaper="wet", at="11:23 PM", now=now)
+    assert e["at"] == "2026-12-31T05:23:00+00:00"
+    e = baby.add_entry(anna, "diaper", diaper="wet", at="2026-12-31T00:30", now=now)  # past: untouched
+    assert e["at"] == "2026-12-31T06:30:00+00:00"

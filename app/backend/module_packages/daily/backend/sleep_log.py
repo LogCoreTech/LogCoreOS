@@ -233,7 +233,7 @@ def toggle(viewer, subject, now=None, at=None, entry_id=None):
     _need_write(viewer, subject)
     if subject == member_health.BABY:
         return baby.sleep_toggle(viewer, now=now, at=at, entry_id=entry_id)
-    t = baby._parse(at, viewer["name"], "at") if at else _utc(now)
+    t = baby._parse(at, viewer["name"], "at", now, past=True) if at else _utc(now)
     box = {}
 
     def mutate(cur):

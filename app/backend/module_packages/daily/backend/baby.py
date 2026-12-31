@@ -123,10 +123,13 @@ def _tz(user: str) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
-def _parse(value: Any, user: str, name: str = "time") -> datetime:
+def _parse(value: Any, user: str, name: str = "time", now: datetime | None = None, past: bool = False) -> datetime:
     """An ISO string. With no offset it is read in the person's own timezone;
     a bare time like "03:10" means that time today (or yesterday if that is
-    still in the future, so "fed at 11:50 PM" said at 12:10 AM is right)."""
+    still in the future, so "fed at 11:50 PM" said at 12:10 AM is right). A full
+    date-time with no offset that is still ahead and lands on today (the caller worked out
+    "today" at 12:52 AM and sent 2026-12-31T23:23) means yesterday too. `past=True` (a thing
+    that already happened: feeds, diapers, sleep) turns that on; other callers keep the time."""
     text = str(value).strip()
     m = re.fullmatch(r"(\d{1,2}):(\d{2})\s*([AaPp][Mm])?", text)
     tz = _tz(user)
@@ -136,7 +139,7 @@ def _parse(value: Any, user: str, name: str = "time") -> datetime:
             h = h % 12 + (12 if m.group(3).lower() == "pm" else 0)
         if h > 23 or mi > 59:
             raise ValueError(f"{name} must be a time like 3:10 AM or 2026-12-25T03:10")
-        local_now = datetime.now(timezone.utc).astimezone(tz)
+        local_now = _utc(now).astimezone(tz)
         dt = datetime.combine(local_now.date(), time(h, mi), tzinfo=tz)
         if dt > local_now + timedelta(minutes=5):
             dt -= timedelta(days=1)
@@ -147,6 +150,9 @@ def _parse(value: Any, user: str, name: str = "time") -> datetime:
         raise ValueError(f"{name} must be a time like 3:10 AM or 2026-12-25T03:10") from exc
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz)
+        local_now = _utc(now).astimezone(tz)
+        if past and dt > local_now + timedelta(minutes=5) and dt.date() == local_now.date():
+            dt -= timedelta(days=1)
     return dt.astimezone(timezone.utc)
 
 
@@ -391,7 +397,7 @@ def add_entry(
     kind = (kind or "").strip().lower()
     if kind not in KINDS:
         raise ValueError("kind must be feed, sleep, diaper, pump, tummy or note")
-    when = _parse(at, name, "at") if at else _utc(now)
+    when = _parse(at, name, "at", now, past=True) if at else _utc(now)
     e: dict[str, Any] = {
         "id": entry_id or uuid.uuid4().hex[:10],
         "kind": kind,

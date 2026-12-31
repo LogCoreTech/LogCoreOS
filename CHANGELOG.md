@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.29 (2026-12-31, baby log time after midnight)
+
+- Fixed: a baby log time that is still ahead today, sent as a full date-time with no offset (for example 2026-12-31T23:23 at 12:52 AM), now lands on yesterday instead of in the future. Applies to feeds, diapers, sleep and the other past-tense logs; times with an offset and bare clock times behave as before.
+
 ## 0.13.28 (2026-12-31, doctor's wet-diaper number)
 
 - Baby profile has a new optional field, "Wet diapers per day, per her doctor" (`wet_diaper_min_doctor`, a whole number 1 to 20; blank clears it). When set, the newborn card's Wet target uses it and reads "3+ per her doctor" instead of the general chart (6+ from day 6). Set or clear it with `update_baby_profile` (null or blank clears); `get_baby_profile` shows it. Babies without a number keep the general chart.
