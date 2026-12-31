@@ -152,14 +152,15 @@ EDITABLE = {
     "document": ("at", "title", "doc_kind", "note"),
 }
 
-_SSN = re.compile(r"(?<![0-9A-Za-z])\d{3}[- ]?\d{2}[- ]?\d{4}(?![0-9A-Za-z])")  # not inside a record id like b465339963
+_SSN = re.compile(r"(?<!\d)\d{3}[- ]?\d{2}[- ]?\d{4}(?!\d)")
+_RECORD_ID = re.compile(r"\b[a-z][0-9a-f]{9}\b")  # a record id like b465339963 / d348de0b1c: its digits are not a number
 SSN_MESSAGE = ("That looks like a Social Security number. Don't store it here; "
                "just note that the card was requested or filed.")
 
 
 def no_ssn(*texts) -> None:
     for t in texts:
-        if t is not None and _SSN.search(str(t)):
+        if t is not None and _SSN.search(_RECORD_ID.sub(" ", str(t))):
             raise ValueError(SSN_MESSAGE)
 
 
@@ -171,11 +172,11 @@ def _key(text: str) -> str:
     return re.sub(r"[\s\-/]+", "_", (text or "").strip().lower()).strip("_")
 
 
-def _num(v, name: str, lo: float = 0, hi: float | None = None) -> float | None:
+def _num(v, name: str, lo: float = 0, hi: float | None = None, zero_ok: bool = False) -> float | None:
     if v in (None, ""):
         return None
     n = float(v)
-    if n <= lo and lo == 0:
+    if n <= lo and lo == 0 and not zero_ok:
         raise ValueError(f"{name} must be more than 0")
     if n < lo or (hi is not None and n > hi):
         raise ValueError(f"{name} looks wrong")
@@ -390,6 +391,11 @@ def revalidate_edit(new: dict, changes: dict) -> dict:
                              new.get("where", ""), new.get("note", ""), st if new["kind"] == "blood_spot" else "")
             new.update(c)
     elif ty == "breathing_event":
+        if "at" in sent and new.get("minutes_since_feed_auto") and "minutes_since_feed" not in sent:
+            m = _auto_feed_minutes(None, new["at"])  # the time moved: redo the automatic number
+            new["minutes_since_feed"] = m
+            if m is None:
+                new.pop("minutes_since_feed_auto", None)
         keep = {k: new.get(k) for k in ("minutes_since_feed_auto",)}
         c = clean_breathing_event({**new, **keep})
         if "minutes_since_feed" in sent:
@@ -400,6 +406,7 @@ def revalidate_edit(new: dict, changes: dict) -> dict:
         new.update(clean_vital_reading(new))
     elif ty == "hospital_stay":
         new.update(clean_hospital_stay(new))
+        _check_links(new["test_ids"] + new["linked_ids"], new["id"])
     elif ty == "allergy":
         new.update(clean_allergy(new.get("what"), new.get("reaction", ""), new.get("severity") or "unknown", new.get("note", "")))
     elif ty == "document":
@@ -488,14 +495,16 @@ def _list(v, name: str, limit: int = 40) -> list[str]:
 
 
 def _int(v, name: str, lo: float = 0, hi: float | None = None):
-    n = _num(v, name, lo=lo, hi=hi) if v not in (None, "") else None
+    n = _num(v, name, lo=lo, hi=hi, zero_ok=lo == 0) if v not in (None, "") else None
     return None if n is None else int(round(n))
 
 
 def event_flag(c: dict) -> bool:
-    """Plain rule: low oxygen, pale / blue / gray, limp or not responding."""
+    """Plain rule: low oxygen, pale / blue / gray, limp, not responding, gasping / choking, CPR or 911."""
     return bool((c.get("lowest_spo2") is not None and c["lowest_spo2"] < LOW_OXYGEN)
-                or c.get("color") in ("pale", "blue", "gray") or c.get("tone") == "limp" or c.get("responsive") is False)
+                or c.get("color") in ("pale", "blue", "gray") or c.get("tone") == "limp" or c.get("responsive") is False
+                or c.get("breathing") in ("gasping", "choking")
+                or bool(set(c.get("actions") or []) & {"cpr", "called_911"}))
 
 
 def clean_breathing_event(c: dict) -> dict:
