@@ -23,7 +23,8 @@ from typing import Any, Callable
 
 from module_packages.daily.backend import baby
 
-NEW_TYPES = ("lab", "screen", "birth", "procedure", "body_event", "allergy", "document")
+NEW_TYPES = ("lab", "screen", "birth", "procedure", "body_event", "allergy", "document",
+             "breathing_event", "vital_reading", "hospital_stay")
 MEDICAL_TYPES = (
     "temp", "measure", "jaundice", "medicine", "symptom", "appointment", "vaccine", "milestone",
 ) + NEW_TYPES
@@ -121,7 +122,26 @@ DOC_TYPES = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", 
 DOC_MIME = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png", "webp": "image/webp",
             "heic": "image/heic"}
 
+# Breathing / color events, oxygen + heart-rate readings and hospital stays (owner 2026-12-30).
+EVENT_COLORS = ("normal", "pale", "blue", "gray")
+EVENT_TONES = ("normal", "limp", "stiff", "jerking")
+EVENT_BREATHING = ("normal", "paused", "gasping", "choking")
+EVENT_ACTIONS = ("stimulation", "repositioning", "back_blows", "cpr", "called_911")
+EVENT_STATES = ("normal", "groggy", "sleepy")
+EVENT_SOURCES = ("owlet", "hospital_monitor", "parent_saw_it", "other")
+READING_METRICS = {"oxygen": ("Oxygen", "%"), "heart_rate": ("Heart rate", "bpm"), "breathing_rate": ("Breathing rate", "breaths/min")}
+READING_SOURCES = ("owlet", "hospital_monitor", "other")
+STAY_TYPES = ("er_visit", "admission", "transfer", "discharge")
+LOW_OXYGEN = 90  # a reading or event below this says "ask her doctor"
+LIST_FIELDS = {"actions", "tests", "test_ids", "doctors", "follow_ups", "linked_ids"}
+NUM_FIELDS = {"duration_s", "repeats", "gap_s", "lowest_spo2", "heart_rate", "recovery_s", "minutes_since_feed", "num"}
+TRI_FIELDS = {"responsive", "spit_up"}
 EDITABLE = {
+    "breathing_event": ("at", "duration_s", "repeats", "gap_s", "lowest_spo2", "heart_rate", "color", "tone", "responsive",
+                        "breathing", "actions", "recovery_s", "state_after", "minutes_since_feed", "spit_up", "source", "note"),
+    "vital_reading": ("at", "metric", "value", "unit", "source", "note"),
+    "hospital_stay": ("at", "stay_type", "place", "unit", "reason", "tests", "test_ids", "doctors", "said",
+                      "discharge_instructions", "follow_ups", "linked_ids", "note"),
     "lab": ("at", "value", "unit", "range", "where", "note", "flagged"),
     "screen": ("at", "status", "result", "left", "right", "where", "note"),
     "birth": ("at", "gestational_weeks", "gestational_days", "delivery_type", "apgar_1", "apgar_5",
@@ -132,7 +152,7 @@ EDITABLE = {
     "document": ("at", "title", "doc_kind", "note"),
 }
 
-_SSN = re.compile(r"(?<!\d)\d{3}[- ]?\d{2}[- ]?\d{4}(?!\d)")
+_SSN = re.compile(r"(?<![0-9A-Za-z])\d{3}[- ]?\d{2}[- ]?\d{4}(?![0-9A-Za-z])")  # not inside a record id like b465339963
 SSN_MESSAGE = ("That looks like a Social Security number. Don't store it here; "
                "just note that the card was requested or filed.")
 
@@ -369,6 +389,17 @@ def revalidate_edit(new: dict, changes: dict) -> dict:
             c = clean_screen(new["kind"], new.get("result", ""), new.get("left", ""), new.get("right", ""),
                              new.get("where", ""), new.get("note", ""), st if new["kind"] == "blood_spot" else "")
             new.update(c)
+    elif ty == "breathing_event":
+        keep = {k: new.get(k) for k in ("minutes_since_feed_auto",)}
+        c = clean_breathing_event({**new, **keep})
+        if "minutes_since_feed" in sent:
+            c.pop("minutes_since_feed_auto", None)  # he typed it: no longer the automatic number
+        new.pop("minutes_since_feed_auto", None)
+        new.update(c)
+    elif ty == "vital_reading":
+        new.update(clean_vital_reading(new))
+    elif ty == "hospital_stay":
+        new.update(clean_hospital_stay(new))
     elif ty == "allergy":
         new.update(clean_allergy(new.get("what"), new.get("reaction", ""), new.get("severity") or "unknown", new.get("note", "")))
     elif ty == "document":
@@ -427,6 +458,163 @@ def log_body_event(user, kind, label="", note="", at=None, now=None) -> dict:
 
 def log_allergy(user, what, reaction="", severity="unknown", note="", at=None, now=None) -> dict:
     return _decorate(_bh()._add(user, "allergy", clean_allergy(what, reaction, severity, note), now, at))
+
+
+# -- breathing / color events, readings, hospital stays ------------------------------------------
+
+
+def _tri(v, name: str):
+    """yes / no / not known (None) from a bool or words."""
+    if v is None or (isinstance(v, str) and v.strip().lower() in ("", "unknown", "?", "not sure")):
+        return None
+    if isinstance(v, bool):
+        return v
+    t = str(v).strip().lower()
+    if t in ("yes", "y", "true", "1"):
+        return True
+    if t in ("no", "n", "false", "0"):
+        return False
+    raise ValueError(f"{name} must be yes or no")
+
+
+def _list(v, name: str, limit: int = 40) -> list[str]:
+    if v in (None, ""):
+        return []
+    if isinstance(v, str):
+        v = [x for x in re.split(r"[\n;]+", v)]
+    if not isinstance(v, (list, tuple)):
+        raise ValueError(f"{name} must be a list")
+    return [t for t in (_s(x, 400) for x in v) if t][:limit]
+
+
+def _int(v, name: str, lo: float = 0, hi: float | None = None):
+    n = _num(v, name, lo=lo, hi=hi) if v not in (None, "") else None
+    return None if n is None else int(round(n))
+
+
+def event_flag(c: dict) -> bool:
+    """Plain rule: low oxygen, pale / blue / gray, limp or not responding."""
+    return bool((c.get("lowest_spo2") is not None and c["lowest_spo2"] < LOW_OXYGEN)
+                or c.get("color") in ("pale", "blue", "gray") or c.get("tone") == "limp" or c.get("responsive") is False)
+
+
+def clean_breathing_event(c: dict) -> dict:
+    f = {
+        "duration_s": _int(c.get("duration_s"), "duration", lo=0, hi=86400),
+        "repeats": _int(c.get("repeats") if c.get("repeats") not in (None, "") else 1, "repeats", lo=1, hi=500),
+        "gap_s": _int(c.get("gap_s"), "gap between repeats", lo=0, hi=86400),
+        "lowest_spo2": _num(c.get("lowest_spo2"), "lowest oxygen", lo=1, hi=100),
+        "heart_rate": _int(c.get("heart_rate"), "heart rate", lo=1, hi=400),
+        "color": pick(c.get("color") or "normal", EVENT_COLORS, "color"),
+        "tone": pick(c.get("tone") or "normal", EVENT_TONES, "body tone"),
+        "responsive": _tri(c.get("responsive"), "responsive"),
+        "breathing": pick(c.get("breathing") or "normal", EVENT_BREATHING, "breathing"),
+        "actions": [], "recovery_s": _int(c.get("recovery_s"), "recovery time", lo=0, hi=86400),
+        "state_after": pick(c.get("state_after") or "normal", EVENT_STATES, "state after"),
+        "minutes_since_feed": _int(c.get("minutes_since_feed"), "minutes since last feed", lo=0, hi=100000),
+        "spit_up": _tri(c.get("spit_up"), "spit-up"),
+        "source": pick(c.get("source") or "parent_saw_it", EVENT_SOURCES, "source"),
+        "note": _s(c.get("note"), 6000),
+    }
+    seen: list[str] = []
+    for a in _list(c.get("actions"), "what was done"):
+        k = pick(a, EVENT_ACTIONS, "what was done")
+        if k not in seen:
+            seen.append(k)
+    f["actions"] = seen
+    if c.get("minutes_since_feed_auto") and f["minutes_since_feed"] is not None:
+        f["minutes_since_feed_auto"] = True
+    no_ssn(f["note"])
+    f["flagged"] = event_flag(f)
+    return f
+
+
+def clean_vital_reading(c: dict) -> dict:
+    m = _key(c.get("metric") or "oxygen")
+    m = {"spo2": "oxygen", "o2": "oxygen", "oxygen_saturation": "oxygen", "hr": "heart_rate", "pulse": "heart_rate",
+         "heart": "heart_rate", "resp": "breathing_rate", "respiration": "breathing_rate"}.get(m, m)
+    if m not in READING_METRICS:
+        raise ValueError("metric must be one of: " + ", ".join(READING_METRICS))
+    value = _num(c.get("value"), "value", lo=1, hi=1000)
+    if value is None:
+        raise ValueError("A reading needs a number")
+    if m == "oxygen" and value > 100:
+        raise ValueError("value looks wrong")
+    label, dunit = READING_METRICS[m]
+    f = {"metric": m, "label": label, "value": value, "num": value, "unit": _s(c.get("unit"), 30) or dunit,
+         "source": pick(c.get("source") or "owlet", READING_SOURCES, "source"), "note": _s(c.get("note"), 2000)}
+    no_ssn(f["note"])
+    f["flagged"] = bool(m == "oxygen" and value < LOW_OXYGEN)
+    return f
+
+
+def clean_hospital_stay(c: dict) -> dict:
+    f = {
+        "stay_type": pick(c.get("stay_type") or "er_visit", STAY_TYPES, "type"),
+        "place": _s(c.get("place"), 200), "unit": _s(c.get("unit"), 200), "reason": _s(c.get("reason"), 1000),
+        "tests": _list(c.get("tests"), "tests"), "test_ids": _list(c.get("test_ids"), "test_ids"),
+        "doctors": _list(c.get("doctors"), "doctors"), "said": _s(c.get("said"), 6000),
+        "discharge_instructions": _s(c.get("discharge_instructions"), 6000),
+        "follow_ups": _list(c.get("follow_ups"), "follow_ups"), "linked_ids": _list(c.get("linked_ids"), "linked_ids"),
+        "note": _s(c.get("note"), 6000),
+    }
+    if not (f["place"] or f["reason"]):
+        raise ValueError("A hospital stay needs a place or a reason")
+    no_ssn(*[v for v in f.values() if isinstance(v, str)], *f["tests"], *f["doctors"], *f["follow_ups"])
+    return f
+
+
+def _auto_feed_minutes(user, at_iso: str) -> int | None:
+    """Minutes from the last feed in the baby log to the event time (None if no feed in the 24 h before)."""
+    t = _ts(at_iso)
+    best = None
+    for e in baby._load():
+        if e.get("kind") != "feed" or e.get("hidden"):
+            continue
+        et = _ts(e.get("at", ""))
+        if et <= t and (best is None or et > best):
+            best = et
+    if best is None:
+        return None
+    m = int((t - best).total_seconds() // 60)
+    return m if m <= 1440 else None
+
+
+def _check_links(ids: list[str], self_id: str | None = None) -> None:
+    have = {r["id"] for r in _bh()._load()}
+    bad = [i for i in ids if i not in have or i == self_id]
+    if bad:
+        raise ValueError("No such record to link: " + ", ".join(bad))
+
+
+def log_breathing_event(user, at=None, duration_s=None, repeats=None, gap_s=None, lowest_spo2=None, heart_rate=None,
+                        color="normal", tone="normal", responsive=None, breathing="normal", actions=None,
+                        recovery_s=None, state_after="normal", minutes_since_feed=None, spit_up=None,
+                        source="parent_saw_it", note="", now=None) -> dict:
+    bh = _bh()
+    c = dict(duration_s=duration_s, repeats=repeats, gap_s=gap_s, lowest_spo2=lowest_spo2, heart_rate=heart_rate,
+             color=color, tone=tone, responsive=responsive, breathing=breathing, actions=actions, recovery_s=recovery_s,
+             state_after=state_after, minutes_since_feed=minutes_since_feed, spit_up=spit_up, source=source, note=note)
+    when = baby._parse(at, user["name"], "at") if at else bh._now(now)
+    if c["minutes_since_feed"] in (None, ""):
+        m = _auto_feed_minutes(user, bh._iso(when))
+        if m is not None:
+            c["minutes_since_feed"], c["minutes_since_feed_auto"] = m, True
+    return _decorate(bh._add(user, "breathing_event", clean_breathing_event(c), now, at))
+
+
+def log_vital_reading(user, value, metric="oxygen", unit="", source="owlet", note="", at=None, now=None) -> dict:
+    return _decorate(_bh()._add(user, "vital_reading", clean_vital_reading(
+        dict(metric=metric, value=value, unit=unit, source=source, note=note)), now, at))
+
+
+def log_hospital_stay(user, stay_type="er_visit", place="", unit="", reason="", tests=None, test_ids=None, doctors=None,
+                      said="", discharge_instructions="", follow_ups=None, linked_ids=None, note="", at=None, now=None) -> dict:
+    f = clean_hospital_stay(dict(stay_type=stay_type, place=place, unit=unit, reason=reason, tests=tests, test_ids=test_ids,
+                                 doctors=doctors, said=said, discharge_instructions=discharge_instructions,
+                                 follow_ups=follow_ups, linked_ids=linked_ids, note=note))
+    _check_links(f["test_ids"] + f["linked_ids"])
+    return _decorate(_bh()._add(user, "hospital_stay", f, now, at))
 
 
 def get_birth() -> dict | None:
@@ -580,6 +768,8 @@ def document_file(record_id: str):
 
 def _decorate(r: dict) -> dict:
     """Plain facts for a record: the 'ask her doctor' line on a flagged result."""
+    if r.get("type") in ("breathing_event", "vital_reading") and r.get("flagged"):
+        return {**r, "ask_doctor": ASK_DOCTOR}
     if r.get("type") in ("lab", "screen") and r.get("flagged"):
         why = "Outside the range printed on the result." if r["type"] == "lab" and r.get("range") else "Flagged result."
         return {**r, "ask_doctor": f"{why} {ASK_DOCTOR}"}
@@ -672,6 +862,41 @@ def _row(r: dict, tz) -> dict:
         title, value = r["label"], r.get("dose", "")
     elif ty == "body_event":
         title = r["label"]
+    elif ty == "breathing_event":
+        title = "Breathing / color event"
+        bits = []
+        if r.get("lowest_spo2") is not None:
+            bits.append(f'oxygen {r["lowest_spo2"]:g}%')
+        if r.get("duration_s") is not None:
+            bits.append(f'{r["duration_s"]} s')
+        if (r.get("repeats") or 1) > 1:
+            bits.append(f'{r["repeats"]} times')
+        value = ", ".join(bits)
+        det = [f'color {r["color"]}', f'tone {r["tone"]}', f'breathing {r["breathing"]}']
+        if r.get("responsive") is not None:
+            det.append("responsive" if r["responsive"] else "not responsive")
+        if r.get("heart_rate") is not None:
+            det.append(f'heart rate {r["heart_rate"]}')
+        if r.get("minutes_since_feed") is not None:
+            det.append(f'{r["minutes_since_feed"]} min after a feed')
+        if r.get("actions"):
+            det.append("done: " + ", ".join(a.replace("_", " ") for a in r["actions"]))
+        det.append("via " + r["source"].replace("_", " "))
+        detail = ", ".join(det)
+    elif ty == "vital_reading":
+        title = r["label"]
+        value = f'{r["value"]:g} {r["unit"]}'.strip()
+        detail = "via " + r["source"].replace("_", " ")
+        extra["metric"], extra["num"] = r["metric"], r["value"]
+    elif ty == "hospital_stay":
+        title = {"er_visit": "ER visit", "admission": "Hospital admission", "transfer": "Hospital transfer",
+                 "discharge": "Hospital discharge"}.get(r.get("stay_type"), "Hospital stay")
+        value = r.get("place", "")
+        detail = " · ".join(x for x in (r.get("unit", ""), r.get("reason", ""),
+                                        ("tests: " + ", ".join(r["tests"])) if r.get("tests") else "",
+                                        ("doctors: " + ", ".join(r["doctors"])) if r.get("doctors") else "") if x)
+        extra["links"] = list(r.get("test_ids", [])) + list(r.get("linked_ids", []))
+        extra["stay_type"] = r.get("stay_type")
     elif ty == "allergy":
         title, value = "Allergy / reaction", r["what"]
         detail = " · ".join(x for x in (r.get("reaction", ""), r.get("severity", "") if r.get("severity") != "unknown" else "") if x)
@@ -679,6 +904,8 @@ def _row(r: dict, tz) -> dict:
         title, value = r["title"], r["ext"].upper()
     if r.get("note"):
         detail = " · ".join(x for x in (detail, r["note"]) if x)
+    if ty in ("breathing_event", "vital_reading", "hospital_stay"):
+        extra["rec"] = {k: v for k, v in r.items() if k not in ("created_at", "by", "added_by", "hidden", "type")}  # for the edit sheet
     row = {"id": r["id"], "kind": ty, "source": "health", "ts": ts, "title": title, "value": value,
            "detail": detail, "flag": flag, "by": r.get("by", ""), "added_by": r.get("added_by", ""), "hidden": bool(r.get("hidden")), "editable": True, **extra}
     if flag:

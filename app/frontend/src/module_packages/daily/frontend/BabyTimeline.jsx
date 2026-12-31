@@ -13,11 +13,12 @@ const GHOST = 'rounded-xl border border-charcoal-300 dark:border-charcoal-700 py
 const BOX = 'rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-3 space-y-2'
 export const ICONS = {
   birth: '👶', lab: '🩸', screen: '👂', procedure: '💉', body_event: '🍼', allergy: '⚠️', document: '📄',
+  breathing_event: '🫁', vital_reading: '📟', hospital_stay: '🏥',
   temp: '🌡️', measure: '⚖️', jaundice: '🟡', medicine: '💊', symptom: '🤧', appointment: '🩺', vaccine: '💉', milestone: '⭐',
   feed: '🍼', diaper: '🧷', sleep: '😴', pump: '🥛', tummy: '🐢', note: '📝', daily_summary: '📈',
 }
-const FILTERS = [['', 'All'], ['lab', 'Labs'], ['screen', 'Screens'], ['procedure', 'Given'], ['body_event', 'Body'], ['allergy', 'Allergies'], ['temp', 'Temps'], ['measure', 'Growth'], ['vaccine', 'Vaccines'], ['document', 'Papers']]
-const ADDS = [['lab', 'Lab'], ['screen', 'Screen'], ['procedure', 'Given at birth'], ['body_event', 'Body event'], ['allergy', 'Allergy'], ['document', 'Paper']]
+const FILTERS = [['', 'All'], ['lab', 'Labs'], ['screen', 'Screens'], ['procedure', 'Given'], ['body_event', 'Body'], ['allergy', 'Allergies'], ['temp', 'Temps'], ['measure', 'Growth'], ['vaccine', 'Vaccines'], ['document', 'Papers'], ['breathing_event', 'Breathing'], ['vital_reading', 'Readings'], ['hospital_stay', 'Hospital']]
+const ADDS = [['lab', 'Lab'], ['screen', 'Screen'], ['procedure', 'Given at birth'], ['body_event', 'Body event'], ['allergy', 'Allergy'], ['document', 'Paper'], ['breathing_event', 'Breathing / color event'], ['vital_reading', 'Oxygen / heart rate'], ['hospital_stay', 'Hospital stay']]
 const LABS = [['glucose', 'Glucose'], ['bilirubin_serum', 'Bilirubin (blood)'], ['bilirubin_skin', 'Bilirubin (skin)'], ['blood_type', 'Blood type + Rh'], ['coombs', 'Coombs / DAT'], ['cbc', 'CBC'], ['hematocrit', 'Hematocrit'], ['crp', 'CRP'], ['blood_culture', 'Blood culture'], ['other', 'Other']]
 const SCREENS = [['blood_spot', 'Newborn blood spot'], ['hearing', 'Hearing'], ['cchd', 'Heart (pulse ox)'], ['eye', 'Eye check'], ['hip', 'Hip check']]
 const PROCS = [['vitamin_k', 'Vitamin K'], ['eye_ointment', 'Eye ointment'], ['hepb_birth', 'Hep B birth dose'], ['oxygen', 'Oxygen'], ['phototherapy_start', 'Phototherapy start'], ['phototherapy_stop', 'Phototherapy stop'], ['nicu_in', 'NICU in'], ['nicu_out', 'NICU out'], ['other', 'Other']]
@@ -26,6 +27,18 @@ const DOCS = [['discharge_summary', 'Discharge summary'], ['lab_printout', 'Lab 
 const BLOOD_RESULT = BLOOD_PICK.filter(([v]) => v)
 const COOMBS_RESULT = [['Positive', 'Positive'], ['Negative', 'Negative'], ['Pending', 'Pending']]
 const PICK_RESULT = { blood_type: BLOOD_RESULT, coombs: COOMBS_RESULT }  // the same sets the server enforces
+const EV_COLOR = [['normal', 'Normal'], ['pale', 'Pale'], ['blue', 'Blue'], ['gray', 'Gray']]
+const EV_TONE = [['normal', 'Normal'], ['limp', 'Limp'], ['stiff', 'Stiff'], ['jerking', 'Jerking']]
+const EV_BREATH = [['normal', 'Normal'], ['paused', 'Paused'], ['gasping', 'Gasping'], ['choking', 'Choking']]
+const EV_STATE = [['normal', 'Normal'], ['groggy', 'Groggy'], ['sleepy', 'Sleepy']]
+const EV_SOURCE = [['owlet', 'Owlet'], ['hospital_monitor', 'Hospital monitor'], ['parent_saw_it', 'Parent saw it'], ['other', 'Other']]
+const EV_ACTIONS = [['stimulation', 'Stimulation'], ['repositioning', 'Repositioning'], ['back_blows', 'Back blows'], ['cpr', 'CPR'], ['called_911', 'Called 911']]
+const YES_NO = [['', 'Not sure'], ['yes', 'Yes'], ['no', 'No']]
+const READ_METRIC = [['oxygen', 'Oxygen (%)'], ['heart_rate', 'Heart rate (bpm)'], ['breathing_rate', 'Breathing rate']]
+const READ_SOURCE = [['owlet', 'Owlet'], ['hospital_monitor', 'Hospital monitor'], ['other', 'Other']]
+const STAY_TYPES = [['er_visit', 'ER visit'], ['admission', 'Admission'], ['transfer', 'Transfer'], ['discharge', 'Discharge']]
+const lines = t => (t || '').split('\n').map(x => x.trim()).filter(Boolean)
+const nz = v => (v === '' || v == null ? undefined : Number(v))
 const fmt = iso => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const Field = ({ label, children }) => <label className="block min-w-0 text-sm text-charcoal-500">{label}{children}</label>
 const Pick = ({ value, onChange, list }) => <select className={IN} value={value} onChange={e => onChange(e.target.value)}>{list.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -36,7 +49,10 @@ function AddSheet({ kind, onDone, onCancel }) {
   const [f, setF] = useState({})
   const [file, setFile] = useState(null)
   const [msg, setMsg] = useState('')
+  const [links, setLinks] = useState([])
+  useEffect(() => { if (kind === 'hospital_stay') daily.timeline('kinds=lab,appointment,breathing_event,vital_reading,screen').then(d => setLinks(d.rows.slice(0, 30))).catch(() => {}) }, [kind])
   const set = (k, v) => setF(o => ({ ...o, [k]: v }))
+  const num = (k, label, ph) => <Field label={label}><input type="number" inputMode="decimal" className={IN} placeholder={ph || ''} value={f[k] ?? ''} onChange={e => set(k, e.target.value)} /></Field>
   const save = async () => {
     try {
       setMsg('')
@@ -46,6 +62,9 @@ function AddSheet({ kind, onDone, onCancel }) {
       if (kind === 'procedure') await daily.healthAdd('procedure', { name: f.name || 'vitamin_k', label: f.label || '', dose: f.dose || '', note: f.note || '', ...w })
       if (kind === 'body_event') await daily.healthAdd('body-event', { kind: f.kind || 'first_pee', label: f.label || '', note: f.note || '', ...w })
       if (kind === 'allergy') await daily.healthAdd('allergy', { what: f.what || '', reaction: f.reaction || '', severity: f.severity || 'unknown', note: f.note || '', ...w })
+      if (kind === 'breathing_event') await daily.healthAdd('breathing-event', { duration_s: nz(f.duration_s), repeats: nz(f.repeats), gap_s: nz(f.gap_s), lowest_spo2: nz(f.lowest_spo2), heart_rate: nz(f.heart_rate), color: f.color || 'normal', tone: f.tone || 'normal', responsive: f.responsive || null, breathing: f.breathing || 'normal', actions: f.actions || [], recovery_s: nz(f.recovery_s), state_after: f.state_after || 'normal', minutes_since_feed: nz(f.minutes_since_feed), spit_up: f.spit_up || null, source: f.source || 'owlet', note: f.note || '', ...w })
+      if (kind === 'vital_reading') await daily.healthAdd('reading', { metric: f.metric || 'oxygen', value: f.value || '', source: f.source || 'owlet', note: f.note || '', ...w })
+      if (kind === 'hospital_stay') await daily.healthAdd('hospital-stay', { stay_type: f.stay_type || 'er_visit', place: f.place || '', unit: f.unit || '', reason: f.reason || '', tests: lines(f.tests), test_ids: (f.links || []).filter(id => links.find(l => l.id === id)?.kind === 'lab'), doctors: lines(f.doctors), said: f.said || '', discharge_instructions: f.discharge_instructions || '', follow_ups: lines(f.follow_ups), linked_ids: (f.links || []).filter(id => links.find(l => l.id === id)?.kind !== 'lab'), note: f.note || '', ...w })
       if (kind === 'document') {
         if (!file) throw new Error('Choose a photo or PDF first')
         await daily.addDoc(file, { title: f.title, doc_kind: f.doc_kind || 'other', note: f.note, ...w })
@@ -98,6 +117,45 @@ function AddSheet({ kind, onDone, onCancel }) {
         <Field label="Photo or PDF (stays on this family's box)"><input type="file" accept="application/pdf,image/*" className={IN} onChange={e => setFile(e.target.files?.[0] || null)} /></Field>
         <Field label="Title"><input className={IN} value={f.title || ''} onChange={e => set('title', e.target.value)} /></Field>
         <Field label="What is it"><Pick value={f.doc_kind || 'other'} onChange={v => set('doc_kind', v)} list={DOCS} /></Field>
+      </>)}
+      {kind === 'breathing_event' && (<>
+        <div className="grid grid-cols-2 gap-2">
+          {num('duration_s', 'Lasted (seconds)')}{num('repeats', 'Times in a row', '1')}
+          {num('gap_s', 'Gap between (seconds)')}{num('lowest_spo2', 'Lowest oxygen %')}
+          {num('heart_rate', 'Heart rate (optional)')}{num('recovery_s', 'Recovery (seconds)')}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Color"><Pick value={f.color || 'normal'} onChange={v => set('color', v)} list={EV_COLOR} /></Field>
+          <Field label="Body tone"><Pick value={f.tone || 'normal'} onChange={v => set('tone', v)} list={EV_TONE} /></Field>
+          <Field label="Breathing"><Pick value={f.breathing || 'normal'} onChange={v => set('breathing', v)} list={EV_BREATH} /></Field>
+          <Field label="Responsive"><Pick value={f.responsive || ''} onChange={v => set('responsive', v)} list={YES_NO} /></Field>
+          <Field label="State after"><Pick value={f.state_after || 'normal'} onChange={v => set('state_after', v)} list={EV_STATE} /></Field>
+          <Field label="Spit-up"><Pick value={f.spit_up || ''} onChange={v => set('spit_up', v)} list={YES_NO} /></Field>
+        </div>
+        <div className="text-sm text-charcoal-500">What was done
+          <div className="flex flex-wrap gap-1.5 mt-1">{EV_ACTIONS.map(([k, l]) => { const on = (f.actions || []).includes(k); return <button key={k} type="button" aria-pressed={on} onClick={() => set('actions', on ? f.actions.filter(x => x !== k) : [...(f.actions || []), k])} className={`rounded-full px-3 py-1.5 text-sm font-semibold ${on ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button> })}</div>
+        </div>
+        {num('minutes_since_feed', 'Minutes since last feed', 'blank = from the feed log')}
+        <Field label="Seen by"><Pick value={f.source || 'owlet'} onChange={v => set('source', v)} list={EV_SOURCE} /></Field>
+      </>)}
+      {kind === 'vital_reading' && (<>
+        <Field label="Reading"><Pick value={f.metric || 'oxygen'} onChange={v => set('metric', v)} list={READ_METRIC} /></Field>
+        {num('value', 'Value')}
+        <Field label="Device"><Pick value={f.source || 'owlet'} onChange={v => set('source', v)} list={READ_SOURCE} /></Field>
+      </>)}
+      {kind === 'hospital_stay' && (<>
+        <Field label="Type"><Pick value={f.stay_type || 'er_visit'} onChange={v => set('stay_type', v)} list={STAY_TYPES} /></Field>
+        <Field label="Place"><input className={IN} value={f.place || ''} onChange={e => set('place', e.target.value)} /></Field>
+        <Field label="Unit / room"><input className={IN} value={f.unit || ''} onChange={e => set('unit', e.target.value)} /></Field>
+        <Field label="Reason"><input className={IN} value={f.reason || ''} onChange={e => set('reason', e.target.value)} /></Field>
+        <Field label="Tests done (one per line)"><textarea rows={2} className={IN} value={f.tests || ''} onChange={e => set('tests', e.target.value)} /></Field>
+        <Field label="Doctors (one per line)"><textarea rows={2} className={IN} value={f.doctors || ''} onChange={e => set('doctors', e.target.value)} /></Field>
+        <Field label="What they said"><textarea rows={2} className={IN} value={f.said || ''} onChange={e => set('said', e.target.value)} /></Field>
+        <Field label="Discharge instructions"><textarea rows={2} className={IN} value={f.discharge_instructions || ''} onChange={e => set('discharge_instructions', e.target.value)} /></Field>
+        <Field label="Follow-ups (one per line)"><textarea rows={2} className={IN} value={f.follow_ups || ''} onChange={e => set('follow_ups', e.target.value)} /></Field>
+        {links.length > 0 && <div className="text-sm text-charcoal-500">Link records already filed
+          <div className="mt-1 space-y-1 max-h-40 overflow-auto">{links.map(l => <label key={l.id} className="flex items-center gap-2 min-h-[36px]"><input type="checkbox" checked={(f.links || []).includes(l.id)} onChange={e => set('links', e.target.checked ? [...(f.links || []), l.id] : f.links.filter(x => x !== l.id))} /><span className="min-w-0 break-words">{l.title}{l.value ? ` · ${l.value}` : ''} · {fmt(l.ts)}</span></label>)}</div>
+        </div>}
       </>)}
       <Field label="Note"><input className={IN} value={f.note || ''} onChange={e => set('note', e.target.value)} /></Field>
       <Field label="When (blank = now; set it to back-fill)"><input type="datetime-local" className={IN} value={f.at || ''} onChange={e => set('at', e.target.value)} /></Field>
@@ -161,7 +219,7 @@ function BirthForm({ onDone, onCancel }) {
 
 function RowSheet({ row, onDone, onCancel }) {
   const [note, setNote] = useState('')
-  const [value, setValue] = useState(row.kind === 'lab' ? (row.edit_value ?? '') : '')
+  const [value, setValue] = useState(row.kind === 'lab' ? (row.edit_value ?? '') : row.kind === 'vital_reading' ? String(row.num ?? '') : '')
   const [at, setAt] = useState('')
   const [msg, setMsg] = useState('')
   const canTime = row.editable && !['measure', 'vaccine', 'milestone'].includes(row.kind)
@@ -170,6 +228,7 @@ function RowSheet({ row, onDone, onCancel }) {
     const b = {}
     if (note) b.note = note
     if (row.kind === 'lab' && value.trim() && value !== (row.edit_value ?? '')) b.value = value  // only what changed
+    if (row.kind === 'vital_reading' && value.trim() && value !== String(row.num ?? '')) b.value = value
     if (at) b.at = at
     return daily.healthEdit(row.id, b)
   })
@@ -185,6 +244,7 @@ function RowSheet({ row, onDone, onCancel }) {
         {row.kind === 'lab' && (PICK_RESULT[row.test]
           ? <Field label="Result"><Pick value={value || PICK_RESULT[row.test][0][0]} onChange={setValue} list={PICK_RESULT[row.test]} /></Field>
           : <Field label="Result"><input className={IN} value={value} onChange={e => setValue(e.target.value)} /></Field>)}
+        {row.kind === 'vital_reading' && <Field label="Value"><input type="number" inputMode="decimal" className={IN} value={value} onChange={e => setValue(e.target.value)} /></Field>}
         <Field label="Note"><input className={IN} value={note} placeholder="Replaces the note" onChange={e => setNote(e.target.value)} /></Field>
         {canTime && <Field label="Fix the time"><input type="datetime-local" className={IN} value={at} onChange={e => setAt(e.target.value)} /></Field>}
         <button type="button" className={BTN} onClick={save}>Save changes</button>
@@ -195,6 +255,24 @@ function RowSheet({ row, onDone, onCancel }) {
         {row.hidden ? <button type="button" className={GHOST} onClick={restore}>Bring back</button> : <button type="button" className={GHOST} onClick={hide}>Hide (deleted after 30 days)</button>}
       </div>
     </div>
+  )
+}
+
+// Oxygen readings as a small line (newest on the right). Plain numbers; the 90 line is only a guide for the eye.
+function ReadingsChart({ rows }) {
+  const pts = rows.filter(r => r.kind === 'vital_reading' && r.metric === 'oxygen' && !r.hidden).slice(0, 40).reverse()
+  if (pts.length < 2) return null
+  const W = 320, H = 90, lo = Math.min(80, ...pts.map(p => p.num)) - 1, hi = 100
+  const x = i => 8 + (i * (W - 16)) / (pts.length - 1), y = v => 6 + ((hi - v) * (H - 12)) / (hi - lo)
+  return (
+    <figure className="rounded-xl border border-charcoal-200 dark:border-charcoal-800 p-2" data-testid="readings-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-24" role="img" aria-label={`Oxygen readings, ${pts.length} points, lowest ${Math.min(...pts.map(p => p.num))}%`}>
+        <line x1="0" x2={W} y1={y(90)} y2={y(90)} stroke="currentColor" strokeOpacity="0.25" strokeDasharray="3 3" />
+        <polyline fill="none" stroke="#f97316" strokeWidth="2" points={pts.map((p, i) => `${x(i)},${y(p.num)}`).join(' ')} />
+        {pts.map((p, i) => <circle key={p.id} cx={x(i)} cy={y(p.num)} r="3" fill={p.num < 90 ? '#ef4444' : '#f97316'} />)}
+      </svg>
+      <figcaption className="text-xs text-charcoal-500">Oxygen %, {fmt(pts[0].ts)} to {fmt(pts[pts.length - 1].ts)} · lowest {Math.min(...pts.map(p => p.num))}%</figcaption>
+    </figure>
   )
 }
 
@@ -234,6 +312,7 @@ export default function BabyTimeline() {
       {sheet?.t === 'add' && <AddSheet kind={sheet.kind} onDone={done} onCancel={() => setSheet(null)} />}
       {sheet?.t === 'birth' && <BirthForm onDone={done} onCancel={() => setSheet(null)} />}
       {sheet?.t === 'row' && <RowSheet row={sheet.row} onDone={done} onCancel={() => setSheet(null)} />}
+      {kind === 'vital_reading' && <ReadingsChart rows={data.rows} />}
       <ul className="divide-y divide-charcoal-200 dark:divide-charcoal-800" data-testid="timeline-rows">
         {data.rows.map(r => (
           <li key={`${r.source}-${r.id}`}>

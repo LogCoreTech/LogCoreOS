@@ -312,11 +312,11 @@ TOOL_SCHEMAS = [
     {
         "name": "edit_baby_health_record",
         "description": "Fix or add to a health record by id (from get_baby_health_log): e.g. an appointment's questions or said, a medicine's dose, a milestone's note.",
-        "input_schema": _obj({"id": {"type": "string"}, "at": {"type": "string"}, "on": {"type": "string"}, "note": {"type": "string"}, "name": {"type": "string"}, "dose": {"type": "string"}, "next_due": {"type": "string"}, "title": {"type": "string"}, "provider": {"type": "string"}, "questions": {"type": "array", "items": {"type": "string"}}, "said": {"type": "string"}, "symptom": {"type": "string"}, "weight_oz": {"type": "number"}, "length_in": {"type": "number"}, "head_in": {"type": "number"}, "bilirubin": {"type": "number"}, "done_on": {"type": "string"}}, ["id"]),
+        "input_schema": _obj({"id": {"type": "string"}, "at": {"type": "string"}, "on": {"type": "string"}, "note": {"type": "string"}, "name": {"type": "string"}, "dose": {"type": "string"}, "next_due": {"type": "string"}, "title": {"type": "string"}, "provider": {"type": "string"}, "questions": {"type": "array", "items": {"type": "string"}}, "said": {"type": "string"}, "symptom": {"type": "string"}, "weight_oz": {"type": "number"}, "length_in": {"type": "number"}, "head_in": {"type": "number"}, "bilirubin": {"type": "number"}, "done_on": {"type": "string"}, "duration_s": {"type": "number"}, "repeats": {"type": "integer"}, "gap_s": {"type": "number"}, "lowest_spo2": {"type": "number"}, "heart_rate": {"type": "number"}, "color": {"type": "string"}, "tone": {"type": "string"}, "responsive": {"type": "boolean"}, "breathing": {"type": "string"}, "actions": {"type": "array", "items": {"type": "string"}}, "recovery_s": {"type": "number"}, "state_after": {"type": "string"}, "minutes_since_feed": {"type": "number"}, "spit_up": {"type": "boolean"}, "source": {"type": "string"}, "value": {"type": "number"}, "metric": {"type": "string"}, "unit": {"type": "string"}, "stay_type": {"type": "string"}, "place": {"type": "string"}, "reason": {"type": "string"}, "tests": {"type": "array", "items": {"type": "string"}}, "test_ids": {"type": "array", "items": {"type": "string"}}, "doctors": {"type": "array", "items": {"type": "string"}}, "discharge_instructions": {"type": "string"}, "follow_ups": {"type": "array", "items": {"type": "string"}}, "linked_ids": {"type": "array", "items": {"type": "string"}}}, ["id"]),
     },
     {
         "name": "get_baby_health_log",
-        "description": "Health records newest first, with ids. Optional type: temp, measure, jaundice, medicine, symptom, appointment, vaccine, milestone, lab, screen, birth, procedure, body_event, allergy, document.",
+        "description": "Health records newest first, with ids. Optional type: temp, measure, jaundice, medicine, symptom, appointment, vaccine, milestone, lab, screen, birth, procedure, body_event, allergy, document, breathing_event, vital_reading, hospital_stay.",
         "input_schema": _obj({"type": {"type": "string"}, "limit": {"type": "integer"}, "include_hidden": {"type": "boolean"}}),
     },
     {
@@ -343,6 +343,21 @@ TOOL_SCHEMAS = [
         "name": "log_baby_screen",
         "description": "Log a newborn screen. kind = blood_spot (status sent, result or retest), hearing (left and right: pass or refer), cchd (heart pulse-ox: pass, fail or repeat), eye or hip (pass or refer). A refer / fail / repeat / retest is marked 'ask her doctor'.",
         "input_schema": _obj({"kind": {"type": "string", "enum": list(baby_medical.SCREEN_KINDS)}, "result": {"type": "string"}, "status": {"type": "string"}, "left": {"type": "string"}, "right": {"type": "string"}, "where": {"type": "string"}, "note": {"type": "string"}, "at": _AT}, ["kind"]),
+    },
+    {
+        "name": "log_baby_breathing_event",
+        "description": "Log a breathing / color event (apnea or BRUE spell). Plain facts only, never advice. at = when it started (past ok); duration_s seconds; repeats = how many times in a row (default 1); gap_s = seconds between repeats; lowest_spo2 = lowest oxygen %; heart_rate; color normal/pale/blue/gray; tone normal/limp/stiff/jerking; responsive true/false; breathing normal/paused/gasping/choking; actions (list) any of stimulation, repositioning, back_blows, cpr, called_911; recovery_s = seconds to recover; state_after normal/groggy/sleepy; minutes_since_feed (left out = worked out from the feed log); spit_up true/false; source owlet/hospital_monitor/parent_saw_it/other; note. Oxygen under 90, pale/blue/gray, limp or not responsive is marked 'ask her doctor'. Fix with edit_baby_health_record, remove with hide_baby_health_record.",
+        "input_schema": _obj({"at": _AT, "duration_s": {"type": "number"}, "repeats": {"type": "integer"}, "gap_s": {"type": "number"}, "lowest_spo2": {"type": "number"}, "heart_rate": {"type": "number"}, "color": {"type": "string", "enum": list(baby_medical.EVENT_COLORS)}, "tone": {"type": "string", "enum": list(baby_medical.EVENT_TONES)}, "responsive": {"type": "boolean"}, "breathing": {"type": "string", "enum": list(baby_medical.EVENT_BREATHING)}, "actions": {"type": "array", "items": {"type": "string", "enum": list(baby_medical.EVENT_ACTIONS)}}, "recovery_s": {"type": "number"}, "state_after": {"type": "string", "enum": list(baby_medical.EVENT_STATES)}, "minutes_since_feed": {"type": "number"}, "spit_up": {"type": "boolean"}, "source": {"type": "string", "enum": list(baby_medical.EVENT_SOURCES)}, "note": {"type": "string"}}),
+    },
+    {
+        "name": "log_baby_vital_reading",
+        "description": "Log one oxygen or heart-rate reading from a monitor: value, metric oxygen (%, default) / heart_rate (bpm) / breathing_rate, unit (default for the metric), source owlet/hospital_monitor/other, note, at. Oxygen under 90 is marked 'ask her doctor'. Shows on her timeline.",
+        "input_schema": _obj({"value": {"type": "number"}, "metric": {"type": "string", "enum": list(baby_medical.READING_METRICS)}, "unit": {"type": "string"}, "source": {"type": "string", "enum": list(baby_medical.READING_SOURCES)}, "note": {"type": "string"}, "at": _AT}, ["value"]),
+    },
+    {
+        "name": "log_baby_hospital_stay",
+        "description": "Log a hospital stay step: stay_type er_visit/admission/transfer/discharge, place, unit (unit/room), reason, tests (list of words), test_ids (ids of lab records already filed), doctors (names, list), said (what they said), discharge_instructions, follow_ups (list), linked_ids (ids of other records, e.g. the ER appointment or breathing events), note, at. Needs a place or a reason. Fix with edit_baby_health_record, remove with hide_baby_health_record.",
+        "input_schema": _obj({"stay_type": {"type": "string", "enum": list(baby_medical.STAY_TYPES)}, "place": {"type": "string"}, "unit": {"type": "string"}, "reason": {"type": "string"}, "tests": {"type": "array", "items": {"type": "string"}}, "test_ids": {"type": "array", "items": {"type": "string"}}, "doctors": {"type": "array", "items": {"type": "string"}}, "said": {"type": "string"}, "discharge_instructions": {"type": "string"}, "follow_ups": {"type": "array", "items": {"type": "string"}}, "linked_ids": {"type": "array", "items": {"type": "string"}}, "note": {"type": "string"}, "at": _AT}),
     },
     {
         "name": "set_baby_birth_record",
@@ -453,6 +468,10 @@ TOOL_SCHEMAS = [
         "input_schema": _obj({"title": {"type": "string"}, "on": _DATE, "note": {"type": "string"}}, ["title"]),
     },
 ]
+_EVENT_KEYS = {"at", "duration_s", "repeats", "gap_s", "lowest_spo2", "heart_rate", "color", "tone", "responsive", "breathing", "actions",
+               "recovery_s", "state_after", "minutes_since_feed", "spit_up", "source", "note"}
+_STAY_KEYS = {"stay_type", "place", "unit", "reason", "tests", "test_ids", "doctors", "said", "discharge_instructions",
+              "follow_ups", "linked_ids", "note", "at"}
 READ_TOOLS = [
     "get_member_medicines",
     "get_baby_medicine_plan",
@@ -559,6 +578,9 @@ def execute(name: str, inputs: dict, user: dict):
         "get_baby_birth_record": lambda: baby_medical.birth_state(u),
         "log_baby_procedure": lambda: baby_medical.log_procedure(user, i.get("name"), i.get("label") or "", i.get("dose") or "", i.get("note") or "", at=i.get("at")),
         "log_baby_body_event": lambda: baby_medical.log_body_event(user, i.get("kind"), i.get("label") or "", i.get("note") or "", at=i.get("at")),
+        "log_baby_breathing_event": lambda: baby_medical.log_breathing_event(user, **{k: v for k, v in i.items() if k in _EVENT_KEYS}),
+        "log_baby_vital_reading": lambda: baby_medical.log_vital_reading(user, i.get("value"), i.get("metric") or "oxygen", i.get("unit") or "", i.get("source") or "owlet", i.get("note") or "", at=i.get("at")),
+        "log_baby_hospital_stay": lambda: baby_medical.log_hospital_stay(user, **{k: v for k, v in i.items() if k in _STAY_KEYS}),
         "log_baby_allergy": lambda: baby_medical.log_allergy(user, i.get("what"), i.get("reaction") or "", i.get("severity") or "unknown", i.get("note") or "", at=i.get("at")),
         "get_baby_timeline": lambda: baby_medical.timeline(u, i.get("kinds"), bool(i.get("daily")), bool(i.get("include_hidden")), max(1, min(int(i.get("limit") or 200), 200)), i.get("before")),
         "get_sleep": lambda: sleep_log.view(user, member_health.resolve(user, i.get("member")), max(1, min(int(i.get("days") or 7), 30))),

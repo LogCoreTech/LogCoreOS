@@ -371,6 +371,12 @@ def edit_record(user, record_id, **changes) -> dict:
                     v = _num(v, k)
                 elif k in ("done", "flagged"):
                     v = bool(v)
+                elif k in baby_medical.TRI_FIELDS:
+                    v = baby_medical._tri(v, k)
+                elif k in baby_medical.NUM_FIELDS:
+                    v = baby_medical._num(v, k, lo=0.0001) if v != "" else None
+                elif k in baby_medical.LIST_FIELDS:
+                    v = baby_medical._list(v, k)
                 elif k == "method":
                     v = baby_medical.pick(v, baby_medical.TEMP_METHODS, "method", allow_blank=True)
                 else:

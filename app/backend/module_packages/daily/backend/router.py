@@ -325,6 +325,8 @@ _LOGGERS = {
     "appointment": baby_health.add_appointment, "milestone": baby_health.add_milestone,
     "lab": baby_medical.log_lab, "screen": baby_medical.log_screen, "procedure": baby_medical.log_procedure,
     "body-event": baby_medical.log_body_event, "allergy": baby_medical.log_allergy,
+    "breathing-event": baby_medical.log_breathing_event, "reading": baby_medical.log_vital_reading,
+    "hospital-stay": baby_medical.log_hospital_stay,
 }
 
 
