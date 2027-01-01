@@ -116,6 +116,7 @@ MODULE = ModuleManifest(
             "The ⋯ menu chooses which task priorities show (High, Medium, Low), and has Trash and this guide.",
             "A new event or task starts on the side you're looking at; pick Mine or Family in the editor to change it.",
             "Time blocks are the repeating parts of someone's week, like \"Available, Mon–Fri 7 AM–7 PM\" or \"Work, 6 AM–2 PM\": New → Time block, then the kind (Available, Work, Focus, House or Family), the hours and the days, and if you like a first and last date. An end time before the start runs into the next day. They show as tinted rows in the day list and as small dots on the month grid. Share one with the family so everyone sees those hours; a Parent can also add one to someone else's calendar with \"For\".",
+            "Parents can choose, in the ⋯ menu, to show their filled private time to the other Parents as a grey \"Busy\" stretch: start and end only, never what it is. It is off until you switch it on, and only you can change yours.",
             "To change a block for one day only (a day off, or other hours), open it and use \"Changes for one day\". The usual hours stay for every other day.",
             "The ⋯ menu lists your time blocks (tap one to change or delete it) and can hide them from the day list.",
         ],

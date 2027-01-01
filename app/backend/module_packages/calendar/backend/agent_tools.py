@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from module_packages.calendar.backend import busy
 from module_packages.calendar.backend import router as calendar
 from module_packages.calendar.backend import time_blocks
 from routers._event_models import EventCreate
@@ -76,7 +77,8 @@ TOOL_SCHEMAS = [
             "`ends_next_day: true`. Every day in the range is listed; an empty `blocks` list "
             "means nothing is set. Defaults: the person is you, the range is 7 days from "
             "start_date. Another person's blocks are visible only when they are shared with "
-            "the family."
+            "the family. If they chose to share it, a day may also have `busy`: their "
+            "other filled time, as start and end only (what it is stays private)."
         ),
         "input_schema": {
             "type": "object",
@@ -249,6 +251,17 @@ def _list_time_blocks(inputs: dict, user: dict) -> dict:
     start, end = _range(inputs)
     person = str(inputs.get("person") or user["name"]).strip()
     blocks = [b for b in TIME_BLOCKS.rows.visible(user["name"]) if b.get("owner") == person]
+    days = time_blocks.occurrences(blocks, start, end)
+    if person != user["name"]:
+        taken = busy.busy_for(user["name"], start, end, person=person)
+        for day in days:
+            entries = [
+                {k: e[k] for k in ("start_time", "end_time", "ends_next_day")}
+                for e in taken
+                if e["date"] == day["date"]
+            ]
+            if entries:
+                day["busy"] = entries
     return {
         "person": person,
         "timezone": get_user_timezone(person),
@@ -269,7 +282,7 @@ def _list_time_blocks(inputs: dict, user: dict) -> dict:
             }
             for b in blocks
         ],
-        "days": time_blocks.occurrences(blocks, start, end),
+        "days": days,
     }
 
 

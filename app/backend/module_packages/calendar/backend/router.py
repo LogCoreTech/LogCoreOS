@@ -1,12 +1,13 @@
 """Calendar module — personal tasks and events with calendar module guard."""
 
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from module_packages.calendar.backend import time_blocks
+from module_packages.calendar.backend import busy, time_blocks
 from routers._event_models import EventCreate, EventUpdate
 from routers.auth import require_module
 from services import auth_service, events_service, family_scope
@@ -286,3 +287,46 @@ def remove_block_exception(
     if block is None:
         raise HTTPException(status_code=404, detail="Time block not found")
     return family_scope.described(TIME_BLOCKS.rows, block)
+
+
+# ---------------------------------------------------------------------------
+# Busy: another grown-up's filled private time, start and end only
+# ---------------------------------------------------------------------------
+
+
+class BusySharing(BaseModel):
+    on: bool
+
+
+@router.get("/busy")
+def list_busy(
+    start_date: str = Query(..., pattern=_DATE),
+    end_date: str = Query(..., pattern=_DATE),
+    current_user: dict = Depends(_require_calendar),
+):
+    """Other people's Busy stretches (see busy.py). Empty for Guests and Kids."""
+    try:
+        entries = busy.busy_for(
+            current_user["name"], date.fromisoformat(start_date), date.fromisoformat(end_date)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"busy": entries}
+
+
+@router.get("/busy/sharing")
+def get_busy_sharing(current_user: dict = Depends(_require_calendar)):
+    """Your own choice only: there is no way to read or set another person's."""
+    return {"on": busy.is_sharing(current_user["name"])}
+
+
+@router.put("/busy/sharing")
+def set_busy_sharing(
+    req: BusySharing,
+    current_user: dict = Depends(_require_calendar),
+    _rl: None = Depends(_write_limit),
+):
+    if not family_scope.is_parent(current_user):
+        raise HTTPException(status_code=403, detail="Only a Parent can share Busy time.")
+    busy.set_sharing(current_user, req.on)
+    return {"on": req.on}

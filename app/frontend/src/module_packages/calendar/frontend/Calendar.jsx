@@ -7,7 +7,7 @@ import { calendar as calendarApi } from './api'
 import TimeBlockModal from './TimeBlockModal'
 import { blocksOn, daysSummary, hoursSummary, kindColor, kindOf, kindTint } from './timeBlocks'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
-import { FAMILY, PRIVATE, canCompleteItem, canEditItem, isFamily, isGuest } from '../../../lib/familyScope'
+import { FAMILY, PRIVATE, canCompleteItem, canEditItem, isFamily, isGuest, isParent } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
 import { useToast } from '../../../lib/toast'
 import TaskModal from '../../../components/TaskModal'
@@ -75,12 +75,16 @@ function dayHeading(ds, today) {
 // Today also carries the open tasks whose day has passed (marked overdue).
 // Time blocks (repeating stretches like "Available 7–19") sit at their start
 // time; the week strip leaves them out so its dots still mean "something planned".
-function itemsOn(ds, events, tasks, todayIso, blocks = []) {
+function itemsOn(ds, events, tasks, todayIso, blocks = [], busy = []) {
   const out = []
   const holiday = holidayOn(ds)
   if (holiday) out.push({ kind: 'holiday', key: `h-${ds}`, title: holiday, at: null })
   for (const occ of blocksOn(ds, blocks)) {
     out.push({ kind: 'block', key: `b-${occ.block.id}-${ds}-${occ.start_time}`, item: occ.block, occ, at: occ.start_time })
+  }
+  for (const b of busy) {
+    if (b.date !== ds) continue
+    out.push({ kind: 'busy', key: `u-${b.person}-${ds}-${b.start_time}`, item: b, at: b.start_time })
   }
   for (const ev of events) {
     const last = ev.end_date || ev.start_date
@@ -115,6 +119,8 @@ export default function Calendar() {
   const [events, setEvents] = useState([])
   const [blocks, setBlocks] = useState([])
   const [showBlocks, setShowBlocksState] = useState(() => saved(BLOCKS_KEY) !== 'off')
+  const [busy, setBusy] = useState([])
+  const [sharingBusy, setSharingBusy] = useState(false)
   const [blockModal, setBlockModal] = useState(null) // null | { block } (block null = new)
   const [shownPriorities, setShownPriorities] = useState(PRIORITIES)
   const [showModal, setShowModal]       = useState(false)
@@ -199,6 +205,33 @@ export default function Calendar() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [user?.name])
 
+  // Busy is asked for just the days on screen: the week from the selected day, or the month grid.
+  const monthFirst = isoDate(new Date(year, month, 1))
+  const busyFrom = layout === 'month' ? addDays(monthFirst, -7) : selected
+  const busyTo = layout === 'month' ? addDays(monthFirst, 44) : addDays(selected, 6)
+  useEffect(() => {
+    if (!poolModuleVisible) return
+    let current = true
+    calendarApi.busy(busyFrom, busyTo).then(r => { if (current) setBusy(r.busy) }).catch(() => {})
+    return () => { current = false }
+  }, [busyFrom, busyTo, poolModuleVisible, user?.name])
+
+  const canShareBusy = poolModuleVisible && !isGuest(user) && isParent(user)
+  useEffect(() => {
+    if (!canShareBusy) return
+    calendarApi.busySharing().then(r => setSharingBusy(r.on)).catch(() => {})
+  }, [canShareBusy])
+  async function toggleSharingBusy() {
+    const next = !sharingBusy
+    setSharingBusy(next)
+    try {
+      await calendarApi.setBusySharing(next)
+    } catch (err) {
+      setSharingBusy(!next)
+      toast.error(err.message || 'Could not save that.')
+    }
+  }
+
   function step(dir) {
     if (layout === 'month') {
       if (dir < 0) { if (month === 0) { setYear(y => y - 1); setMonth(11) } else setMonth(m => m - 1) }
@@ -243,6 +276,8 @@ export default function Calendar() {
   // Blocks follow the same Mine / Family / All view as events.
   const viewBlocks = blocks.filter(showEvent)
   const dayBlocks = showBlocks ? viewBlocks : []
+  // Other people's Busy time belongs to the family side, not to Mine.
+  const dayBusy = showBlocks && view !== 'mine' ? busy : []
 
   // New items start on the side being looked at; a Guest only reads the family side.
   const newScope = view === 'family' ? FAMILY : PRIVATE
@@ -378,6 +413,7 @@ export default function Calendar() {
               events={allEvents}
               tasks={visibleTasks}
               blocks={dayBlocks}
+              busy={dayBusy}
               onAdd={readOnly ? null : () => setShowNew(true)}
               {...rowHandlers}
             />
@@ -398,10 +434,13 @@ export default function Calendar() {
             onEditEvent={openEvent}
             onAddTask={newTask}
             onAddEvent={newEvent}
-            dayMarks={ds => blocksOn(ds, dayBlocks).map(o => ({ key: `${o.block.id}-${o.start_time}`, color: kindColor(o.block), label: o.block.title }))}
+            dayMarks={ds => [
+              ...blocksOn(ds, dayBlocks).map(o => ({ key: `${o.block.id}-${o.start_time}`, color: kindColor(o.block), label: o.block.title })),
+              ...dayBusy.filter(b => b.date === ds).map(b => ({ key: `u-${b.person}-${b.start_time}`, color: '#9ca3af', label: 'Busy' })),
+            ]}
             renderDetail={ds => (
               <div className="px-4 md:px-0 mt-4">
-                <DayBlock ds={ds} items={itemsOn(ds, allEvents, visibleTasks, todayIso, dayBlocks)} alwaysShow onAdd={readOnly ? null : () => setShowNew(true)} {...rowHandlers} />
+                <DayBlock ds={ds} items={itemsOn(ds, allEvents, visibleTasks, todayIso, dayBlocks, dayBusy)} alwaysShow onAdd={readOnly ? null : () => setShowNew(true)} {...rowHandlers} />
               </div>
             )}
           />
@@ -451,6 +490,15 @@ export default function Calendar() {
           {!readOnly && (
             <SheetRow icon={<Plus className="w-4 h-4" strokeWidth={1.75} />} label="New time block" onClick={newBlock} />
           )}
+          {canShareBusy && (
+            <SheetRow
+              icon={<span className="w-5 inline-flex justify-center">{sharingBusy && <Check className="w-4 h-4" strokeWidth={2} />}</span>}
+              label="Show my filled time as Busy"
+              hint="Other Parents see start and end only, never what it is"
+              active={sharingBusy}
+              onClick={toggleSharingBusy}
+            />
+          )}
           <div className="my-2 border-t border-charcoal-200 dark:border-charcoal-800" />
           <SheetRow
             icon={layout === 'month' ? <Rows3 className="w-4 h-4" strokeWidth={1.75} /> : <CalendarDays className="w-4 h-4" strokeWidth={1.75} />}
@@ -492,8 +540,8 @@ export default function Calendar() {
   )
 }
 
-function Agenda({ days, selected, events, tasks, blocks: timeBlocks, onAdd, ...rest }) {
-  const blocks = days.map(ds => ({ ds, items: itemsOn(ds, events, tasks, rest.todayIso, timeBlocks) }))
+function Agenda({ days, selected, events, tasks, blocks: timeBlocks, busy, onAdd, ...rest }) {
+  const blocks = days.map(ds => ({ ds, items: itemsOn(ds, events, tasks, rest.todayIso, timeBlocks, busy) }))
   const anything = blocks.some(b => b.items.length > 0)
   if (!anything) {
     return (
@@ -624,6 +672,19 @@ function AgendaRow({ entry, first, nowBefore, user, readOnly, onOpenEvent, onOpe
           </span>
         </span>
       </Tag>
+    )
+  } else if (entry.kind === 'busy') {
+    // Someone else's private time: grey, nothing to open.
+    const b = entry.item
+    body = (
+      <div className={`${base} bg-charcoal-100 dark:bg-charcoal-800/60`}>
+        <TimeCell start={b.start_time} end={b.end_time} />
+        <span className="w-1 self-stretch rounded-full bg-charcoal-400 shrink-0" aria-hidden="true" />
+        <span className="flex-1 min-w-0 text-charcoal-500 dark:text-charcoal-400">
+          <span className="block text-[15px]">Busy</span>
+          <span className="block text-[13px] break-words mt-0.5">{b.person}{b.ends_next_day && ' · ends the next day'}</span>
+        </span>
+      </div>
     )
   } else if (entry.kind === 'event') {
     const ev = entry.item

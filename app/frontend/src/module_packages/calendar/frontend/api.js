@@ -19,4 +19,8 @@ export const calendar = {
   // One day's change on a block: { date, windows: [[from, to]] } ([] = off that day).
   setBlockException:    (id, body) => put(`/calendar/blocks/${id}/exceptions`, body),
   removeBlockException: (id, date) => del(`/calendar/blocks/${id}/exceptions/${date}`),
+  // Other grown-ups' filled private time (start and end only), and my own choice to share mine.
+  busy:           (from, to) => get(`/calendar/busy?start_date=${from}&end_date=${to}`),
+  busySharing:    ()         => get('/calendar/busy/sharing'),
+  setBusySharing: (on)       => put('/calendar/busy/sharing', { on }),
 }
