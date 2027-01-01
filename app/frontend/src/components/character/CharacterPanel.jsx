@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
+import { Flame } from 'lucide-react'
 import GrowthChart from './GrowthChart'
 import HealthTokens from './HealthTokens'
 import { useContactPhotoUrl } from '../../module_packages/contacts/frontend/ContactAvatar'
@@ -16,7 +17,7 @@ const Card = ({ title, badge, children, tone = '' }) => (
   <section className={`rounded-2xl border p-4 mb-3 ${tone || 'border-charcoal-200 dark:border-charcoal-800 bg-white dark:bg-charcoal-900'}`}>
     {title && (
       <h2 className="text-xs tracking-widest uppercase text-charcoal-500 mb-2">
-        {title}{badge && <span className="ml-2 rounded-full bg-orange-100 text-orange-700 px-2 py-0.5 text-[10px] font-semibold tracking-wide">{badge}</span>}
+        {title}{badge && <span className="ml-2 rounded-full bg-orange-100 text-orange-700 px-2 py-0.5 text-xs font-semibold tracking-wide">{badge}</span>}
       </h2>
     )}
     {children}
@@ -38,7 +39,7 @@ function StatRow({ icon, label, value, note, frac }) {
         <span>{icon} {label}</span><b>{value}</b>
       </div>
       {frac != null && <Bar frac={frac} />}
-      {note && <div className="text-[11px] text-charcoal-500 mt-0.5">{note}</div>}
+      {note && <div className="text-xs text-charcoal-500 mt-0.5">{note}</div>}
     </div>
   )
 }
@@ -98,11 +99,11 @@ function Habits({ habits }) {
     <Card title="Habit streaks">
       {habits.map(h => (
         <div key={h.id} className="mb-3 last:mb-0">
-          <div className="flex justify-between"><span>{h.label}</span><b>{h.streak > 0 ? `🔥 ${h.streak} day${h.streak === 1 ? '' : 's'}` : 'no streak yet'}</b></div>
+          <div className="flex justify-between"><span>{h.label}</span><b>{h.streak > 0 ? <><Flame className="inline w-4 h-4 mr-1 align-[-2px] text-orange-500" aria-hidden="true" />{h.streak} day{h.streak === 1 ? '' : 's'}</> : 'no streak yet'}</b></div>
           <Dots dots={h.dots} />
         </div>
       ))}
-      <div className="text-[11px] text-charcoal-500">Never two days in a row missed.</div>
+      <div className="text-xs text-charcoal-500">Never two days in a row missed.</div>
     </Card>
   )
 }
@@ -141,7 +142,7 @@ function BabyBody({ b }) {
             <span className="text-sm text-charcoal-500">every {b.next_feed.interval}{b.next_feed.avg_gap ? ` · average gap ${b.next_feed.avg_gap}` : ''}</span>
           </div>
           {b.next_feed.overdue && <div className="text-sm text-red-600">Past the feeding interval.</div>}
-          <div className="text-[11px] text-charcoal-500 mt-1">{b.next_feed.note}</div>
+          <div className="text-xs text-charcoal-500 mt-1">{b.next_feed.note}</div>
         </Card>
       )}
       {b.fever_rule && (
@@ -251,7 +252,7 @@ export default function CharacterPanel({ p, onDetails }) {
         </>
       )}
       <button type="button" data-testid="all-details" onClick={onDetails}
-        className="w-full rounded-2xl border border-charcoal-300 dark:border-charcoal-700 py-4 text-lg font-semibold mb-2">
+        className="w-full rounded-2xl border border-charcoal-300 dark:border-charcoal-700 py-4 text-lg font-semibold mt-4 mb-2">
         All details · edit profile
       </button>
       <p className="text-xs text-charcoal-500 px-1 pb-6">{p.disclaimer}</p>

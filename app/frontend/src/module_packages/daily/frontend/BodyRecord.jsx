@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Lock } from 'lucide-react'
 import { daily } from './api'
 
 // Body record (Profile > Body): Latest / Catalog / Exercise / Add, as in the approved mock-ups. Plain facts only:
@@ -7,6 +8,8 @@ const SUB = [['latest', 'Latest'], ['catalog', 'Catalog'], ['exercise', 'Exercis
 const IN = 'w-full min-w-0 rounded-xl border border-charcoal-300 dark:border-charcoal-700 bg-transparent px-2.5 py-2 text-base'
 const BTN = 'rounded-xl bg-orange-500 text-on-accent font-bold text-base py-3 px-4'
 const CARD = 'rounded-xl bg-charcoal-100 dark:bg-charcoal-800/60 p-2.5'
+// A range with one end missing reads as words: "up to 99" / "at least 40" (the ends themselves are in range).
+const rangeWords = (lo, hi) => (lo == null ? `up to ${hi}` : hi == null ? `at least ${lo}` : `${lo}–${hi}`)
 const day = iso => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '')
 
 function Spark({ pts, h = 28 }) {
@@ -14,7 +17,7 @@ function Spark({ pts, h = 28 }) {
   if (v.length < 2) return null
   const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1
   const line = v.map((x, i) => `${(i / (v.length - 1)) * 100},${h - 4 - ((x - lo) / span) * (h - 8)}`).join(' ')
-  return <svg viewBox={`0 0 100 ${h}`} className="w-full" style={{ height: h }} aria-hidden="true"><polyline fill="none" stroke="#f5a623" strokeWidth="2" points={line} /></svg>
+  return <svg viewBox={`0 0 100 ${h}`} className="w-full" style={{ height: h }} aria-hidden="true"><polyline fill="none" stroke="rgb(var(--accent-500))" strokeWidth="2" points={line} /></svg>
 }
 
 const YEAR = 365 * 864e5
@@ -43,8 +46,8 @@ function Trend({ m }) {
       <h3 className="text-xs uppercase tracking-wide text-orange-500 mb-1">Trend: {m.label}, 12 months</h3>
       {pts.length === 0 ? <p className="text-sm text-charcoal-500">No readings in the last 12 months.</p> : (
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 110 }} role="img" aria-label={`${m.label} over 12 months`}>
-          {pts.length > 1 && <polyline fill="none" stroke="#f5a623" strokeWidth="2" points={pts.map(p => `${x(p.t)},${y(p.v)}`).join(' ')} />}
-          {pts.map((p, i) => <circle key={i} cx={x(p.t)} cy={y(p.v)} r="3" fill="#f5a623"><title>{`${p.v} ${m.unit} · ${day(p.at)} · ${p.source}`}</title></circle>)}
+          {pts.length > 1 && <polyline fill="none" stroke="rgb(var(--accent-500))" strokeWidth="2" points={pts.map(p => `${x(p.t)},${y(p.v)}`).join(' ')} />}
+          {pts.map((p, i) => <circle key={i} cx={x(p.t)} cy={y(p.v)} r="3" fill="rgb(var(--accent-500))"><title>{`${p.v} ${m.unit} · ${day(p.at)} · ${p.source}`}</title></circle>)}
         </svg>
       )}
       <small className="block text-charcoal-500">{pts.length ? `${pts.length} reading${pts.length > 1 ? 's' : ''}, ${lo}–${hi} ${m.unit}. ` : ''}{pts.length === 1 ? 'Only one reading so far. ' : ''}Hover a point for its date and source.</small>
@@ -69,7 +72,7 @@ function Latest({ data }) {
             <b className={`block text-xl lg:text-lg break-words ${m.flag ? 'text-red-500' : ''}`}>{m.value} {m.unit}</b>
             <Spark pts={m.trend} />
             <small className="block text-charcoal-500">{day(m.at)} · {m.source}</small>
-            {m.flag && <small className="block text-red-500">outside {m.range_kind === 'printed' ? 'printed' : 'typical'} {m.range_low ?? '…'}–{m.range_high ?? '…'}: ask your doctor</small>}
+            {m.flag && <small className="block text-red-500">outside {m.range_kind === 'printed' ? 'printed' : 'typical'} range ({rangeWords(m.range_low, m.range_high)}): ask your doctor</small>}
           </div>
         ))}
       </div>
@@ -198,7 +201,7 @@ function Exercise({ member }) {
           <p className="text-xs text-charcoal-500 mt-1">{sets.length} set(s) logged so far</p>
           {err && <p role="alert" className="text-red-500 text-sm">{err}</p>}
           {done && <p className="text-green-500 text-sm">{done}</p>}
-          <button type="button" disabled={!sets.length} onClick={finish} className={`${BTN} mt-2 w-full disabled:opacity-40`} style={{ background: '#5ad17a' }}>Finish → checks Workout ✓</button>
+          <button type="button" disabled={!sets.length} onClick={finish} className={`${BTN} mt-2 w-full disabled:opacity-40`}>Finish → checks Workout ✓</button>
         </div>
       )}
       <div className={CARD}>
@@ -259,7 +262,7 @@ export default function BodyRecord({ member = 'me' }) {
         ))}
         {data?.groups?.length > 0 && <button type="button" data-testid="body-export" onClick={() => daily.bodyMetrics(member, true).then(exportCsv).catch(e => setErr(e.message))} className="hidden lg:block ml-auto px-3 py-1.5 rounded-full text-sm bg-charcoal-100 dark:bg-charcoal-800 whitespace-nowrap">Export CSV</button>}
       </div>
-      <p className="text-xs text-charcoal-500 mb-1">🔒 Shared with both parents. A helper picked for your health sees your numbers in History.</p>
+      <p className="text-xs text-charcoal-500 mb-1"><Lock className="inline w-3 h-3 mr-1 align-[-1px]" aria-hidden="true" />Shared with both parents. A helper picked for your health sees your numbers in History.</p>
       {err && <p role="alert" className="text-red-500 text-sm">{err}</p>}
       {sub === 'latest' && <Latest data={data} />}
       {sub === 'catalog' && <Catalog cat={cat} />}

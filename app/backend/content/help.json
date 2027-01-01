@@ -214,6 +214,7 @@
     "note": "Found a bug, want a feature, or have a complaint? Email us and we'll take a look. For bug reports, include what you did, what you expected, and what happened (a screenshot helps a lot)."
   },
   "whats_new": [
+    {"version": "0.13.32", "date": "2027-01-01", "highlights": ["Tidier screens: larger small text, cleaner streak and lock icons, and more space above the bottom button.", "A range with only one end now reads in words, like up to 99."]},
     {
       "version": "0.13.31",
       "date": "2027-01-01",

@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.32 (2027-01-01, polish pass)
+
+- Polish pass: plain icons for streak flame and lock, one accent color on body charts, one-ended ranges written in words, larger small text, more space above the bottom button.
+
 ## 0.13.31 (2027-01-01, busy blocks)
 
 - Calendar: a Parent can switch on "Show my filled time as Busy" in the ⋯ menu. The other Parents then see that time as a grey Busy stretch, start and end only, never what it is. Off by default.

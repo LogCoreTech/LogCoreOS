@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ArrowUpDown, Check, ChevronDown, CircleHelp, ListChecks, Plus, SlidersHorizontal, Tag, Trash2, X,
-} from 'lucide-react'
+  ArrowUpDown, Check, ChevronDown, CircleHelp, ListChecks, Plus, SlidersHorizontal, Tag, Trash2, X, Flame } from 'lucide-react'
 import EmptyState from '../../../components/EmptyState'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import SelectCheckbox from '../../../components/SelectCheckbox'
@@ -543,7 +542,7 @@ function metaParts(task, today, group, user) {
     parts.push({ key: 'f', node: <><span aria-label="Family" title="Family">🏠</span> {who}</> })
   }
   if (task.type === 'recurring' && task.recurrence) parts.push({ key: 'r', node: describeRecurrence(task.recurrence) })
-  if (task.streak_count > 0) parts.push({ key: 's', node: `🔥 ${task.streak_count} in a row` })
+  if (task.streak_count > 0) parts.push({ key: 's', node: <><Flame className="inline w-3 h-3 mr-1 align-[-1px] text-orange-500" aria-hidden="true" />{task.streak_count} in a row</> })
   return parts
 }
 
