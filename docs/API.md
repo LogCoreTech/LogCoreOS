@@ -955,6 +955,8 @@ Routes:
 - `DELETE /calendar/blocks/{id}` — 204; the block goes to Trash (record type `time_block`).
 - `PUT /calendar/blocks/{id}/exceptions` — body `{"date", "windows", "note"?}`: add or replace that day's change. Returns the block.
 - `DELETE /calendar/blocks/{id}/exceptions/{date}` — that day goes back to the usual hours. Returns the block.
+- `GET /calendar/busy?start_date&end_date` — other people's private filled time, Parents only: `{"busy": [{person, date, start_time, end_time, ends_next_day}]}`. Only for people who switched sharing on; Available blocks, all-day and longer events are left out. `list_time_blocks` for another person adds the same times as `days[].busy`.
+- `GET` / `PUT /calendar/busy/sharing` — `{"on": bool}`, your own choice only (off by default; PUT is Parents only).
 
 Events also take an optional `kind` (`work` | `house` | `family`) on create and update.
 

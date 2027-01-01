@@ -495,6 +495,7 @@ export default function Calendar() {
               icon={<span className="w-5 inline-flex justify-center">{sharingBusy && <Check className="w-4 h-4" strokeWidth={2} />}</span>}
               label="Show my filled time as Busy"
               hint="Other Parents see start and end only, never what it is"
+              wrapHint
               active={sharingBusy}
               onClick={toggleSharingBusy}
             />

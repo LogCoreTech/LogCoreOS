@@ -38,12 +38,12 @@ export default function Sheet({ open, onClose, title, anchor = 'right', children
 }
 
 /** A menu row: icon + label (+ optional count / trailing), 44 px tall on phones. */
-export function SheetRow({ icon, label, onClick, active, danger, trailing, hint }) {
+export function SheetRow({ icon, label, onClick, active, danger, trailing, hint, wrapHint }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center gap-3.5 rounded-lg px-3 min-h-11 min-[900px]:min-h-9 text-[15px] min-[900px]:text-sm text-left transition-colors ${
+      className={`w-full flex items-center gap-3.5 rounded-lg px-3 min-h-11 min-[900px]:min-h-9 text-[15px] min-[900px]:text-sm text-left transition-colors ${wrapHint ? 'py-1.5 ' : ''}${
         danger
           ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40'
           : active
@@ -54,7 +54,7 @@ export function SheetRow({ icon, label, onClick, active, danger, trailing, hint 
       <span className="shrink-0 text-charcoal-500 dark:text-charcoal-400">{icon}</span>
       <span className="flex-1 min-w-0 truncate">
         {label}
-        {hint && <span className="block text-xs font-normal text-charcoal-500 dark:text-charcoal-400 truncate">{hint}</span>}
+        {hint && <span className={`block text-xs font-normal text-charcoal-500 dark:text-charcoal-400 ${wrapHint ? 'whitespace-normal' : 'truncate'}`}>{hint}</span>}
       </span>
       {trailing}
     </button>

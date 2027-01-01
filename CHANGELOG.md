@@ -8,6 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.31 (2027-01-01, busy blocks)
+
+- Calendar: a Parent can switch on "Show my filled time as Busy" in the ⋯ menu. The other Parents then see that time as a grey Busy stretch, start and end only, never what it is. Off by default.
+- All-day, multi-day and no-end-time private events don't show as Busy.
+
 ## 0.13.30 (2027-01-01, body record)
 
 - Profile has a new Body tab: Latest, Catalog, Exercise and Add. Body numbers, lab results and workouts are kept on this box, with a value outside its range marked "ask your doctor". Desktop gets two columns, a 12-month trend and Export CSV (every reading).
