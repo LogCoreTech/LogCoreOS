@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ArrowUpDown, Check, ChevronDown, CircleHelp, ListChecks, Plus, SlidersHorizontal, Tag, Trash2, X,, Flame } from 'lucide-react'
+  ArrowUpDown, Check, ChevronDown, CircleHelp, ListChecks, Plus, SlidersHorizontal, Tag, Trash2, X, Flame } from 'lucide-react'
 import EmptyState from '../../../components/EmptyState'
 import ConfirmDialog from '../../../components/ConfirmDialog'
 import SelectCheckbox from '../../../components/SelectCheckbox'
