@@ -15,7 +15,8 @@ from zoneinfo import ZoneInfo
 
 from module_packages.daily.backend import baby, body_catalog, member_health, service
 from module_packages.daily.backend.baby_medical import no_ssn, _s
-from services import auth_service, retention
+from module_packages.daily.backend import retention
+from services import auth_service
 from services.store import user_kv
 
 CUSTOM_KEY = "body_catalog_v1"
