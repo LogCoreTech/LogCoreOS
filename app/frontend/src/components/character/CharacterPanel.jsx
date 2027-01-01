@@ -4,6 +4,7 @@ import HealthTokens from './HealthTokens'
 import { useContactPhotoUrl } from '../../module_packages/contacts/frontend/ContactAvatar'
 
 const SleepPanel = lazy(() => import('../../module_packages/daily/frontend/SleepPanel'))
+const BodyRecord = lazy(() => import('../../module_packages/daily/frontend/BodyRecord'))
 const MemberHistory = lazy(() => import('../../module_packages/daily/frontend/MemberHistory'))
 
 // The Character Panel, "mix" look (owner pick, 2026-12-25): a gradient hero and
@@ -183,7 +184,7 @@ function BabyBody({ b }) {
 
 // Overview | History tabs for a grown-up's page (the baby's history lives on the Today screen).
 function Tabs({ tab, setTab }) {
-  const keys = ['overview', 'sleep', 'history']
+  const keys = ['overview', 'sleep', 'body', 'history']
   const onKey = e => {  // role=tablist pattern: arrows, Home, End move the selection and the focus
     const i = keys.indexOf(tab)
     let n = null
@@ -197,8 +198,8 @@ function Tabs({ tab, setTab }) {
     e.currentTarget.querySelector(`[data-testid="tab-${n}"]`)?.focus()
   }
   return (
-    <div className="grid grid-cols-3 gap-1.5 mb-3" role="tablist" aria-label="Page section" onKeyDown={onKey}>
-      {[['overview', 'Overview'], ['sleep', 'Sleep'], ['history', 'History']].map(([k, l]) => (
+    <div className="grid grid-cols-4 gap-1.5 mb-3" role="tablist" aria-label="Page section" onKeyDown={onKey}>
+      {[['overview', 'Overview'], ['sleep', 'Sleep'], ['body', 'Body'], ['history', 'History']].map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} data-testid={`tab-${k}`} onClick={() => setTab(k)}
           className={`min-h-[44px] rounded-xl font-semibold ${tab === k ? 'bg-orange-500 text-on-accent' : 'border border-charcoal-300 dark:border-charcoal-700'}`}>{l}</button>
       ))}
@@ -216,6 +217,11 @@ export default function CharacterPanel({ p, onDetails }) {
       {adult && tab === 'sleep' && (
         <Suspense fallback={<p className="text-charcoal-500">Loading…</p>}>
           <SleepPanel member="me" name={p.name || 'My'} />
+        </Suspense>
+      )}
+      {adult && tab === 'body' && (
+        <Suspense fallback={<p className="text-charcoal-500">Loading…</p>}>
+          <BodyRecord member="me" />
         </Suspense>
       )}
       {adult && tab === 'history' && (
