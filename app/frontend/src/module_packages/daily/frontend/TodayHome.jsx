@@ -1,3 +1,4 @@
+import { Flame } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { daily } from './api'
@@ -94,7 +95,7 @@ export default function TodayHome() {
                 <div className="flex items-center justify-between mb-1.5">
                   <b>{it.label}{it.time && <span className="text-charcoal-500 font-normal"> {it.time}</span>}</b>
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-2.5 py-0.5 text-xs">🔥 {it.streak} {it.streak === 1 ? 'day' : 'days'}</span>
+                    <span className="rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-2.5 py-0.5 text-xs"><Flame className="inline w-3 h-3 mr-1 align-[-1px] text-orange-500" aria-hidden="true" />{it.streak} {it.streak === 1 ? 'day' : 'days'}</span>
                     <button type="button" onClick={() => act(it.today_done ? daily.uncheck : daily.check)(it.label)} aria-label={`${it.today_done ? 'Undo' : 'Check off'} ${it.label}`}
                       className="grid place-items-center min-w-[48px] min-h-[48px] -m-2.5">
                       <span className={`grid place-items-center w-7 h-7 rounded-lg border-2 ${it.today_done ? 'bg-green-600 border-green-600 text-white' : 'border-charcoal-400'}`}>{it.today_done ? '✓' : ''}</span></button>
