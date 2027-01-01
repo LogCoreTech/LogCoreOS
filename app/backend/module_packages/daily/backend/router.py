@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from module_packages.daily.backend import baby_alerts, baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
+from module_packages.daily.backend import baby_alerts, baby, body_record, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
 from routers.auth import require_module
 from services import family_scope, helper_sections
 from services.rate_limiter import rate_limit
@@ -582,6 +582,47 @@ def member_record_hide(member: str, record_id: str, user: dict = Depends(_not_gu
 @router.post("/member/{member}/records/{record_id}/restore")
 def member_record_restore(member: str, record_id: str, user: dict = Depends(_not_guest)):
     return _run_member(member_health.set_hidden, user, record_id, member, False)
+
+# -- body record: /member/{member}/body/... (metrics, catalog, workouts, program). Same privacy as the health records. --------
+
+
+@router.get("/member/{member}/body")
+def body_get(member: str, metric: str | None = None, group: str | None = None, limit: int = 60, user: dict = Depends(_not_guest)):
+    return _run_member(body_record.get_metrics, user, member, metric, group, limit)
+
+
+@router.get("/member/{member}/body/catalog")
+def body_catalog_get(member: str, user: dict = Depends(_not_guest)):
+    return _run_member(body_record.catalog, user, member)
+
+
+@router.post("/member/{member}/body/catalog")
+def body_catalog_add(member: str, body: dict, user: dict = Depends(_not_guest)):
+    _check_body(body, {"key", "label", "group", "unit", "low", "high"})
+    return _run_member(body_record.add_catalog_entry, user, member, **body)
+
+
+@router.post("/member/{member}/body/metric")
+def body_metric_add(member: str, body: dict, user: dict = Depends(_not_guest)):
+    _check_body(body, {"metric", "value", "at", "note", "unit", "range_low", "range_high"})
+    return _run_member(body_record.log_metric, user, member, **body)
+
+
+@router.get("/member/{member}/body/workouts")
+def body_workouts_get(member: str, limit: int = 30, include_hidden: bool = False, user: dict = Depends(_not_guest)):
+    return _run_member(body_record.get_workouts, user, member, limit, include_hidden)
+
+
+@router.post("/member/{member}/body/workouts")
+def body_workout_add(member: str, body: dict, user: dict = Depends(_not_guest)):
+    _check_body(body, {"name", "sets", "at", "finish", "note"})
+    return _run_member(body_record.log_workout, user, member, **body)
+
+
+@router.get("/member/{member}/body/program")
+def body_program_get(member: str, day: str | None = None, user: dict = Depends(_not_guest)):
+    return _run_member(body_record.get_program, user, member, day)
+
 
 
 @router.post("/member/{member}/documents")

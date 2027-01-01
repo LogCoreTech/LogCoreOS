@@ -3,7 +3,7 @@ and changed here: the daily chain, the focus, the seven areas, the 2-minute
 list and the settings. Reads are grantable with Today -> read; writes need
 Today -> write. Same shape as the Calendar module's agent_tools.py."""
 
-from module_packages.daily.backend import baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
+from module_packages.daily.backend import body_catalog, body_record, baby, baby_health, baby_meds, baby_medical, baby_profile, member_health, member_meds, service, sleep_log
 
 _DATE = {"type": "string", "description": "YYYY-MM-DD (default: today)"}
 _PROFILE = {
@@ -401,6 +401,42 @@ TOOL_SCHEMAS = [
         "input_schema": _obj({"member": _MEMBER, "kinds": {"type": "array", "items": {"type": "string"}}, "include_hidden": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "before": {"type": "string"}}),
     },
     {
+        "name": "log_metric",
+        "description": "Log one body-record number (self-reported) for a grown-up: weight, A1C, resting heart rate, a lab value... metric = a catalog key (see get_metrics / add_catalog_entry; about 135 preloaded from the Blueprint list). value = a number. A range printed on the result (range_low / range_high) wins over the typical one; outside it the record says 'Ask your doctor'. Plain facts only, no diagnosis. at = when it was measured.",
+        "input_schema": _obj({"member": _MEMBER, "metric": {"type": "string"}, "value": {"type": "number"}, "at": _AT, "unit": {"type": "string"},
+                              "range_low": {"type": "number"}, "range_high": {"type": "number"}, "note": {"type": "string"},
+                              "source": {"type": "string", "enum": ["self-reported", "band"]}}, ["metric", "value"]),
+    },
+    {
+        "name": "get_metrics",
+        "description": "The body record: latest value per metric grouped (Body, Heart & fitness, Blood sugar...), a trend list per metric and an 'ask your doctor' flag when outside the range. Optional metric or group filter. With catalog=true, returns the catalog (all keys) instead.",
+        "input_schema": _obj({"member": _MEMBER, "metric": {"type": "string"}, "group": {"type": "string", "enum": body_catalog.GROUPS},
+                              "limit": {"type": "integer", "description": "trend points per metric (default 60)"}, "catalog": {"type": "boolean"}}),
+    },
+    {
+        "name": "add_catalog_entry",
+        "description": "Add one more thing to track to the body-record catalog (label, group, unit, optional typical low / high). Returns its key for log_metric.",
+        "input_schema": _obj({"member": _MEMBER, "label": {"type": "string"}, "key": {"type": "string"}, "group": {"type": "string", "enum": body_catalog.GROUPS},
+                              "unit": {"type": "string"}, "low": {"type": "number"}, "high": {"type": "number"}}, ["label"]),
+    },
+    {
+        "name": "log_workout",
+        "description": "Log a workout: name + sets [{exercise, reps, weight, secs, rpe}] (jump rope = secs per set). finish=true (default) ticks the 'Workout' chain item for that day (on your own record). at = when.",
+        "input_schema": _obj({"member": _MEMBER, "name": {"type": "string"}, "at": _AT, "finish": {"type": "boolean"}, "note": {"type": "string"},
+                              "sets": {"type": "array", "items": _obj({"exercise": {"type": "string"}, "reps": {"type": "number"}, "weight": {"type": "number"},
+                                                                        "secs": {"type": "number"}, "rpe": {"type": "number", "description": "1-10"}}, ["exercise"])}}, ["sets"]),
+    },
+    {
+        "name": "get_workouts",
+        "description": "Past workouts with their sets (newest first) and the exercises used.",
+        "input_schema": _obj({"member": _MEMBER, "limit": {"type": "integer"}, "include_hidden": {"type": "boolean"}}),
+    },
+    {
+        "name": "get_program",
+        "description": "The training program (Day A push+pull, Day B legs+core, Weekend health+skills with jump rope) and which day is today (or day=YYYY-MM-DD).",
+        "input_schema": _obj({"member": _MEMBER, "day": _DATE}),
+    },
+    {
         "name": "log_member_health",
         "description": "Add a record to a grown-up's own health history (only the person themselves can; the other parent cannot write it). kind: vitals (sys, dia, pulse, where=visit|home cuff; one-off readings only, never continuous wearable data), lab (test: a1c, lipid_panel, cbc, cmp, tsh, vitamin_d, iron, psa or any name; value; unit; range AS PRINTED; a result outside it is marked 'ask your doctor'), condition (name in the doctor's words, status active|resolved, ended_on), surgery (name, where), medicine (name, dose, why, stopped_on), allergy (what, reaction, severity), vaccine (vaccine picker), appointment (title, provider, said), family_history (relative picker + condition), postpartum (postpartum_kind picker; mood_screen takes score as a plain number and the clinic's own wording; NO diagnosis text). at = when it happened (a past time is fine). Blood type is not a record: use set_member_blood_type. Plain facts only.",
         "input_schema": _obj({
@@ -474,6 +510,9 @@ _EVENT_KEYS = {"at", "duration_s", "repeats", "gap_s", "lowest_spo2", "heart_rat
 _STAY_KEYS = {"stay_type", "place", "unit", "reason", "tests", "test_ids", "doctors", "said", "discharge_instructions",
               "follow_ups", "linked_ids", "note", "at"}
 READ_TOOLS = [
+    "get_metrics",
+    "get_workouts",
+    "get_program",
     "get_member_medicines",
     "get_baby_medicine_plan",
     "get_sleep",
@@ -586,6 +625,12 @@ def execute(name: str, inputs: dict, user: dict):
         "get_baby_timeline": lambda: baby_medical.timeline(u, i.get("kinds"), bool(i.get("daily")), bool(i.get("include_hidden")), max(1, min(int(i.get("limit") or 200), 200)), i.get("before")),
         "get_sleep": lambda: sleep_log.view(user, member_health.resolve(user, i.get("member")), max(1, min(int(i.get("days") or 7), 30))),
         "get_member_timeline": lambda: member_health.timeline(user, i.get("member"), i.get("kinds"), bool(i.get("include_hidden")), max(1, min(int(i.get("limit") or 200), 200)), i.get("before")),
+        "log_metric": lambda: body_record.log_metric(user, i.get("member"), i.get("metric") or "", i.get("value"), i.get("at"), i.get("note") or "", i.get("unit") or "", i.get("range_low"), i.get("range_high"), i.get("source") or "self-reported"),
+        "get_metrics": lambda: body_record.catalog(user, i.get("member")) if i.get("catalog") else body_record.get_metrics(user, i.get("member"), i.get("metric"), i.get("group"), i.get("limit") or 60),
+        "add_catalog_entry": lambda: body_record.add_catalog_entry(user, i.get("member"), i.get("key") or "", i.get("label") or "", i.get("group") or "Body", i.get("unit") or "", i.get("low"), i.get("high")),
+        "log_workout": lambda: body_record.log_workout(user, i.get("member"), i.get("name") or "", i.get("sets"), i.get("at"), i.get("finish") is not False, i.get("note") or ""),
+        "get_workouts": lambda: body_record.get_workouts(user, i.get("member"), i.get("limit") or 30, bool(i.get("include_hidden"))),
+        "get_program": lambda: body_record.get_program(user, i.get("member"), i.get("day")),
         "log_member_health": lambda: _log_member(user, i),
         "edit_member_health_record": lambda: member_health.edit_record(user, i.get("id"), i.get("member"), **{k: v for k, v in i.items() if k not in ("id", "member")}),
         "hide_member_health_record": lambda: member_health.set_hidden(user, i.get("id"), i.get("member"), not i.get("restore")),

@@ -34,7 +34,7 @@ BABY = "baby"
 # Old stored per-person switches are kept as data and ignored (see `settings`).
 
 ADULT_TYPES = ("vitals", "lab", "condition", "surgery", "medicine", "dose", "allergy", "vaccine", "appointment",
-               "family_history", "postpartum", "document")
+               "family_history", "postpartum", "document", "metric")
 
 ADULT_LABS = {
     "a1c": ("A1C", "%"), "lipid_panel": ("Lipid panel", "mg/dL"), "cbc": ("CBC", ""), "cmp": ("CMP", ""),
@@ -72,6 +72,7 @@ EDITABLE = {
     "family_history": ("at", "relative", "condition", "note"),
     "postpartum": ("at", "score", "wording", "sys", "dia", "pulse", "note", "baby_entry_id"),
     "document": ("at", "title", "doc_kind", "note"),
+    "metric": ("at", "value", "unit", "range_low", "range_high", "note"),
 }
 
 
@@ -533,6 +534,15 @@ def _revalidate(n: dict, changes: dict | None = None) -> None:
         n.update(clean_postpartum(n.get("kind"), n.get("score"), n.get("wording", ""), n.get("sys"), n.get("dia"), n.get("pulse"), n.get("note", ""), n.get("baby_entry_id", "")))
     elif t == "document":
         n.update(clean_document_meta(n.get("title"), n.get("doc_kind"), n.get("note", "")))
+    elif t == "metric":
+        for k in ("value", "range_low", "range_high"):
+            if n.get(k) in (None, ""):
+                if k == "value":
+                    raise ValueError("A metric needs a value (a number)")
+                n[k] = None
+            else:
+                n[k] = float(n[k])
+        no_ssn(n.get("note", ""))
 
 
 def set_hidden(viewer: dict, record_id: str, member: str | None = None, hidden: bool = True) -> dict:
@@ -604,6 +614,14 @@ def _row(r: dict) -> dict:
             value = _bp(r)
     elif ty == "document":
         title, value = r["title"], r.get("doc_kind", "")
+    elif ty == "metric":
+        from module_packages.daily.backend import body_record
+
+        pub = body_record._public(r)
+        title, value = pub["label"], " ".join(x for x in (f'{pub["value"]:g}', pub["unit"]) if x)
+        detail = pub["source"]
+        flag = pub["flag"]
+        extra["edit_value"] = f'{pub["value"]:g}'
     if r.get("note"):
         detail = " · ".join(x for x in (detail, r["note"]) if x)
     row = {"id": r["id"], "kind": ty, "source": "health", "ts": r.get("at", ""), "title": title, "value": value,
