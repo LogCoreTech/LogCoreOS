@@ -587,8 +587,9 @@ def member_record_restore(member: str, record_id: str, user: dict = Depends(_not
 
 
 @router.get("/member/{member}/body")
-def body_get(member: str, metric: str | None = None, group: str | None = None, limit: int = 60, user: dict = Depends(_not_guest)):
-    return _run_member(body_record.get_metrics, user, member, metric, group, limit)
+def body_get(member: str, metric: str | None = None, group: str | None = None, limit: int = 60,
+             full: bool = False, user: dict = Depends(_not_guest)):
+    return _run_member(body_record.get_metrics, user, member, metric, group, limit, full)
 
 
 @router.get("/member/{member}/body/catalog")
@@ -617,6 +618,16 @@ def body_workouts_get(member: str, limit: int = 30, include_hidden: bool = False
 def body_workout_add(member: str, body: dict, user: dict = Depends(_not_guest)):
     _check_body(body, {"name", "sets", "at", "finish", "note"})
     return _run_member(body_record.log_workout, user, member, **body)
+
+
+@router.post("/member/{member}/body/workouts/{workout_id}/hide")
+def body_workout_hide(member: str, workout_id: str, user: dict = Depends(_not_guest)):
+    return _run_member(body_record.set_workout_hidden, user, workout_id, member, True)
+
+
+@router.post("/member/{member}/body/workouts/{workout_id}/restore")
+def body_workout_restore(member: str, workout_id: str, user: dict = Depends(_not_guest)):
+    return _run_member(body_record.set_workout_hidden, user, workout_id, member, False)
 
 
 @router.get("/member/{member}/body/program")

@@ -214,6 +214,7 @@
     "note": "Found a bug, want a feature, or have a complaint? Email us and we'll take a look. For bug reports, include what you did, what you expected, and what happened (a screenshot helps a lot)."
   },
   "whats_new": [
+    {"version": "0.13.30", "date": "2027-01-01", "highlights": ["Your Profile has a new Body tab for body numbers, lab results and workouts.", "A number outside its range is marked: ask your doctor."]},
     {
       "version": "0.13.29",
       "date": "2026-12-31",

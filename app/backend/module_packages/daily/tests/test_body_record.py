@@ -117,7 +117,46 @@ def test_workout_validation(anna):
             body_record.log_workout(anna, None, "w", sets, now=NOW)
 
 
-def test_program_has_jump_rope_and_today(anna):
+@pytest.fixture()
+def anthony(anna):
+    return auth_service.create_user("ant@example.com", "password123", "Anthony", role="admin", timezone="America/Chicago")
+
+
+def test_program_is_only_on_anthonys_record(anna, anthony):
+    other = body_record.get_program(anna)
+    assert other["today"] is None and other["days"] == {}
+    assert body_record.get_program(anna, "Anthony")["today"]
+
+
+def test_program_day_and_chain_tick_use_the_local_date(anthony, monkeypatch):
+    seen = []
+    monkeypatch.setattr(service, "check_off", lambda user, item, day=None: seen.append(day))
+    body_record.log_workout(anthony, None, "w", [{"exercise": "x", "reps": 5}], at="2026-12-28T20:00", now=NOW)
+    assert seen == ["2026-12-28"]
+    monkeypatch.setattr(auth_service, "today_for_user", lambda user: datetime(2026, 12, 27).date())
+    assert body_record.get_program(anthony)["today"]["letter"] == "W"
+
+
+def test_wrong_workout_can_be_hidden_and_restored(anna, guest):
+    w = body_record.log_workout(anna, None, "w", [{"exercise": "x", "reps": 5}], now=NOW)
+    with pytest.raises(member_health.AccessDenied):
+        body_record.set_workout_hidden(guest, w["id"], "Anna")
+    body_record.set_workout_hidden(anna, w["id"])
+    assert body_record.get_workouts(anna)["total"] == 0
+    assert body_record.get_workouts(anna, include_hidden=True)["total"] == 1
+    body_record.set_workout_hidden(anna, w["id"], hidden=False)
+    assert body_record.get_workouts(anna)["total"] == 1
+
+
+def test_full_metrics_keep_every_point(anna):
+    for i in range(65):
+        body_record.log_metric(anna, None, "weight", 180 + i, now=NOW)
+    assert len(body_record.get_metrics(anna)["groups"][0]["items"][0]["trend"]) == 60
+    assert len(body_record.get_metrics(anna, full=True)["groups"][0]["items"][0]["trend"]) == 65
+
+
+def test_program_has_jump_rope_and_today(anthony):
+    anna = anthony
     p = body_record.get_program(anna, None, "2026-12-27")  # a Sunday
     assert p["today"]["letter"] == "W" and any(i["exercise"] == "Jump rope" for i in p["today"]["items"])
     assert body_record.get_program(anna, None, "2026-12-28")["today"]["letter"] == "A"
@@ -160,5 +199,5 @@ def test_mcp_tools_registered_and_work(anna, guest):
     assert execute("add_catalog_entry", {"label": "Ankle mobility", "unit": "deg"}, anna)["key"] == "ankle_mobility"
     assert execute("log_workout", {"name": "A", "sets": [{"exercise": "Jump rope", "secs": 600}]}, anna)["chain_ticked"] is True
     assert execute("get_workouts", {}, anna)["total"] == 1
-    assert execute("get_program", {}, anna)["days"]
+    assert execute("get_program", {}, anna)["days"] == {}
     assert execute("log_metric", {"metric": "zzz", "value": 1}, anna)["error"]

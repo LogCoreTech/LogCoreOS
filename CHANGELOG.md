@@ -8,6 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.30 (2027-01-01, body record)
+
+- Profile has a new Body tab: Latest, Catalog, Exercise and Add. Body numbers, lab results and workouts are kept on this box, with a value outside its range marked "ask your doctor". Desktop gets two columns, a 12-month trend and Export CSV (every reading).
+- New MCP tools: `log_metric`, `get_metrics`, `add_catalog_entry`, `log_workout`, `get_workouts`, `get_program`. A wrong workout can be hidden and restored, never deleted.
+
 ## 0.13.29 (2026-12-31, baby log time after midnight)
 
 - Fixed: a baby log time that is still ahead today, sent as a full date-time with no offset (for example 2026-12-31T23:23 at 12:52 AM), now lands on yesterday instead of in the future. Applies to feeds, diapers, sleep and the other past-tense logs; times with an offset and bare clock times behave as before.

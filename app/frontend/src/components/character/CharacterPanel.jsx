@@ -211,7 +211,7 @@ export default function CharacterPanel({ p, onDetails }) {
   const [tab, setTab] = useState('overview')
   const adult = p.mode !== 'baby'
   return (
-    <div data-testid="character-panel" data-mode={p.mode} className="max-w-2xl mx-auto w-full">
+    <div data-testid="character-panel" data-mode={p.mode} className={`max-w-2xl mx-auto w-full ${adult && tab === 'body' ? 'lg:max-w-[1000px]' : ''}`}>
       <Hero p={p} />
       {adult && <Tabs tab={tab} setTab={setTab} />}
       {adult && tab === 'sleep' && (

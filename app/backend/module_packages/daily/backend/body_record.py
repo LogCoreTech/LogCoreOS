@@ -11,9 +11,11 @@ Plain facts only: outside the range -> "Outside the range. Ask your doctor." Nev
 import uuid
 from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from module_packages.daily.backend import baby, body_catalog, member_health, service
 from module_packages.daily.backend.baby_medical import no_ssn, _s
+from services import auth_service, retention
 from services.store import user_kv
 
 CUSTOM_KEY = "body_catalog_v1"
@@ -140,8 +142,9 @@ def _public(r: dict) -> dict:
 
 
 def get_metrics(viewer: dict, member: str | None = None, metric: str | None = None, group: str | None = None,
-                limit: int = 60) -> dict:
-    """Latest value per metric, grouped, with a trend (oldest to newest, last `limit` points) per metric."""
+                limit: int = 60, full: bool = False) -> dict:
+    """Latest value per metric, grouped, with a trend (oldest to newest, last `limit` points) per metric.
+    full=True keeps every point (the CSV export)."""
     owner = member_health.resolve(viewer, member)
     if owner == member_health.BABY:
         raise ValueError("The body record is for grown-ups.")
@@ -159,7 +162,9 @@ def get_metrics(viewer: dict, member: str | None = None, metric: str | None = No
         pub = _public(rows[-1])
         if group and pub["group"] != group:
             continue
-        pub["trend"] = [{"at": x.get("at", ""), "value": x["value"]} for x in rows[-limit:]]
+        pub["trend"] = [{"at": x.get("at", ""), "value": x["value"], "unit": x.get("unit", ""),
+                         "source": x.get("source", "self-reported")}
+                        for x in (rows if full else rows[-limit:])]
         pub["count"] = len(rows)
         pub["change"] = round(rows[-1]["value"] - rows[-2]["value"], 4) if len(rows) > 1 else None
         items.append(pub)
@@ -180,6 +185,7 @@ def get_metrics(viewer: dict, member: str | None = None, metric: str | None = No
 # calisthenics skills.md. Rough starting numbers, adjust by feel. Jump rope is on the weekend day.
 PROGRAM = {
     "name": "Anthony's calisthenics plan",
+    "owner": "anthony",  # first name; shown on this person's record only
     "rules": ["8-15 reps, last rep hard, 3 sets. Add reps, then a plate, then the harder skill.", "Rest 60-90 s.",
               "Stop on sharp or joint pain. Short sleep day: do only the first 2 moves."],
     "days": {
@@ -214,12 +220,18 @@ def _ex(owner: str) -> dict:
     return d
 
 
+def _local_date(dt: datetime, user: str):
+    return dt.astimezone(ZoneInfo(auth_service.get_user_timezone(user))).date()
+
+
 def get_program(viewer: dict, member: str | None = None, day: str | None = None) -> dict:
     owner = member_health.resolve(viewer, member)
     if owner == member_health.BABY:
         raise ValueError("The body record is for grown-ups.")
     member_health._need_read(viewer, owner)
-    d = baby._parse(day, viewer["name"], "day") if day else datetime.now(timezone.utc)
+    if (owner.split() or [""])[0].lower() != PROGRAM["owner"]:
+        return {"name": "", "rules": [], "days": {}, "week": {}, "gaps": "", "today": None}
+    d = _local_date(baby._parse(day, owner, "day"), owner) if day else auth_service.today_for_user(owner)
     letter = PROGRAM["week"][str(d.weekday())]
     return {**PROGRAM, "today": {"letter": letter, **PROGRAM["days"][letter]}}
 
@@ -286,7 +298,7 @@ def log_workout(viewer: dict, member: str | None = None, name: str = "", sets: l
     w["chain_ticked"] = False
     if finish and owner == viewer["name"]:
         try:
-            service.check_off(owner, "Workout", when.date().isoformat() if at else None)
+            service.check_off(owner, "Workout", _local_date(when, owner).isoformat() if at else None)
             w["chain_ticked"] = True
         except ValueError:
             pass  # no 'Workout' item in this person's chain, or a future day: the workout is saved anyway
@@ -304,3 +316,25 @@ def get_workouts(viewer: dict, member: str | None = None, limit: int = 30, inclu
     rows.sort(key=lambda w: w.get("at", ""), reverse=True)
     limit = max(1, min(int(limit or 30), 200))
     return {"member": owner, "workouts": rows[:limit], "total": len(rows), "exercises": d["exercises"]}
+
+
+def set_workout_hidden(viewer: dict, workout_id: str, member: str | None = None, hidden: bool = True) -> dict:
+    """Hide a wrong workout, or bring it back. Never deletes."""
+    owner = member_health.resolve(viewer, member)
+    if owner == member_health.BABY:
+        raise ValueError("The body record is for grown-ups.")
+    member_health._need_write(viewer, owner)
+    box: dict[str, Any] = {}
+
+    def mutate(cur):
+        cur = cur or {"exercises": [], "workouts": []}
+        for w in cur.get("workouts", []):
+            if w["id"] == workout_id:
+                retention.stamp(w, hidden)
+                box["w"] = dict(w)
+        return cur
+
+    user_kv.update(owner, EX_KEY, mutate, {"exercises": [], "workouts": []})
+    if "w" not in box:
+        raise ValueError("No such workout")
+    return box["w"]
