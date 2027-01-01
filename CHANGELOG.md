@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- Polish pass: plain icons for streak flame and lock, one accent color on body charts, one-ended ranges written in words, larger small text, more space above the bottom button.
+
 ## Unreleased
 
 ## 0.13.31 (2027-01-01, busy blocks)
