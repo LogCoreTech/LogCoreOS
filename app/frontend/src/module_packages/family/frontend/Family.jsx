@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronRight, Plus } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import HelpButton from '../../../components/HelpButton'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
@@ -10,8 +10,10 @@ import { useAuth } from '../../../lib/auth'
 import TaskModal from '../../../components/TaskModal'
 import EmptyState from '../../../components/EmptyState'
 import PersonFace from '../../../components/PersonFace'
+import TickMark from '../../../components/plan/TickMark'
 import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
+import useTickHold from '../../../lib/useTickHold'
 import { dayWords, daysBetween, isoToday, repeatWords } from '../../../lib/whenWords'
 
 // The Family page (module redesign, 2026-11-30, mockups/family.html): the
@@ -77,6 +79,7 @@ export default function Family() {
   const [taskFilter, setTaskFilter] = useState('open')
   const [showTaskModal, setShowTaskModal] = useState(false)
   const [editTask, setEditTask] = useState(null)
+  const { held, hold } = useTickHold()
   const today = isoToday()
 
   async function loadTasks() {
@@ -95,8 +98,13 @@ export default function Family() {
 
   async function toggleDone(task) {
     const newStatus = task.status === 'done' ? 'pending' : 'done'
-    await tasksApi.update(task.id, { status: newStatus })
-    loadTasks()
+    // The tick shows at once; the row leaves its list a moment later.
+    setTasks(list => list.map(t => (t.id === task.id ? { ...t, status: newStatus, completed_at: newStatus === 'done' ? today : null } : t)))
+    try {
+      await Promise.all([tasksApi.update(task.id, { status: newStatus }), newStatus === 'done' && hold(task.id)])
+    } finally {
+      loadTasks()
+    }
   }
 
   function openNew() { setEditTask(null); setShowTaskModal(true) }
@@ -105,6 +113,7 @@ export default function Family() {
   const done = tasks
     .filter(t => t.status === 'done')
     .sort((a, b) => (b.completed_at || '').localeCompare(a.completed_at || ''))
+  const openRows = tasks.filter(t => t.status === 'pending' || held.has(t.id))
   const dueThisWeek = open.filter(t => t.due_date && t.due_date >= today && daysBetween(today, t.due_date) < 7).length
   const overdue = open.filter(t => t.due_date && t.due_date < today).length
   const openFor = name => open.filter(t => t.assigned_to === name).length
@@ -216,7 +225,7 @@ export default function Family() {
         </div>
 
         {taskFilter === 'open' ? (
-          open.length === 0 ? (
+          openRows.length === 0 ? (
             <div className="mt-3">
               <EmptyState
                 icon="✓"
@@ -228,7 +237,7 @@ export default function Family() {
             </div>
           ) : (
             <div className="mt-1">
-              {groupOpen(open, today).map(([label, list]) => (
+              {groupOpen(openRows, today).map(([label, list]) => (
                 <div key={label}>
                   <h3 className="text-xs font-semibold text-charcoal-500 dark:text-charcoal-400 px-1 pt-3 pb-1">{label}</h3>
                   {list.map(task => (
@@ -301,13 +310,12 @@ function TaskRow({ task, today, canComplete, onDone, onOpen }) {
         title={canComplete ? undefined : 'Only the person this is assigned to, the person who added it, or a parent can tick this off'}
         className="w-11 h-11 shrink-0 flex items-center justify-center rounded-full group disabled:cursor-not-allowed"
       >
-        <span className={`w-[22px] h-[22px] rounded-full flex items-center justify-center transition-colors ${
-          isDone
-            ? 'bg-orange-500 text-on-accent'
-            : 'border-[1.5px] border-charcoal-400 dark:border-charcoal-500 group-hover:border-orange-500'
-        } ${canComplete ? '' : 'opacity-40'}`}>
-          {isDone && <Check className="w-3.5 h-3.5" strokeWidth={2.5} />}
-        </span>
+        <TickMark
+          done={isDone}
+          className={`w-[22px] h-[22px] rounded-full ${canComplete ? '' : 'opacity-40'}`}
+          ringClass="border-[1.5px]"
+          idleClass="border-charcoal-400 dark:border-charcoal-500 group-hover:border-orange-500"
+        />
       </button>
       <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-left py-1.5 pr-1">
         <p className={`text-[15px] leading-snug break-words ${isDone ? 'line-through text-charcoal-400' : ''}`}>{task.title}</p>

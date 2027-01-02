@@ -5,6 +5,9 @@ import { daily } from './api'
 import BabyCard from './BabyCard'
 import { friendlyDue } from './babyUtil'
 import { tasks as tasksApi } from '../../tasks/frontend/api'
+import RollingNumber from '../../../components/RollingNumber'
+import TickMark from '../../../components/plan/TickMark'
+import { TICK_HOLD_MS } from '../../../lib/useTickHold'
 
 // The home screen (Today, A+C mix, 2026-12-23). One read: GET /api/v1/daily.
 // Everything here is also readable and writable through the AI / MCP tools.
@@ -37,10 +40,33 @@ export default function TodayHome() {
   const [error, setError] = useState('')
   const [asking, setAsking] = useState(false)
   const [text, setText] = useState('')
+  const [ticked, setTicked] = useState(() => new Set()) // Next 3 rows just ticked
 
   const load = useCallback(() => daily.today().then(setData).catch(e => setError(e.message || 'Could not load')), [])
   useEffect(() => { load() }, [load])
   const act = fn => async (...a) => { try { await fn(...a); await load() } catch (e) { setError(e.message) } }
+
+  // The tick shows at the tap; the reload settles the truth (and the streak).
+  const toggleChain = async it => {
+    setData(d => ({ ...d, chain: d.chain.map(x => (x.id === it.id ? { ...x, today_done: !it.today_done } : x)) }))
+    try { await (it.today_done ? daily.uncheck : daily.check)(it.label) } catch (e) { setError(e.message) }
+    await load()
+  }
+  // A ticked row stays a moment, so the check is seen and a second tap can take it back.
+  const tickTask = async t => {
+    const untick = () => setTicked(s => { const n = new Set(s); n.delete(t.id); return n })
+    const undo = ticked.has(t.id)
+    if (undo) untick()
+    else setTicked(s => new Set(s).add(t.id))
+    try {
+      await Promise.all([
+        tasksApi.update(t.id, { status: undo ? 'pending' : 'done' }),
+        !undo && new Promise(r => setTimeout(r, TICK_HOLD_MS)),
+      ])
+      await load()
+    } catch (e) { setError(e.message) }
+    if (!undo) untick()
+  }
 
   if (error && !data) return <p className="p-4 text-red-600">{error}</p>
   if (!data) return <p className="p-4 text-charcoal-500">Loading…</p>
@@ -95,10 +121,10 @@ export default function TodayHome() {
                 <div className="flex items-center justify-between mb-1.5">
                   <b>{it.label}{it.time && <span className="text-charcoal-500 font-normal"> {it.time}</span>}</b>
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-2.5 py-0.5 text-xs"><Flame className="inline w-3 h-3 mr-1 align-[-1px] text-orange-500" aria-hidden="true" />{it.streak} {it.streak === 1 ? 'day' : 'days'}</span>
-                    <button type="button" onClick={() => act(it.today_done ? daily.uncheck : daily.check)(it.label)} aria-label={`${it.today_done ? 'Undo' : 'Check off'} ${it.label}`}
+                    <span className="rounded-full bg-charcoal-100 dark:bg-charcoal-800 px-2.5 py-0.5 text-xs"><Flame className="inline w-3 h-3 mr-1 align-[-1px] text-orange-500" aria-hidden="true" /><RollingNumber value={it.streak} /> {it.streak === 1 ? 'day' : 'days'}</span>
+                    <button type="button" onClick={() => toggleChain(it)} aria-label={`${it.today_done ? 'Undo' : 'Check off'} ${it.label}`}
                       className="grid place-items-center min-w-[48px] min-h-[48px] -m-2.5">
-                      <span className={`grid place-items-center w-7 h-7 rounded-lg border-2 ${it.today_done ? 'bg-green-600 border-green-600 text-white' : 'border-charcoal-400'}`}>{it.today_done ? '✓' : ''}</span></button>
+                      <TickMark done={it.today_done} tone="green" className="w-7 h-7 rounded-lg" idleClass="border-charcoal-400" /></button>
                   </div>
                 </div>
                 <Dots dots={it.dots} />
@@ -112,8 +138,8 @@ export default function TodayHome() {
             {data.next3.length === 0 && <div className="text-sm text-charcoal-500">No open tasks.</div>}
             {data.next3.map(t => (
               <div key={t.id} className="flex items-center gap-3 py-1.5">
-                <button type="button" aria-label={`Done: ${t.title}`} className="grid place-items-center min-w-[48px] min-h-[48px] -m-3"
-                  onClick={act(() => tasksApi.update(t.id, { status: 'done' }))}><span className="block w-6 h-6 rounded-lg border-2 border-charcoal-400" /></button>
+                <button type="button" aria-label={`Done: ${t.title}`} aria-pressed={ticked.has(t.id)} className="grid place-items-center min-w-[48px] min-h-[48px] -m-3"
+                  onClick={() => tickTask(t)}><TickMark done={ticked.has(t.id)} className="w-6 h-6 rounded-lg" idleClass="border-charcoal-400" /></button>
                 <span className="flex-1 min-w-0 line-clamp-2">{t.title}</span>
                 {t.due_date
                   ? (() => { const d = friendlyDue(t.due_date); return <span className={`text-xs shrink-0 ${d.overdue ? 'font-bold text-red-500' : 'text-charcoal-500'}`}>{d.text}</span> })()

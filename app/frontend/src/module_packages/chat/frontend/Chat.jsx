@@ -1117,7 +1117,10 @@ export default function Chat() {
               )
             ))}
             {loading && (
-              <p className="chat-fade-in chat-thinking text-[15px] font-medium">Thinking…</p>
+              <p role="status" className="chat-fade-in card relative w-fit px-5 py-3 text-[15px] font-medium">
+                <span className="working-glow" aria-hidden="true" />
+                Working
+              </p>
             )}
           </div>
         )}

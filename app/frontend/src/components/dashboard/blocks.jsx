@@ -5,6 +5,7 @@ import { deepLinkUrl } from '../../lib/deepLinks'
 import { contacts as contactsApi } from '../../module_packages/contacts/frontend/api'
 import { tasks as tasksApi } from '../../module_packages/tasks/frontend/api'
 import { ACTION_MODULE_BY_KIND, buttonColorClasses } from './actionKinds'
+import RollingNumber from '../RollingNumber'
 
 function Empty({ text }) {
   return <p className="text-sm text-charcoal-500 dark:text-charcoal-400">{text}</p>
@@ -141,7 +142,7 @@ export function TodayGlanceBlock({ data }) {
   return (
     <div className="text-center">
       <p className="font-display text-3xl font-semibold text-fg">
-        {done}/{total}
+        <RollingNumber value={done} />/{total}
       </p>
       <p className="text-xs text-charcoal-500 dark:text-charcoal-400 mt-1">done today</p>
     </div>

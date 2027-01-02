@@ -4,6 +4,7 @@ import BabyProfile from './BabyProfile'
 import BabyForm from './BabyForm'
 import BabyHealth from './BabyHealth'
 import FeedFlow from './FeedFlow'
+import RollingNumber from '../../../components/RollingNumber'
 import { FeedExtras } from './feedNotes'
 import { dayLabel, fmtMin, nightActive } from './babyUtil'
 import { flushQueue, pendingEntries, saveEntry, saveSleepToggle, takeDuplicate } from './babyQueue'
@@ -201,7 +202,7 @@ export default function BabyCard({ helper = false }) {
       )}
 
       {(!s.newborn || s.pumps_today > 0 || s.tummy_today_minutes > 0) && <p className="mt-2 text-sm" data-testid="baby-counts">
-        {!s.newborn && <>Wet <b>{s.wet_today}</b> · Dirty <b>{s.dirty_today}</b> · Feeds <b>{s.feeds_today}</b></>}
+        {!s.newborn && <>Wet <b><RollingNumber value={s.wet_today} /></b> · Dirty <b><RollingNumber value={s.dirty_today} /></b> · Feeds <b><RollingNumber value={s.feeds_today} /></b></>}
         {s.pumps_today > 0 && <> · Pumped <b>{s.pumped_today_text || `${s.pumped_oz_today} oz`}</b></>}
         {s.tummy_today_minutes > 0 && <> · Tummy <b>{s.tummy_today_minutes} min</b></>}
       </p>}
@@ -221,7 +222,7 @@ export default function BabyCard({ helper = false }) {
           <div className="grid grid-cols-3 gap-2 mt-1 text-center">
             {s.newborn.rows.map(r => (
               <div key={r.label} data-testid={`newborn-${r.label.toLowerCase()}`}>
-                <div className={`text-lg font-bold tabular-nums ${r.ok || s.newborn.partial ? '' : acc}`}>{r.have}<span className="block text-xs font-semibold text-charcoal-500">{r.source ? `${r.want}+ ${r.source}` : s.newborn.partial ? `usual ${r.want}+/day` : `usual ${r.want}+`}</span></div>
+                <div className={`text-lg font-bold tabular-nums ${r.ok || s.newborn.partial ? '' : acc}`}><RollingNumber value={r.have} /><span className="block text-xs font-semibold text-charcoal-500">{r.source ? `${r.want}+ ${r.source}` : s.newborn.partial ? `usual ${r.want}+/day` : `usual ${r.want}+`}</span></div>
                 <div className="text-[11px] tracking-widest uppercase text-charcoal-500">{r.label}{r.ok && !s.newborn.partial ? ' ✓' : ''}</div>
               </div>
             ))}

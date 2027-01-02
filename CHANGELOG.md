@@ -8,6 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## 0.13.33 (2027-01-01, three animations)
+
+- Ticking something off now fills the circle or box and draws the check (Today, Tasks, Calendar, Family, the chain). The row stays about half a second, and a second tap in that time takes the tick back; it is saved at the first tap.
+- Counters roll to their new number when they change while you watch: wet, dirty and feeds on the baby card, chain streaks, tasks done this week, the "done today" dashboard block. Only the digits that changed move, never on first load.
+- AI Chat shows a card that says "Working" with a softly pulsing edge, in place of "Thinking…".
+- With "reduce motion" on, all three are still: the full check at once, the number swaps, a steady ring.
+
 ## 0.13.32 (2027-01-01, polish pass)
 
 - Polish pass: plain icons for streak flame and lock, one accent color on body charts, one-ended ranges written in words, larger small text, more space above the bottom button.

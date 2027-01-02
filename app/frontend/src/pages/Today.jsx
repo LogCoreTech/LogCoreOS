@@ -8,6 +8,7 @@ import { canCompleteItem } from '../lib/familyScope'
 import { fmtMoney } from '../components/finance/money'
 import PullToRefreshIndicator from '../components/PullToRefreshIndicator'
 import usePullToRefresh from '../lib/usePullToRefresh'
+import { TICK_HOLD_MS } from '../lib/useTickHold'
 import TickCircle from '../components/plan/TickCircle'
 import {
   addDays, dayWord, fmtTime, isoDate, minutesOfDay, nowMinutes, parseIso, shortDate, splitTime, untilWords,
@@ -88,14 +89,15 @@ function TaskMeta({ task, user, todayIso }) {
   )
 }
 
-function TaskRow({ task, user, todayIso, onToggle }) {
+function TaskRow({ task, user, todayIso, done, onToggle }) {
   return (
     <li className="flex items-start gap-3 py-3 border-t border-charcoal-200 dark:border-charcoal-800 first:border-t-0">
       <span className="pt-0.5 shrink-0">
         <TickCircle
+          done={done}
           onClick={() => onToggle(task)}
           disabled={!canCompleteItem(user, task)}
-          label={`Mark "${task.title}" done`}
+          label={done ? `Mark "${task.title}" not done` : `Mark "${task.title}" done`}
         />
       </span>
       <Link to={`/tasks?task=${task.id}`} className="min-w-0 flex-1 py-0.5">
@@ -231,7 +233,6 @@ export default function Today() {
   async function load() {
     try {
       setData(await get('/today'))
-      setTicked(new Set())
       setError('')
     } catch (e) {
       setError(e.message || 'Could not load today')
@@ -241,11 +242,22 @@ export default function Today() {
   const pull = usePullToRefresh(load)
 
   async function toggle(task) {
-    setTicked(prev => new Set(prev).add(task.id))
-    try { await tasksApi.update(task.id, { status: 'done' }); load() } catch (e) {
-      setTicked(prev => { const n = new Set(prev); n.delete(task.id); return n })
+    // The tick shows at once and the row stays a moment, so the check is seen
+    // and a second tap can take it back; the reload then drops the row.
+    const untick = () => setTicked(prev => { const n = new Set(prev); n.delete(task.id); return n })
+    const undo = ticked.has(task.id)
+    if (undo) untick()
+    else setTicked(prev => new Set(prev).add(task.id))
+    try {
+      await Promise.all([
+        tasksApi.update(task.id, { status: undo ? 'pending' : 'done' }),
+        !undo && new Promise(r => setTimeout(r, TICK_HOLD_MS)),
+      ])
+      await load()
+    } catch (e) {
       setError(e.message)
     }
+    if (!undo) untick()
   }
 
   if (!data) {
@@ -258,9 +270,8 @@ export default function Today() {
 
   const todayIso = data.date || isoDate()
   const t = data.tasks
-  const open = x => !ticked.has(x.id)
-  const matters = t ? [...t.overdue, ...t.today, ...t.important].filter(open) : []
-  const coming = t ? t.coming.filter(open) : []
+  const matters = t ? [...t.overdue, ...t.today, ...t.important] : []
+  const coming = t ? t.coming : []
   const shownMatters = showAll ? matters : matters.slice(0, MATTERS_SHOWN)
   const hiddenCount = matters.length - shownMatters.length + (showAll ? 0 : coming.length)
 
@@ -292,13 +303,13 @@ export default function Today() {
                     linkLabel={<>All {t.open_count}<ChevronRight className="w-4 h-4" strokeWidth={2} aria-hidden="true" /></>}
                   />
                   <ul>
-                    {shownMatters.map(x => <TaskRow key={x.id} task={x} user={user} todayIso={todayIso} onToggle={toggle} />)}
+                    {shownMatters.map(x => <TaskRow key={x.id} task={x} user={user} todayIso={todayIso} done={ticked.has(x.id)} onToggle={toggle} />)}
                   </ul>
                   {showAll && coming.length > 0 && (
                     <>
                       <p className="section-label mt-3 mb-1">Coming up</p>
                       <ul>
-                        {coming.map(x => <TaskRow key={x.id} task={x} user={user} todayIso={todayIso} onToggle={toggle} />)}
+                        {coming.map(x => <TaskRow key={x.id} task={x} user={user} todayIso={todayIso} done={ticked.has(x.id)} onToggle={toggle} />)}
                       </ul>
                     </>
                   )}

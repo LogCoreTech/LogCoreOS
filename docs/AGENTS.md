@@ -316,6 +316,7 @@ Tailwind classes only, built from the shared pieces in `src/index.css`. Rules:
 - **Page header**: title (`h1.page-title`) + help + trash on the left, at most two buttons on the right, wrapping on phones.
 - **Nothing scrolls sideways at 320 px.** Shadows only on floating layers (menus, sheets).
 - No inline `style={}` unless strictly necessary. No `console.log` in committed code.
+- **Motion** (2027-01-01): a done button uses `components/plan/TickMark.jsx`, a counter that changes on screen `components/RollingNumber.jsx`, AI at work `.working-glow` beside the word "Working". Animate `transform` and `opacity`; every new animation gets a `prefers-reduced-motion` form in index.css. A row that leaves its list when ticked stays `TICK_HOLD_MS` (`lib/useTickHold.js`); the save goes out at the tap.
 - Fields are 16 px on phones (a global rule in index.css) so iOS never zooms into them.
 
 ### The frame (`components/Layout.jsx`, `components/frame/*`, `lib/areas.js`)

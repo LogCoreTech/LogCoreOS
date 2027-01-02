@@ -10,6 +10,7 @@ import { tasks as tasksApi } from '../../tasks/frontend/api'
 import { FAMILY, PRIVATE, canCompleteItem, canEditItem, isFamily, isGuest, isParent } from '../../../lib/familyScope'
 import { useAuth } from '../../../lib/auth'
 import { useToast } from '../../../lib/toast'
+import useTickHold from '../../../lib/useTickHold'
 import TaskModal from '../../../components/TaskModal'
 import EventModal, { EVENT_COLORS } from '../../../components/EventModal'
 import CalendarGrid, { holidayOn } from '../../../components/CalendarGrid'
@@ -112,6 +113,7 @@ export default function Calendar() {
 
   const todayIso = isoDate(now)
   const [selected, setSelected] = useState(() => isoDate())
+  const { held, hold } = useTickHold()
   const [year, setYear]   = useState(() => new Date().getFullYear())
   const [month, setMonth] = useState(() => new Date().getMonth())
   const [layout, setLayoutState] = useState(() => (saved(LAYOUT_KEY) === 'month' ? 'month' : 'agenda'))
@@ -251,12 +253,16 @@ export default function Calendar() {
   }
 
   async function finishTask(task) {
-    setTasks(list => list.map(t => (t.id === task.id ? { ...t, status: 'done' } : t)))
+    // A second tap while the ticked row is still here takes the tick back.
+    const status = task.status === 'done' ? 'pending' : 'done'
+    const seen = status === 'done' ? hold(task.id) : null
+    setTasks(list => list.map(t => (t.id === task.id ? { ...t, status } : t)))
     try {
-      await tasksApi.update(task.id, { status: 'done' })
+      await tasksApi.update(task.id, { status })
     } catch (err) {
       toast.error(err.message || 'Could not finish the task.')
     }
+    await seen
     load()
   }
 
@@ -270,7 +276,7 @@ export default function Calendar() {
   const showEvent = e => (view === 'family' ? isFamily(e) : view === 'mine' ? !isFamily(e) : true)
   const mark = x => (isFamily(x) ? { ...x, _household: true, _poolEmoji: '🏠' } : x)
 
-  const allCalendarTasks = tasks.filter(t => t.status !== 'done').filter(showTask).map(mark)
+  const allCalendarTasks = tasks.filter(t => t.status !== 'done' || held.has(t.id)).filter(showTask).map(mark)
   const visibleTasks = allCalendarTasks.filter(t => shownPriorities.includes(t.priority))
   const allEvents = events.filter(showEvent).map(mark)
   // Blocks follow the same Mine / Family / All view as events.
@@ -722,7 +728,7 @@ function AgendaRow({ entry, first, nowBefore, user, readOnly, onOpenEvent, onOpe
     body = (
       <div className={`${base} ${readOnly ? '' : 'hover:bg-charcoal-50 dark:hover:bg-charcoal-900/40 transition-colors cursor-pointer'}`} onClick={() => onOpenTask(t)}>
         <TimeCell start={entry.at} allDay={!entry.at} late={entry.late ? dayWord(t.due_date, todayIso) : null} />
-        <TickCircle onClick={() => onFinishTask(t)} disabled={readOnly || !canCompleteItem(user, t)} label={`Mark "${t.title}" done`} />
+        <TickCircle done={t.status === 'done'} onClick={() => onFinishTask(t)} disabled={readOnly || !canCompleteItem(user, t)} label={t.status === 'done' ? `Mark "${t.title}" not done` : `Mark "${t.title}" done`} />
         <span className="flex-1 min-w-0">
           <span className="block text-[15px] break-words">{t.title}</span>
           {meta.length > 0 && (

@@ -7,6 +7,7 @@ import ConfirmDialog from '../../../components/ConfirmDialog'
 import SelectCheckbox from '../../../components/SelectCheckbox'
 import BulkActionBar from '../../../components/BulkActionBar'
 import useBulkSelect from '../../../lib/useBulkSelect'
+import useTickHold from '../../../lib/useTickHold'
 import PullToRefreshIndicator from '../../../components/PullToRefreshIndicator'
 import usePullToRefresh from '../../../lib/usePullToRefresh'
 import useEscapeToClose from '../../../lib/useEscapeToClose'
@@ -21,6 +22,7 @@ import TaskModal from '../../../components/TaskModal'
 import { describeRecurrence } from '../../../components/RecurrencePicker'
 import Sheet, { SheetRow } from '../../../components/frame/Sheet'
 import TickCircle from '../../../components/plan/TickCircle'
+import RollingNumber from '../../../components/RollingNumber'
 import SwipeRow from '../../../components/plan/SwipeRow'
 import { dayWord, fmtTime, isoDate, weekStartMonday } from '../../../components/plan/planDates'
 import { scoreTask } from '../../../lib/constants'
@@ -63,6 +65,7 @@ export default function Tasks() {
   const { user, updateUserField } = useAuth()
   const navigate = useNavigate()
   const [taskList, setTaskList] = useState([])
+  const { held, hold } = useTickHold()
   const [history, setHistory] = useState([])
   const [priorityOrder, setPriorityOrder] = useState([])
   // 2026-09-04 UX Polish Batch item #22 — server-side, per-account (syncs
@@ -155,13 +158,16 @@ export default function Tasks() {
 
   async function toggleDone(task) {
     const newStatus = task.status === 'done' ? 'pending' : 'done'
-    // Optimistic: the row moves at once; the reload settles the truth.
+    // Optimistic: the tick shows at once, the row stays in its group until the
+    // check was seen; the reload after that settles the truth.
+    const seen = newStatus === 'done' ? hold(task.id, groupOf(task, isoDate())) : null
     setTaskList(list => list.map(t => (t.id === task.id ? { ...t, status: newStatus, completed_at: newStatus === 'done' ? new Date().toISOString() : null } : t)))
     try {
       await tasksApi.update(task.id, { status: newStatus })
     } catch (err) {
       toast.error(err.message || 'Could not update the task.')
     }
+    await seen
     load()
   }
 
@@ -218,9 +224,9 @@ export default function Tasks() {
   const filtered = allTasks
     .filter(t =>
       filter === 'all'     ? true :
-      filter === 'pending' ? t.status === 'pending' :
+      filter === 'pending' ? (t.status === 'pending' || held.has(t.id)) :
       filter === 'done'    ? t.status === 'done' :
-      filter === 'overdue' ? (t.status === 'pending' && t.due_date && t.due_date < todayStr) : true
+      filter === 'overdue' ? ((t.status === 'pending' || held.has(t.id)) && t.due_date && t.due_date < todayStr) : true
     )
     .filter(t => !tagFilter || (t.tags || []).includes(tagFilter))
 
@@ -241,7 +247,7 @@ export default function Tasks() {
   }
 
   const groups = {}
-  for (const t of filtered) (groups[groupOf(t, todayStr)] ||= []).push(t)
+  for (const t of filtered) (groups[held.get(t.id) || groupOf(t, todayStr)] ||= []).push(t)
   for (const g of Object.values(groups)) g.sort(compare)
 
   // "N done this week": finished this week, from the open list (done today,
@@ -365,7 +371,7 @@ export default function Tasks() {
               <div className="flex items-center justify-between gap-3 px-1">
                 <p className="text-sm text-charcoal-500 dark:text-charcoal-400">
                   <Check className="inline w-4 h-4 -mt-0.5 mr-1" strokeWidth={2} aria-hidden="true" />
-                  {doneThisWeek} done this week
+                  <RollingNumber value={doneThisWeek} /> done this week
                 </p>
                 <button
                   type="button"
